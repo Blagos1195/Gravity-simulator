@@ -774,19 +774,22 @@
   ],
   "rocket": {
     "default_design": {
-      "name": "Explorer I",
+      "name": "Falcon 9 Block 5",
       "payload_mass": 500,
+      "payload_id": "probe",
       "stages": [
-        "explorer_first_stage",
-        "explorer_upper_stage"
+        "freighter_core",
+        "freighter_upper"
       ]
     },
     "presets": {
       "SMALL_SAT": {
-        "label": "Scout · Small satellite / LEO",
-        "description": "Light payloads and small scientific satellites. Optimised for low Earth orbit.",
-        "name": "Scout · Small Satellite",
+        "label": "Electron · Small satellite",
+        "description": "Rocket Lab Electron configuration: Rutherford-powered first and second stages with the Electron kick stage. Vehicle performance values are game-balance approximations.",
+        "name": "Electron · Small Satellite",
         "payload_mass": 150,
+        "payload_id": "satellite",
+        "real_vehicle": "Rocket Lab Electron",
         "stages": [
           "scout_booster",
           "scout_upper",
@@ -794,32 +797,36 @@
         ]
       },
       "LEO_CARGO": {
-        "label": "Freighter · LEO cargo",
-        "description": "Heavy uncrewed cargo and station logistics. A practical general-purpose orbital launcher.",
-        "name": "Freighter · LEO Cargo",
+        "label": "Falcon 9 · LEO cargo",
+        "description": "SpaceX Falcon 9 Block 5 two-stage vehicle with nine Merlin 1D first-stage engines and a Merlin Vacuum upper-stage engine. Payload and performance values are game-balance approximations.",
+        "name": "Falcon 9 Block 5 · Cargo",
         "payload_mass": 8000,
+        "payload_id": "cargo",
+        "real_vehicle": "SpaceX Falcon 9 Block 5",
         "stages": [
           "freighter_core",
-          "freighter_upper",
-          "freighter_insertion"
+          "freighter_upper"
         ]
       },
       "CREW_ORBIT": {
-        "label": "Pioneer · Crewed orbital",
-        "description": "Crew capsule and crew-support payloads. Balanced for reliable low Earth orbit insertion.",
-        "name": "Pioneer · Crewed Orbital",
+        "label": "Falcon 9 · Crew Dragon",
+        "description": "Falcon 9 Block 5 with the Crew Dragon spacecraft payload. The launch vehicle uses the same real first- and second-stage hardware as the cargo preset.",
+        "name": "Falcon 9 Block 5 · Crew Dragon",
         "payload_mass": 6500,
+        "payload_id": "crew",
+        "real_vehicle": "SpaceX Falcon 9 Block 5 / Crew Dragon",
         "stages": [
-          "pioneer_core",
-          "pioneer_upper",
-          "pioneer_insertion"
+          "freighter_core",
+          "freighter_upper"
         ]
       },
       "LUNAR_CARGO": {
-        "label": "Pathfinder · Lunar cargo",
-        "description": "Large robotic payloads and lunar transfer missions. Includes a dedicated injection stage.",
-        "name": "Pathfinder · Lunar Cargo",
+        "label": "Saturn V · Lunar cargo",
+        "description": "Historical Saturn V stage sequence: S-IC with F-1 engines, S-II with J-2 engines and S-IVB with a restartable J-2. Payload and performance values are game-balance approximations.",
+        "name": "Saturn V · Lunar Cargo",
         "payload_mass": 12000,
+        "payload_id": "heavy_cargo",
+        "real_vehicle": "NASA Saturn V",
         "stages": [
           "pathfinder_core",
           "pathfinder_transfer",
@@ -827,70 +834,29 @@
         ]
       },
       "DEEP_SPACE": {
-        "label": "Odyssey · Deep-space probe",
-        "description": "Smaller probes with extra departure energy for interplanetary missions. Payload capacity is deliberately lower.",
-        "name": "Odyssey · Deep-Space Probe",
+        "label": "Atlas V 401 · Deep-space probe",
+        "description": "Atlas V 401 configuration with an RD-180 Common Core Booster and RL10-powered Centaur upper stage. Based on the Atlas V 401 vehicle family; performance values are game-balance approximations.",
+        "name": "Atlas V 401 · Deep-Space Probe",
         "payload_mass": 1800,
         "payload_id": "probe",
+        "real_vehicle": "ULA Atlas V 401",
         "stages": [
           "odyssey_core",
-          "odyssey_upper",
-          "odyssey_transfer",
-          "odyssey_kick"
+          "odyssey_upper"
         ]
       }
     },
     "stage_parts": [
       {
-        "id": "explorer_first_stage",
-        "label": "Explorer · First Stage",
-        "name": "FIRST STAGE",
-        "dry_mass": 30000,
-        "fuel_capacity": 300000,
-        "thrust": 5000000,
-        "vacuum_thrust": 6000000,
-        "flow": 1500,
-        "engine_count": 1,
-        "visual_length_factor": 1.18,
-        "visual_diameter_factor": 1.12,
-        "visual_color_rgb": [
-          0.32,
-          0.52,
-          0.68
-        ],
-        "physical_length_m": 40,
-        "collision_radius_m": 2.05
-      },
-      {
-        "id": "explorer_upper_stage",
-        "label": "Explorer · Upper Stage",
-        "name": "UPPER STAGE",
-        "dry_mass": 4000,
-        "fuel_capacity": 30000,
-        "thrust": 200000,
-        "vacuum_thrust": 250000,
-        "flow": 63.3,
-        "engine_count": 1,
-        "visual_length_factor": 0.94,
-        "visual_diameter_factor": 0.9,
-        "visual_color_rgb": [
-          0.43,
-          0.64,
-          0.76
-        ],
-        "physical_length_m": 15,
-        "collision_radius_m": 1.55
-      },
-      {
         "id": "scout_booster",
-        "label": "Scout · Booster",
-        "name": "BOOSTER",
+        "label": "Electron · First Stage",
+        "name": "FIRST STAGE",
         "dry_mass": 3500,
         "fuel_capacity": 35000,
-        "thrust": 750000,
-        "vacuum_thrust": 850000,
-        "flow": 250,
-        "engine_count": 1,
+        "thrust": 83333.333,
+        "vacuum_thrust": 94444.444,
+        "flow": 27.778,
+        "engine_count": 9,
         "visual_length_factor": 1.18,
         "visual_diameter_factor": 1.12,
         "visual_color_rgb": [
@@ -899,12 +865,22 @@
           0.68
         ],
         "physical_length_m": 18,
-        "collision_radius_m": 1.2
+        "collision_radius_m": 1.2,
+        "real_vehicle": "Electron",
+        "real_stage": "First stage",
+        "engine_part_id": "rutherford_sea_level_engine",
+        "engine_label": "Rutherford sea-level engine",
+        "tank_part_id": "electron_first_stage_lox_rp_1_common_bulkhead_tanks",
+        "tank_label": "Electron first-stage LOX/RP-1 common-bulkhead tanks",
+        "propellant_label": "LOX / RP-1",
+        "reference_url": "https://rocketlabcorp.com/launch/electron/",
+        "performance_data": "simulation-balanced approximation; not real vehicle performance data",
+        "simulation_note": "Hardware identity and stage arrangement are based on the reference vehicle. Mass, thrust, propellant capacity and flow are game-balance values."
       },
       {
         "id": "scout_upper",
-        "label": "Scout · Upper Stage",
-        "name": "UPPER STAGE",
+        "label": "Electron · Second Stage",
+        "name": "SECOND STAGE",
         "dry_mass": 1200,
         "fuel_capacity": 9000,
         "thrust": 180000,
@@ -919,12 +895,22 @@
           0.76
         ],
         "physical_length_m": 12,
-        "collision_radius_m": 1.5
+        "collision_radius_m": 1.5,
+        "real_vehicle": "Electron",
+        "real_stage": "Second stage",
+        "engine_part_id": "rutherford_vacuum_engine",
+        "engine_label": "Rutherford vacuum engine",
+        "tank_part_id": "electron_second_stage_lox_rp_1_common_bulkhead_tanks",
+        "tank_label": "Electron second-stage LOX/RP-1 common-bulkhead tanks",
+        "propellant_label": "LOX / RP-1",
+        "reference_url": "https://rocketlabcorp.com/launch/electron/",
+        "performance_data": "simulation-balanced approximation; not real vehicle performance data",
+        "simulation_note": "Hardware identity and stage arrangement are based on the reference vehicle. Mass, thrust, propellant capacity and flow are game-balance values."
       },
       {
         "id": "scout_kick",
-        "label": "Scout · Kick Stage",
-        "name": "ORBITAL KICK STAGE",
+        "label": "Electron · Kick Stage",
+        "name": "KICK STAGE",
         "dry_mass": 1300,
         "fuel_capacity": 3500,
         "thrust": 100000,
@@ -939,18 +925,28 @@
           0.68
         ],
         "physical_length_m": 8,
-        "collision_radius_m": 1.2
+        "collision_radius_m": 1.2,
+        "real_vehicle": "Electron",
+        "real_stage": "Kick stage",
+        "engine_part_id": "curie_kick_stage_propulsion_system",
+        "engine_label": "Curie kick-stage propulsion system",
+        "tank_part_id": "electron_kick_stage_propellant_tanks",
+        "tank_label": "Electron kick-stage propellant tanks",
+        "propellant_label": "Hypergolic propellant (game abstraction)",
+        "reference_url": "https://rocketlabcorp.com/launch/electron/",
+        "performance_data": "simulation-balanced approximation; not real vehicle performance data",
+        "simulation_note": "Hardware identity and stage arrangement are based on the reference vehicle. Mass, thrust, propellant capacity and flow are game-balance values."
       },
       {
         "id": "freighter_core",
-        "label": "Freighter · Core Booster",
-        "name": "CORE BOOSTER",
+        "label": "Falcon 9 Block 5 · First Stage",
+        "name": "FIRST STAGE",
         "dry_mass": 22000,
         "fuel_capacity": 240000,
-        "thrust": 5000000,
-        "vacuum_thrust": 5700000,
-        "flow": 1650,
-        "engine_count": 1,
+        "thrust": 555555.556,
+        "vacuum_thrust": 633333.333,
+        "flow": 183.333,
+        "engine_count": 9,
         "visual_length_factor": 1.18,
         "visual_diameter_factor": 1.12,
         "visual_color_rgb": [
@@ -959,12 +955,22 @@
           0.68
         ],
         "physical_length_m": 38,
-        "collision_radius_m": 2.5
+        "collision_radius_m": 2.5,
+        "real_vehicle": "Falcon 9 Block 5",
+        "real_stage": "First stage",
+        "engine_part_id": "merlin_1d_sea_level_engine",
+        "engine_label": "Merlin 1D sea-level engine",
+        "tank_part_id": "falcon_9_first_stage_lox_rp_1_tank_assembly",
+        "tank_label": "Falcon 9 first-stage LOX/RP-1 tank assembly",
+        "propellant_label": "LOX / RP-1",
+        "reference_url": "https://new.spacex.com/vehicles/falcon-9",
+        "performance_data": "simulation-balanced approximation; not real vehicle performance data",
+        "simulation_note": "Hardware identity and stage arrangement are based on the reference vehicle. Mass, thrust, propellant capacity and flow are game-balance values."
       },
       {
         "id": "freighter_upper",
-        "label": "Freighter · Upper Stage",
-        "name": "UPPER STAGE",
+        "label": "Falcon 9 Block 5 · Second Stage",
+        "name": "SECOND STAGE",
         "dry_mass": 5500,
         "fuel_capacity": 65000,
         "thrust": 900000,
@@ -979,98 +985,28 @@
           0.76
         ],
         "physical_length_m": 16,
-        "collision_radius_m": 1.8
-      },
-      {
-        "id": "freighter_insertion",
-        "label": "Freighter · Insertion Stage",
-        "name": "ORBITAL INSERTION STAGE",
-        "dry_mass": 1800,
-        "fuel_capacity": 15000,
-        "thrust": 220000,
-        "vacuum_thrust": 260000,
-        "flow": 75,
-        "engine_count": 1,
-        "visual_length_factor": 0.78,
-        "visual_diameter_factor": 0.78,
-        "visual_color_rgb": [
-          0.52,
-          0.58,
-          0.68
-        ],
-        "physical_length_m": 9,
-        "collision_radius_m": 1.25
-      },
-      {
-        "id": "pioneer_core",
-        "label": "Pioneer · Core Booster",
-        "name": "CORE BOOSTER",
-        "dry_mass": 24000,
-        "fuel_capacity": 250000,
-        "thrust": 5600000,
-        "vacuum_thrust": 6400000,
-        "flow": 1800,
-        "engine_count": 1,
-        "visual_length_factor": 1.18,
-        "visual_diameter_factor": 1.12,
-        "visual_color_rgb": [
-          0.32,
-          0.52,
-          0.68
-        ],
-        "physical_length_m": 42,
-        "collision_radius_m": 2.5
-      },
-      {
-        "id": "pioneer_upper",
-        "label": "Pioneer · Upper Stage",
-        "name": "UPPER STAGE",
-        "dry_mass": 6000,
-        "fuel_capacity": 75000,
-        "thrust": 1100000,
-        "vacuum_thrust": 1300000,
-        "flow": 370,
-        "engine_count": 1,
-        "visual_length_factor": 0.94,
-        "visual_diameter_factor": 0.9,
-        "visual_color_rgb": [
-          0.43,
-          0.64,
-          0.76
-        ],
-        "physical_length_m": 18,
-        "collision_radius_m": 1.8
-      },
-      {
-        "id": "pioneer_insertion",
-        "label": "Pioneer · Insertion Stage",
-        "name": "ORBITAL INSERTION STAGE",
-        "dry_mass": 2200,
-        "fuel_capacity": 18000,
-        "thrust": 240000,
-        "vacuum_thrust": 290000,
-        "flow": 82,
-        "engine_count": 1,
-        "visual_length_factor": 0.78,
-        "visual_diameter_factor": 0.78,
-        "visual_color_rgb": [
-          0.52,
-          0.58,
-          0.68
-        ],
-        "physical_length_m": 10,
-        "collision_radius_m": 1.25
+        "collision_radius_m": 1.8,
+        "real_vehicle": "Falcon 9 Block 5",
+        "real_stage": "Second stage",
+        "engine_part_id": "merlin_vacuum_engine",
+        "engine_label": "Merlin Vacuum engine",
+        "tank_part_id": "falcon_9_second_stage_lox_rp_1_tank_assembly",
+        "tank_label": "Falcon 9 second-stage LOX/RP-1 tank assembly",
+        "propellant_label": "LOX / RP-1",
+        "reference_url": "https://new.spacex.com/vehicles/falcon-9",
+        "performance_data": "simulation-balanced approximation; not real vehicle performance data",
+        "simulation_note": "Hardware identity and stage arrangement are based on the reference vehicle. Mass, thrust, propellant capacity and flow are game-balance values."
       },
       {
         "id": "pathfinder_core",
-        "label": "Pathfinder · Heavy Core",
-        "name": "HEAVY CORE",
+        "label": "Saturn V · S-IC First Stage",
+        "name": "S-IC FIRST STAGE",
         "dry_mass": 30000,
         "fuel_capacity": 540000,
-        "thrust": 10080000,
-        "vacuum_thrust": 10800000,
-        "flow": 3000,
-        "engine_count": 1,
+        "thrust": 2016000,
+        "vacuum_thrust": 2160000,
+        "flow": 600,
+        "engine_count": 5,
         "visual_length_factor": 1.18,
         "visual_diameter_factor": 1.12,
         "visual_color_rgb": [
@@ -1079,18 +1015,28 @@
           0.68
         ],
         "physical_length_m": 44,
-        "collision_radius_m": 2.6
+        "collision_radius_m": 2.6,
+        "real_vehicle": "Saturn V",
+        "real_stage": "S-IC first stage",
+        "engine_part_id": "rocketdyne_f_1_engine",
+        "engine_label": "Rocketdyne F-1 engine",
+        "tank_part_id": "s_ic_lox_rp_1_propellant_tank_assembly",
+        "tank_label": "S-IC LOX/RP-1 propellant tank assembly",
+        "propellant_label": "LOX / RP-1",
+        "reference_url": "https://www.nasa.gov/wp-content/uploads/static/history/afj/ap10fj/pdf/apollo10-press-kit.pdf",
+        "performance_data": "simulation-balanced approximation; not real vehicle performance data",
+        "simulation_note": "Hardware identity and stage arrangement are based on the reference vehicle. Mass, thrust, propellant capacity and flow are game-balance values."
       },
       {
         "id": "pathfinder_transfer",
-        "label": "Pathfinder · Transfer Stage",
-        "name": "TRANSFER STAGE",
+        "label": "Saturn V · S-II Second Stage",
+        "name": "S-II SECOND STAGE",
         "dry_mass": 6000,
         "fuel_capacity": 108000,
-        "thrust": 1230000,
-        "vacuum_thrust": 1500000,
-        "flow": 390,
-        "engine_count": 1,
+        "thrust": 246000,
+        "vacuum_thrust": 300000,
+        "flow": 78,
+        "engine_count": 5,
         "visual_length_factor": 0.94,
         "visual_diameter_factor": 0.9,
         "visual_color_rgb": [
@@ -1099,12 +1045,22 @@
           0.76
         ],
         "physical_length_m": 18,
-        "collision_radius_m": 1.8
+        "collision_radius_m": 1.8,
+        "real_vehicle": "Saturn V",
+        "real_stage": "S-II second stage",
+        "engine_part_id": "rocketdyne_j_2_engine",
+        "engine_label": "Rocketdyne J-2 engine",
+        "tank_part_id": "s_ii_lox_lh2_propellant_tank_assembly",
+        "tank_label": "S-II LOX/LH2 propellant tank assembly",
+        "propellant_label": "LOX / LH2",
+        "reference_url": "https://www.nasa.gov/wp-content/uploads/static/history/afj/ap10fj/pdf/apollo10-press-kit.pdf",
+        "performance_data": "simulation-balanced approximation; not real vehicle performance data",
+        "simulation_note": "Hardware identity and stage arrangement are based on the reference vehicle. Mass, thrust, propellant capacity and flow are game-balance values."
       },
       {
         "id": "pathfinder_injection",
-        "label": "Pathfinder · Injection Stage",
-        "name": "INJECTION STAGE",
+        "label": "Saturn V · S-IVB Third Stage",
+        "name": "S-IVB THIRD STAGE",
         "dry_mass": 2000,
         "fuel_capacity": 36000,
         "thrust": 400000,
@@ -1119,12 +1075,22 @@
           0.68
         ],
         "physical_length_m": 10,
-        "collision_radius_m": 1.25
+        "collision_radius_m": 1.25,
+        "real_vehicle": "Saturn V",
+        "real_stage": "S-IVB third stage",
+        "engine_part_id": "rocketdyne_j_2_restartable_engine",
+        "engine_label": "Rocketdyne J-2 restartable engine",
+        "tank_part_id": "s_ivb_lox_lh2_propellant_tank_assembly",
+        "tank_label": "S-IVB LOX/LH2 propellant tank assembly",
+        "propellant_label": "LOX / LH2",
+        "reference_url": "https://www.nasa.gov/wp-content/uploads/static/history/afj/ap10fj/pdf/apollo10-press-kit.pdf",
+        "performance_data": "simulation-balanced approximation; not real vehicle performance data",
+        "simulation_note": "Hardware identity and stage arrangement are based on the reference vehicle. Mass, thrust, propellant capacity and flow are game-balance values."
       },
       {
         "id": "odyssey_core",
-        "label": "Odyssey · Core Booster",
-        "name": "CORE BOOSTER",
+        "label": "Atlas V 401 · Common Core Booster",
+        "name": "COMMON CORE BOOSTER",
         "dry_mass": 28000,
         "fuel_capacity": 300000,
         "thrust": 6200000,
@@ -1139,12 +1105,22 @@
           0.68
         ],
         "physical_length_m": 42,
-        "collision_radius_m": 2.5
+        "collision_radius_m": 2.5,
+        "real_vehicle": "Atlas V 401",
+        "real_stage": "Common Core Booster",
+        "engine_part_id": "rd_180_main_engine",
+        "engine_label": "RD-180 main engine",
+        "tank_part_id": "atlas_v_ccb_lox_rp_1_tank_assembly",
+        "tank_label": "Atlas V CCB LOX/RP-1 tank assembly",
+        "propellant_label": "LOX / RP-1",
+        "reference_url": "https://www.ulalaunch.com/docs/default-source/news-items/av_sbirsgeo2_mob.pdf",
+        "performance_data": "simulation-balanced approximation; not real vehicle performance data",
+        "simulation_note": "Hardware identity and stage arrangement are based on the reference vehicle. Mass, thrust, propellant capacity and flow are game-balance values."
       },
       {
         "id": "odyssey_upper",
-        "label": "Odyssey · Upper Stage",
-        "name": "UPPER STAGE",
+        "label": "Atlas V 401 · Centaur Upper Stage",
+        "name": "CENTAUR UPPER STAGE",
         "dry_mass": 7000,
         "fuel_capacity": 80000,
         "thrust": 1200000,
@@ -1159,47 +1135,17 @@
           0.76
         ],
         "physical_length_m": 18,
-        "collision_radius_m": 1.8
-      },
-      {
-        "id": "odyssey_transfer",
-        "label": "Odyssey · Transfer Stage",
-        "name": "TRANSFER STAGE",
-        "dry_mass": 2500,
-        "fuel_capacity": 24000,
-        "thrust": 250000,
-        "vacuum_thrust": 310000,
-        "flow": 87,
-        "engine_count": 1,
-        "visual_length_factor": 0.94,
-        "visual_diameter_factor": 0.9,
-        "visual_color_rgb": [
-          0.43,
-          0.64,
-          0.76
-        ],
-        "physical_length_m": 12,
-        "collision_radius_m": 1.5
-      },
-      {
-        "id": "odyssey_kick",
-        "label": "Odyssey · Deep-Space Kick Stage",
-        "name": "DEEP-SPACE KICK STAGE",
-        "dry_mass": 700,
-        "fuel_capacity": 4500,
-        "thrust": 100000,
-        "vacuum_thrust": 120000,
-        "flow": 34,
-        "engine_count": 1,
-        "visual_length_factor": 0.78,
-        "visual_diameter_factor": 0.78,
-        "visual_color_rgb": [
-          0.52,
-          0.58,
-          0.68
-        ],
-        "physical_length_m": 7,
-        "collision_radius_m": 1.1
+        "collision_radius_m": 1.8,
+        "real_vehicle": "Atlas V 401",
+        "real_stage": "Centaur upper stage",
+        "engine_part_id": "rl10c_1_engine",
+        "engine_label": "RL10C-1 engine",
+        "tank_part_id": "centaur_lox_lh2_tank_assembly",
+        "tank_label": "Centaur LOX/LH2 tank assembly",
+        "propellant_label": "LOX / LH2",
+        "reference_url": "https://www.ulalaunch.com/rockets/atlas-v",
+        "performance_data": "simulation-balanced approximation; not real vehicle performance data",
+        "simulation_note": "Hardware identity and stage arrangement are based on the reference vehicle. Mass, thrust, propellant capacity and flow are game-balance values."
       }
     ],
     "builder_options": {
@@ -2354,12 +2300,60 @@
           "rcs_propellant_capacity": 1000,
           "length_m": 1.5,
           "collision_radius_m": 0.55,
-          "color_rgb": [0.48, 0.62, 0.76],
+          "color_rgb": [
+            0.48,
+            0.62,
+            0.76
+          ],
           "attachment_nodes": [
-            {"id": "top", "position": [0, -0.5], "direction": [0, -1], "type": "structural"},
-            {"id": "bottom", "position": [0, 0.5], "direction": [0, 1], "type": "structural"},
-            {"id": "left", "position": [-0.5, 0], "direction": [-1, 0], "type": "structural"},
-            {"id": "right", "position": [0.5, 0], "direction": [1, 0], "type": "structural"}
+            {
+              "id": "top",
+              "position": [
+                0,
+                -0.5
+              ],
+              "direction": [
+                0,
+                -1
+              ],
+              "type": "structural"
+            },
+            {
+              "id": "bottom",
+              "position": [
+                0,
+                0.5
+              ],
+              "direction": [
+                0,
+                1
+              ],
+              "type": "structural"
+            },
+            {
+              "id": "left",
+              "position": [
+                -0.5,
+                0
+              ],
+              "direction": [
+                -1,
+                0
+              ],
+              "type": "structural"
+            },
+            {
+              "id": "right",
+              "position": [
+                0.5,
+                0
+              ],
+              "direction": [
+                1,
+                0
+              ],
+              "type": "structural"
+            }
           ]
         }
       ],
