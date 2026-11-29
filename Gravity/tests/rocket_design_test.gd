@@ -130,6 +130,22 @@ func _initialize() -> void:
 	var incomplete := design.duplicate(true)
 	incomplete["stages"].clear()
 	assert(not RocketDesign.validation_errors(incomplete).is_empty())
+	var expected_real_vehicles := {
+		"SMALL_SAT": "Rocket Lab Electron",
+		"LEO_CARGO": "SpaceX Falcon 9 Block 5",
+		"CREW_ORBIT": "SpaceX Falcon 9 Block 5 / Crew Dragon",
+		"LUNAR_CARGO": "NASA Saturn V",
+		"DEEP_SPACE": "ULA Atlas V 401"
+	}
+	for preset_id in expected_real_vehicles:
+		var real_design := RocketDesign.create_preset(preset_id)
+		assert(str(real_design.get("real_vehicle", "")) == str(expected_real_vehicles[preset_id]))
+		for stage in real_design.stages:
+			assert(not str(stage.get("engine_label", "")).is_empty())
+			assert(not str(stage.get("tank_label", "")).is_empty())
+			var assembled_stage := RocketAssembly.ensure_stage_components(stage)
+			assert(str(assembled_stage.components[0].get("label", "")) == str(stage.tank_label))
+			assert(str(assembled_stage.components[1].get("label", "")).begins_with(str(stage.engine_label)))
 	for preset in RocketDesign.preset_options():
 		var preset_id := str(preset.get("id", ""))
 		var preset_design := RocketDesign.create_preset(preset_id)
@@ -144,7 +160,7 @@ func _initialize() -> void:
 	var satellite_preset := RocketDesign.create_preset("SMALL_SAT")
 	assert(satellite_preset.payload_type == "satellite")
 	assert(satellite_preset.payload_visual.visual_type == "satellite")
-	assert(is_equal_approx(RocketDesign.total_initial_mass(odyssey), 448500.0))
+	assert(is_equal_approx(RocketDesign.total_initial_mass(odyssey), 416800.0))
 	assert(RocketDesign.total_delta_v(odyssey) > RocketDesign.MIN_TOTAL_DELTA_V)
 	var extended_design := design.duplicate(true)
 	var light_stage: Dictionary = design["stages"][1].duplicate(true)
