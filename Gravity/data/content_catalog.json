@@ -871,8 +871,7 @@
         "engine_part_id": "rutherford_sea_level_engine",
         "engine_label": "Rutherford sea-level engine",
         "tank_part_id": "electron_first_stage_lox_rp_1_common_bulkhead_tanks",
-        "tank_label": "Electron first-stage LOX/RP-1 common-bulkhead tanks",
-        "propellant_label": "LOX / RP-1",
+        "tank_label": "Electron first-stage common-bulkhead tanks",
         "reference_url": "https://rocketlabcorp.com/launch/electron/",
         "performance_data": "simulation-balanced approximation; not real vehicle performance data",
         "simulation_note": "Hardware identity and stage sequence follow the reference vehicle. Physical performance values are approximations for gameplay."
@@ -901,8 +900,7 @@
         "engine_part_id": "rutherford_vacuum_engine",
         "engine_label": "Rutherford vacuum engine",
         "tank_part_id": "electron_second_stage_lox_rp_1_common_bulkhead_tanks",
-        "tank_label": "Electron second-stage LOX/RP-1 common-bulkhead tanks",
-        "propellant_label": "LOX / RP-1",
+        "tank_label": "Electron second-stage common-bulkhead tanks",
         "reference_url": "https://rocketlabcorp.com/launch/electron/",
         "performance_data": "simulation-balanced approximation; not real vehicle performance data",
         "simulation_note": "Hardware identity and stage sequence follow the reference vehicle. Physical performance values are approximations for gameplay."
@@ -932,7 +930,6 @@
         "engine_label": "Curie kick-stage propulsion system",
         "tank_part_id": "electron_kick_stage_propellant_tanks",
         "tank_label": "Electron kick-stage propellant tanks",
-        "propellant_label": "Propellant model simplified for gameplay",
         "reference_url": "https://rocketlabcorp.com/launch/electron/",
         "performance_data": "simulation-balanced approximation; not real vehicle performance data",
         "simulation_note": "Hardware identity and stage sequence follow the reference vehicle. Physical performance values are approximations for gameplay."
@@ -961,8 +958,7 @@
         "engine_part_id": "merlin_1d_sea_level_engine",
         "engine_label": "Merlin 1D sea-level engine",
         "tank_part_id": "falcon_9_first_stage_lox_rp_1_tank_assembly",
-        "tank_label": "Falcon 9 first-stage LOX/RP-1 tank assembly",
-        "propellant_label": "LOX / RP-1",
+        "tank_label": "Falcon 9 first-stage tank assembly",
         "reference_url": "https://new.spacex.com/vehicles/falcon-9",
         "performance_data": "simulation-balanced approximation; not real vehicle performance data",
         "simulation_note": "Hardware identity and stage sequence follow the reference vehicle. Physical performance values are approximations for gameplay."
@@ -991,8 +987,7 @@
         "engine_part_id": "merlin_vacuum_engine",
         "engine_label": "Merlin Vacuum engine",
         "tank_part_id": "falcon_9_second_stage_lox_rp_1_tank_assembly",
-        "tank_label": "Falcon 9 second-stage LOX/RP-1 tank assembly",
-        "propellant_label": "LOX / RP-1",
+        "tank_label": "Falcon 9 second-stage tank assembly",
         "reference_url": "https://new.spacex.com/vehicles/falcon-9",
         "performance_data": "simulation-balanced approximation; not real vehicle performance data",
         "simulation_note": "Hardware identity and stage sequence follow the reference vehicle. Physical performance values are approximations for gameplay."
@@ -1021,8 +1016,7 @@
         "engine_part_id": "rocketdyne_f_1_engine",
         "engine_label": "Rocketdyne F-1 engine",
         "tank_part_id": "s_ic_lox_rp_1_tank_assembly",
-        "tank_label": "S-IC LOX/RP-1 tank assembly",
-        "propellant_label": "LOX / RP-1",
+        "tank_label": "S-IC tank assembly",
         "reference_url": "https://www.nasa.gov/wp-content/uploads/static/history/afj/ap10fj/pdf/apollo10-press-kit.pdf",
         "performance_data": "simulation-balanced approximation; not real vehicle performance data",
         "simulation_note": "Hardware identity and stage sequence follow the reference vehicle. Physical performance values are approximations for gameplay."
@@ -1051,8 +1045,7 @@
         "engine_part_id": "rocketdyne_j_2_engine",
         "engine_label": "Rocketdyne J-2 engine",
         "tank_part_id": "s_ii_lox_lh2_tank_assembly",
-        "tank_label": "S-II LOX/LH2 tank assembly",
-        "propellant_label": "LOX / LH2",
+        "tank_label": "S-II tank assembly",
         "reference_url": "https://www.nasa.gov/wp-content/uploads/static/history/afj/ap10fj/pdf/apollo10-press-kit.pdf",
         "performance_data": "simulation-balanced approximation; not real vehicle performance data",
         "simulation_note": "Hardware identity and stage sequence follow the reference vehicle. Physical performance values are approximations for gameplay."
@@ -1081,8 +1074,7 @@
         "engine_part_id": "rocketdyne_j_2_restartable_engine",
         "engine_label": "Rocketdyne J-2 restartable engine",
         "tank_part_id": "s_ivb_lox_lh2_tank_assembly",
-        "tank_label": "S-IVB LOX/LH2 tank assembly",
-        "propellant_label": "LOX / LH2",
+        "tank_label": "S-IVB tank assembly",
         "reference_url": "https://www.nasa.gov/wp-content/uploads/static/history/afj/ap10fj/pdf/apollo10-press-kit.pdf",
         "performance_data": "simulation-balanced approximation; not real vehicle performance data",
         "simulation_note": "Hardware identity and stage sequence follow the reference vehicle. Physical performance values are approximations for gameplay."
@@ -1111,8 +1103,7 @@
         "engine_part_id": "rd_180_main_engine",
         "engine_label": "RD-180 main engine",
         "tank_part_id": "atlas_v_ccb_lox_rp_1_tank_assembly",
-        "tank_label": "Atlas V CCB LOX/RP-1 tank assembly",
-        "propellant_label": "LOX / RP-1",
+        "tank_label": "Atlas V CCB tank assembly",
         "reference_url": "https://www.ulalaunch.com/docs/default-source/news-items/av_sbirsgeo2_mob.pdf",
         "performance_data": "simulation-balanced approximation; not real vehicle performance data",
         "simulation_note": "Hardware identity and stage sequence follow the reference vehicle. Physical performance values are approximations for gameplay."
@@ -1141,8 +1132,7 @@
         "engine_part_id": "rl10c_1_engine",
         "engine_label": "RL10C-1 engine",
         "tank_part_id": "centaur_lox_lh2_tank_assembly",
-        "tank_label": "Centaur LOX/LH2 tank assembly",
-        "propellant_label": "LOX / LH2",
+        "tank_label": "Centaur tank assembly",
         "reference_url": "https://www.ulalaunch.com/rockets/atlas-v",
         "performance_data": "simulation-balanced approximation; not real vehicle performance data",
         "simulation_note": "Hardware identity and stage sequence follow the reference vehicle. Physical performance values are approximations for gameplay."
