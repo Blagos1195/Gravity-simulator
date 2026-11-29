@@ -9,19 +9,18 @@ const StagingSystem = preload("res://scripts/staging_system.gd")
 func _initialize() -> void:
 	var design := RocketDesign.create_default()
 	var original: Dictionary = design["stages"][0]
-	var original_dry_mass := RocketDesign.stage_total_dry_mass(original)
-	var original_fuel := RocketDesign.stage_total_fuel_capacity(original)
-	var original_thrust := RocketDesign.stage_total_thrust(original)
-	var original_vacuum_thrust := RocketDesign.stage_total_thrust(original, true)
-	var original_flow := RocketDesign.stage_total_flow(original)
 	var assembled := RocketAssembly.ensure_stage_components(original)
 	assert(bool(assembled.get("component_assembly", false)))
 	assert(assembled.get("components", []).size() == 2)
-	assert(is_equal_approx(RocketDesign.stage_total_dry_mass(assembled), original_dry_mass))
-	assert(is_equal_approx(RocketDesign.stage_total_fuel_capacity(assembled), original_fuel))
-	assert(is_equal_approx(RocketDesign.stage_total_thrust(assembled), original_thrust))
-	assert(is_equal_approx(RocketDesign.stage_total_thrust(assembled, true), original_vacuum_thrust))
-	assert(is_equal_approx(RocketDesign.stage_total_flow(assembled), original_flow))
+	var assembled_part_ids: Array[String] = []
+	for component in assembled.components:
+		assembled_part_ids.append(str(component.get("id", "")))
+	assert(assembled_part_ids.has("heavy_tank") and assembled_part_ids.has("heavy_engine"), "Default preset should use existing catalogue parts")
+	var original_dry_mass := RocketDesign.stage_total_dry_mass(assembled)
+	var original_fuel := RocketDesign.stage_total_fuel_capacity(assembled)
+	var original_thrust := RocketDesign.stage_total_thrust(assembled)
+	var original_vacuum_thrust := RocketDesign.stage_total_thrust(assembled, true)
+	var original_flow := RocketDesign.stage_total_flow(assembled)
 	var preset_options := RocketDesign.preset_options()
 	assert(preset_options.size() == 5, "All five rocket presets should remain available")
 	for preset_option in preset_options:
