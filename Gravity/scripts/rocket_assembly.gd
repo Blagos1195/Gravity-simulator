@@ -54,25 +54,35 @@ static func ensure_stage_components(stage: Dictionary) -> Dictionary:
 	var length := maxf(6.0, float(configured.get("physical_length_m", 18.0)))
 	var radius := maxf(0.5, float(configured.get("collision_radius_m", 1.5)))
 	var dry_mass := maxf(1.0, float(configured.get("dry_mass", 1.0)))
+	var engine_count := maxi(1, int(configured.get("engine_count", 1)))
+	var engine_label := str(configured.get("engine_label", "Existing engine"))
+	if engine_count > 1:
+		engine_label += " ×%d" % engine_count
+	var tank_fuel_type := "solid_propellant" if bool(configured.get("solid_motor", false)) else "liquid_propellant"
 	configured["components"] = [
 		{
-			"id": "legacy_tank",
-			"label": "Existing tank",
+			"id": str(configured.get("tank_part_id", "legacy_tank")),
+			"label": str(configured.get("tank_label", "Existing tank")),
 			"kind": "tank",
 			"dry_mass": dry_mass * 0.72,
 			"fuel_capacity": maxf(0.0, float(configured.get("fuel_capacity", 0.0))),
+			"fuel_type": tank_fuel_type,
 			"length_m": length * 0.78,
 			"collision_radius_m": radius,
 			"color_rgb": configured.get("visual_color_rgb", [0.43, 0.63, 0.75]).duplicate(true)
 		},
 		{
-			"id": "legacy_engine",
-			"label": "Existing engine",
+			"id": str(configured.get("engine_part_id", "legacy_engine")),
+			"label": engine_label,
 			"kind": "engine",
+			"engine_count": engine_count,
 			"dry_mass": dry_mass * 0.28,
-			"thrust": maxf(0.0, float(configured.get("thrust", 0.0))) * float(configured.get("engine_count", 1)),
-			"vacuum_thrust": maxf(0.0, float(configured.get("vacuum_thrust", 0.0))) * float(configured.get("engine_count", 1)),
-			"flow": maxf(0.0, float(configured.get("flow", 0.0))) * float(configured.get("engine_count", 1)),
+			"thrust": maxf(0.0, float(configured.get("thrust", 0.0))) * float(engine_count),
+			"vacuum_thrust": maxf(0.0, float(configured.get("vacuum_thrust", 0.0))) * float(engine_count),
+			"flow": maxf(0.0, float(configured.get("flow", 0.0))) * float(engine_count),
+			"fuel_type": tank_fuel_type,
+			"solid_motor": bool(configured.get("solid_motor", false)),
+			"ignited": true,
 			"length_m": length * 0.22,
 			"collision_radius_m": radius * 0.82,
 			"color_rgb": [0.58, 0.62, 0.68]
