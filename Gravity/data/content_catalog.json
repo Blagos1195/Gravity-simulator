@@ -778,8 +778,8 @@
       "payload_mass": 500,
       "payload_id": "probe",
       "stages": [
-        "freighter_core",
-        "freighter_upper"
+        "explorer_first_stage",
+        "explorer_upper_stage"
       ]
     },
     "presets": {
@@ -798,26 +798,26 @@
       },
       "LEO_CARGO": {
         "label": "Falcon 9 · LEO cargo",
-        "description": "SpaceX Falcon 9 Block 5 two-stage vehicle with nine Merlin 1D first-stage engines and a Merlin Vacuum upper-stage engine. Payload and performance values are game-balance approximations.",
+        "description": "Falcon 9 Block 5 two-stage vehicle with Merlin 1D first-stage engines and a Merlin Vacuum upper-stage engine. Performance values are game-balance approximations.",
         "name": "Falcon 9 Block 5 · Cargo",
         "payload_mass": 8000,
         "payload_id": "cargo",
         "real_vehicle": "SpaceX Falcon 9 Block 5",
         "stages": [
-          "freighter_core",
-          "freighter_upper"
+          "explorer_first_stage",
+          "explorer_upper_stage"
         ]
       },
       "CREW_ORBIT": {
         "label": "Falcon 9 · Crew Dragon",
-        "description": "Falcon 9 Block 5 with the Crew Dragon spacecraft payload. The launch vehicle uses the same real first- and second-stage hardware as the cargo preset.",
+        "description": "Falcon 9 Block 5 with a Crew Dragon spacecraft payload. The launch vehicle shares the same real first- and second-stage hardware as the cargo preset.",
         "name": "Falcon 9 Block 5 · Crew Dragon",
         "payload_mass": 6500,
         "payload_id": "crew",
         "real_vehicle": "SpaceX Falcon 9 Block 5 / Crew Dragon",
         "stages": [
-          "freighter_core",
-          "freighter_upper"
+          "explorer_first_stage",
+          "explorer_upper_stage"
         ]
       },
       "LUNAR_CARGO": {
@@ -875,7 +875,7 @@
         "propellant_label": "LOX / RP-1",
         "reference_url": "https://rocketlabcorp.com/launch/electron/",
         "performance_data": "simulation-balanced approximation; not real vehicle performance data",
-        "simulation_note": "Hardware identity and stage arrangement are based on the reference vehicle. Mass, thrust, propellant capacity and flow are game-balance values."
+        "simulation_note": "Hardware identity and stage sequence follow the reference vehicle. Physical performance values are approximations for gameplay."
       },
       {
         "id": "scout_upper",
@@ -905,7 +905,7 @@
         "propellant_label": "LOX / RP-1",
         "reference_url": "https://rocketlabcorp.com/launch/electron/",
         "performance_data": "simulation-balanced approximation; not real vehicle performance data",
-        "simulation_note": "Hardware identity and stage arrangement are based on the reference vehicle. Mass, thrust, propellant capacity and flow are game-balance values."
+        "simulation_note": "Hardware identity and stage sequence follow the reference vehicle. Physical performance values are approximations for gameplay."
       },
       {
         "id": "scout_kick",
@@ -932,20 +932,20 @@
         "engine_label": "Curie kick-stage propulsion system",
         "tank_part_id": "electron_kick_stage_propellant_tanks",
         "tank_label": "Electron kick-stage propellant tanks",
-        "propellant_label": "Hypergolic propellant (game abstraction)",
+        "propellant_label": "Propellant model simplified for gameplay",
         "reference_url": "https://rocketlabcorp.com/launch/electron/",
         "performance_data": "simulation-balanced approximation; not real vehicle performance data",
-        "simulation_note": "Hardware identity and stage arrangement are based on the reference vehicle. Mass, thrust, propellant capacity and flow are game-balance values."
+        "simulation_note": "Hardware identity and stage sequence follow the reference vehicle. Physical performance values are approximations for gameplay."
       },
       {
-        "id": "freighter_core",
+        "id": "explorer_first_stage",
         "label": "Falcon 9 Block 5 · First Stage",
         "name": "FIRST STAGE",
-        "dry_mass": 22000,
-        "fuel_capacity": 240000,
+        "dry_mass": 30000,
+        "fuel_capacity": 300000,
         "thrust": 555555.556,
-        "vacuum_thrust": 633333.333,
-        "flow": 183.333,
+        "vacuum_thrust": 666666.667,
+        "flow": 166.667,
         "engine_count": 9,
         "visual_length_factor": 1.18,
         "visual_diameter_factor": 1.12,
@@ -954,8 +954,8 @@
           0.52,
           0.68
         ],
-        "physical_length_m": 38,
-        "collision_radius_m": 2.5,
+        "physical_length_m": 40,
+        "collision_radius_m": 2.05,
         "real_vehicle": "Falcon 9 Block 5",
         "real_stage": "First stage",
         "engine_part_id": "merlin_1d_sea_level_engine",
@@ -965,17 +965,17 @@
         "propellant_label": "LOX / RP-1",
         "reference_url": "https://new.spacex.com/vehicles/falcon-9",
         "performance_data": "simulation-balanced approximation; not real vehicle performance data",
-        "simulation_note": "Hardware identity and stage arrangement are based on the reference vehicle. Mass, thrust, propellant capacity and flow are game-balance values."
+        "simulation_note": "Hardware identity and stage sequence follow the reference vehicle. Physical performance values are approximations for gameplay."
       },
       {
-        "id": "freighter_upper",
+        "id": "explorer_upper_stage",
         "label": "Falcon 9 Block 5 · Second Stage",
         "name": "SECOND STAGE",
-        "dry_mass": 5500,
-        "fuel_capacity": 65000,
-        "thrust": 900000,
-        "vacuum_thrust": 1100000,
-        "flow": 320,
+        "dry_mass": 4000,
+        "fuel_capacity": 30000,
+        "thrust": 200000,
+        "vacuum_thrust": 250000,
+        "flow": 63.3,
         "engine_count": 1,
         "visual_length_factor": 0.94,
         "visual_diameter_factor": 0.9,
@@ -984,8 +984,8 @@
           0.64,
           0.76
         ],
-        "physical_length_m": 16,
-        "collision_radius_m": 1.8,
+        "physical_length_m": 15,
+        "collision_radius_m": 1.55,
         "real_vehicle": "Falcon 9 Block 5",
         "real_stage": "Second stage",
         "engine_part_id": "merlin_vacuum_engine",
@@ -995,7 +995,7 @@
         "propellant_label": "LOX / RP-1",
         "reference_url": "https://new.spacex.com/vehicles/falcon-9",
         "performance_data": "simulation-balanced approximation; not real vehicle performance data",
-        "simulation_note": "Hardware identity and stage arrangement are based on the reference vehicle. Mass, thrust, propellant capacity and flow are game-balance values."
+        "simulation_note": "Hardware identity and stage sequence follow the reference vehicle. Physical performance values are approximations for gameplay."
       },
       {
         "id": "pathfinder_core",
@@ -1020,12 +1020,12 @@
         "real_stage": "S-IC first stage",
         "engine_part_id": "rocketdyne_f_1_engine",
         "engine_label": "Rocketdyne F-1 engine",
-        "tank_part_id": "s_ic_lox_rp_1_propellant_tank_assembly",
-        "tank_label": "S-IC LOX/RP-1 propellant tank assembly",
+        "tank_part_id": "s_ic_lox_rp_1_tank_assembly",
+        "tank_label": "S-IC LOX/RP-1 tank assembly",
         "propellant_label": "LOX / RP-1",
         "reference_url": "https://www.nasa.gov/wp-content/uploads/static/history/afj/ap10fj/pdf/apollo10-press-kit.pdf",
         "performance_data": "simulation-balanced approximation; not real vehicle performance data",
-        "simulation_note": "Hardware identity and stage arrangement are based on the reference vehicle. Mass, thrust, propellant capacity and flow are game-balance values."
+        "simulation_note": "Hardware identity and stage sequence follow the reference vehicle. Physical performance values are approximations for gameplay."
       },
       {
         "id": "pathfinder_transfer",
@@ -1050,12 +1050,12 @@
         "real_stage": "S-II second stage",
         "engine_part_id": "rocketdyne_j_2_engine",
         "engine_label": "Rocketdyne J-2 engine",
-        "tank_part_id": "s_ii_lox_lh2_propellant_tank_assembly",
-        "tank_label": "S-II LOX/LH2 propellant tank assembly",
+        "tank_part_id": "s_ii_lox_lh2_tank_assembly",
+        "tank_label": "S-II LOX/LH2 tank assembly",
         "propellant_label": "LOX / LH2",
         "reference_url": "https://www.nasa.gov/wp-content/uploads/static/history/afj/ap10fj/pdf/apollo10-press-kit.pdf",
         "performance_data": "simulation-balanced approximation; not real vehicle performance data",
-        "simulation_note": "Hardware identity and stage arrangement are based on the reference vehicle. Mass, thrust, propellant capacity and flow are game-balance values."
+        "simulation_note": "Hardware identity and stage sequence follow the reference vehicle. Physical performance values are approximations for gameplay."
       },
       {
         "id": "pathfinder_injection",
@@ -1080,12 +1080,12 @@
         "real_stage": "S-IVB third stage",
         "engine_part_id": "rocketdyne_j_2_restartable_engine",
         "engine_label": "Rocketdyne J-2 restartable engine",
-        "tank_part_id": "s_ivb_lox_lh2_propellant_tank_assembly",
-        "tank_label": "S-IVB LOX/LH2 propellant tank assembly",
+        "tank_part_id": "s_ivb_lox_lh2_tank_assembly",
+        "tank_label": "S-IVB LOX/LH2 tank assembly",
         "propellant_label": "LOX / LH2",
         "reference_url": "https://www.nasa.gov/wp-content/uploads/static/history/afj/ap10fj/pdf/apollo10-press-kit.pdf",
         "performance_data": "simulation-balanced approximation; not real vehicle performance data",
-        "simulation_note": "Hardware identity and stage arrangement are based on the reference vehicle. Mass, thrust, propellant capacity and flow are game-balance values."
+        "simulation_note": "Hardware identity and stage sequence follow the reference vehicle. Physical performance values are approximations for gameplay."
       },
       {
         "id": "odyssey_core",
@@ -1115,7 +1115,7 @@
         "propellant_label": "LOX / RP-1",
         "reference_url": "https://www.ulalaunch.com/docs/default-source/news-items/av_sbirsgeo2_mob.pdf",
         "performance_data": "simulation-balanced approximation; not real vehicle performance data",
-        "simulation_note": "Hardware identity and stage arrangement are based on the reference vehicle. Mass, thrust, propellant capacity and flow are game-balance values."
+        "simulation_note": "Hardware identity and stage sequence follow the reference vehicle. Physical performance values are approximations for gameplay."
       },
       {
         "id": "odyssey_upper",
@@ -1145,7 +1145,7 @@
         "propellant_label": "LOX / LH2",
         "reference_url": "https://www.ulalaunch.com/rockets/atlas-v",
         "performance_data": "simulation-balanced approximation; not real vehicle performance data",
-        "simulation_note": "Hardware identity and stage arrangement are based on the reference vehicle. Mass, thrust, propellant capacity and flow are game-balance values."
+        "simulation_note": "Hardware identity and stage sequence follow the reference vehicle. Physical performance values are approximations for gameplay."
       }
     ],
     "builder_options": {
