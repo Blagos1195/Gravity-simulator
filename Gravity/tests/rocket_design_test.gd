@@ -76,7 +76,7 @@ func _initialize() -> void:
 	engine_variant["stages"][1] = RocketDesign.configure_stage("explorer_upper_stage", 2, 1.0)
 	assert(is_equal_approx(RocketDesign.total_delta_v(engine_variant), RocketDesign.total_delta_v(design)))
 	assert(RocketDesign.total_initial_mass(configured_design) > RocketDesign.total_initial_mass(design))
-	assert(RocketDesign.configure_stage("explorer_first_stage", 5, 1.0).is_empty())
+	assert(not RocketDesign.configure_stage("explorer_first_stage", 5, 1.0).is_empty())
 	assert(RocketDesign.configure_stage("explorer_first_stage", 2, 1.1).is_empty())
 	assert(RocketDesign.validation_errors(engine_variant).is_empty())
 	var heavier := design.duplicate(true)
@@ -177,7 +177,8 @@ func _initialize() -> void:
 	assert(not high_engine_stage.is_empty())
 	assert(int(high_engine_stage.engine_count) == 12)
 	assert(is_equal_approx(float(high_engine_stage.fuel_capacity), 3000000.0))
-	assert(RocketDesign.engine_count_options().has(5) == false)
+	assert(RocketDesign.engine_count_options().has(5))
+	assert(RocketDesign.engine_count_options().has(9))
 	assert(RocketDesign.payload_options().size() >= 5)
 	var physical_payload_ids := ["scout_telescope_bus", "communications_satellite_bus", "survey_satellite_bus", "deep_space_telescope_bus", "science_probe_bus", "crew_capsule", "cargo_module", "heavy_cargo_module", "avionics_control_module"]
 	var available_component_ids: Array[String] = []
