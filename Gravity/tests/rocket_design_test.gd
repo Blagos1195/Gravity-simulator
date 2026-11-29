@@ -135,6 +135,15 @@ func _initialize() -> void:
 		var preset_design := RocketDesign.create_preset(preset_id)
 		var preset_errors := RocketDesign.validation_errors(preset_design)
 		assert(preset_errors.is_empty(), "%s: %s" % [preset_id, str(preset_errors)])
+		for stage in preset_design.stages:
+			var assembled_stage := RocketAssembly.ensure_stage_components(stage)
+			assert(bool(assembled_stage.get("component_assembly", false)), "%s contains a stage without catalogue components" % preset_id)
+			var component_ids: Array[String] = []
+			for component in assembled_stage.get("components", []):
+				component_ids.append(str(component.get("id", "")))
+			assert(component_ids.size() >= 2, "%s contains an incomplete stage assembly" % preset_id)
+			for component_id in component_ids:
+				assert(not RocketAssembly.component_definition(component_id).is_empty(), "%s uses an unavailable part: %s" % [preset_id, component_id])
 	var odyssey := RocketDesign.create_preset("DEEP_SPACE")
 	assert(odyssey.payload_type == "probe")
 	assert(odyssey.payload_visual.visual_type == "probe")
