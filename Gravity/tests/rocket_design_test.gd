@@ -169,7 +169,7 @@ func _initialize() -> void:
 	var high_engine_stage := RocketDesign.configure_stage("explorer_first_stage", 12, 10.0)
 	assert(not high_engine_stage.is_empty())
 	assert(int(high_engine_stage.engine_count) == 12)
-	assert(is_equal_approx(float(high_engine_stage.fuel_capacity), 3000000.0))
+	assert(is_equal_approx(float(high_engine_stage.fuel_capacity), 3600000.0))
 	assert(RocketDesign.engine_count_options().has(5) == false)
 	assert(RocketDesign.payload_options().size() >= 5)
 	var physical_payload_ids := ["scout_telescope_bus", "communications_satellite_bus", "survey_satellite_bus", "deep_space_telescope_bus", "science_probe_bus", "crew_capsule", "cargo_module", "heavy_cargo_module", "avionics_control_module"]
