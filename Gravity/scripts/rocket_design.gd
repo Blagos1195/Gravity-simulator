@@ -332,7 +332,7 @@ static func total_delta_v(design: Dictionary) -> float:
 		mass = final_mass - stage_total_dry_mass(stage)
 	return delta_v
 
-static func validation_errors(design: Dictionary) -> PackedStringArray:
+static func validation_errors(design: Dictionary, require_launch_capability: bool = true) -> PackedStringArray:
 	var errors := PackedStringArray()
 	var stages: Array = design.get("stages", [])
 	var payload := float(design.get("payload_mass", 0.0))
@@ -493,9 +493,9 @@ static func validation_errors(design: Dictionary) -> PackedStringArray:
 		var ignition_mass := stage_ignition_mass(design, i)
 		var ignition_thrust := stage_total_thrust(stage, i != 0)
 		var thrust_to_weight := ignition_thrust / maxf(1.0, ignition_mass * G0)
-		if i == 0 and thrust_to_weight < 1.0:
+		if require_launch_capability and i == 0 and thrust_to_weight < 1.0:
 			errors.append("First-stage pad TWR must be at least 1.00 to lift off from Earth.")
-	if total_mass > 0.0 and stages.size() >= MIN_STAGES:
+	if require_launch_capability and total_mass > 0.0 and stages.size() >= MIN_STAGES:
 		var delta_v := total_delta_v(design)
 		if delta_v < MIN_TOTAL_DELTA_V:
 			errors.append("Vehicle ideal delta-v is too low for a credible Earth launch (minimum 8.5 km/s).")
