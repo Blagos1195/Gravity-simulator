@@ -1013,7 +1013,7 @@ func _autopilot_attitude_control(target_rotation: float, dt: float, burn_expecte
 	var aligned := absf(angle_error) <= deg_to_rad(1.0) and absf(angular_velocity) <= deg_to_rad(0.5)
 	var ascent_burn_ready := autopilot_phase == "ASCENT" and absf(angle_error) <= deg_to_rad(5.0) and absf(angular_velocity) <= deg_to_rad(1.0)
 	var burn_ready := aligned or ascent_burn_ready
-	var engine_torque := potential_engine_torque if burn_expected else 0.0
+	var engine_torque := potential_engine_torque if burn_expected and burn_ready else 0.0
 	var requested_torque := desired_torque - engine_torque
 	var torque_required := absf(requested_torque) > 1.0
 	if not has_rcs_installed():
