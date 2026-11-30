@@ -3698,7 +3698,7 @@ func load_save_data(data: Dictionary) -> bool:
 	if not saved_design is Dictionary:
 		push_error("Save is missing a valid rocket design.")
 		return false
-	if not RocketDesign.validation_errors(saved_design).is_empty():
+	if not RocketDesign.validation_errors(saved_design, false).is_empty():
 		push_error("Save contains an invalid rocket design.")
 		return false
 	var precise_position_data: Variant = data.get("position_precise", null)
