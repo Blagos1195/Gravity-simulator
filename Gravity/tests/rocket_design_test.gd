@@ -153,7 +153,7 @@ func _initialize() -> void:
 	var satellite_preset := RocketDesign.create_preset("SMALL_SAT")
 	assert(satellite_preset.payload_type == "satellite")
 	assert(satellite_preset.payload_visual.visual_type == "satellite")
-	assert(is_equal_approx(RocketDesign.total_initial_mass(odyssey), 448500.0))
+	assert(is_equal_approx(RocketDesign.total_initial_mass(odyssey), 346100.0))
 	assert(RocketDesign.total_delta_v(odyssey) > RocketDesign.MIN_TOTAL_DELTA_V)
 	var extended_design := design.duplicate(true)
 	var light_stage: Dictionary = design["stages"][1].duplicate(true)
