@@ -26,6 +26,8 @@ func _initialize() -> void:
 	for preset_option in preset_options:
 		var preset_id := str(preset_option.get("id", ""))
 		var preset_design := RocketAssembly.add_preset_hardware(RocketDesign.create_preset(preset_id))
+		var preset_errors := RocketDesign.validation_errors(preset_design)
+		assert(preset_errors.is_empty(), "%s assembled preset is not launch-capable: %s" % [preset_id, str(preset_errors)])
 		var preset_stages: Array = preset_design.get("stages", [])
 		assert(not preset_stages.is_empty(), "Preset %s should contain physical stages" % preset_id)
 		var top_port_count := 0
