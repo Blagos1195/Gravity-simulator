@@ -977,10 +977,25 @@ func _autopilot_attitude_control(target_rotation: float, dt: float, burn_expecte
 			var fixed_engine_torque := (torque_zero + torque_half_turn) * 0.5
 			var cosine_torque := (torque_zero - torque_half_turn) * 0.5
 			var sine_torque := torque_quarter_turn - fixed_engine_torque
+			var maximum_gimbal_angle := deg_to_rad(8.0)
+			var gimbal_candidates: Array[float] = [
+				clampf(previous_gimbal, -maximum_gimbal_angle, maximum_gimbal_angle),
+				-maximum_gimbal_angle,
+				0.0,
+				maximum_gimbal_angle
+			]
+			var torque_amplitude := Vector2(cosine_torque, sine_torque).length()
+			if torque_amplitude > 0.000001:
+				var target_cosine := (desired_torque - fixed_engine_torque) / torque_amplitude
+				if absf(target_cosine) <= 1.0:
+					var torque_phase := atan2(sine_torque, cosine_torque)
+					var torque_offset := acos(clampf(target_cosine, -1.0, 1.0))
+					for raw_candidate in [torque_phase + torque_offset, torque_phase - torque_offset]:
+						var wrapped_candidate := wrapf(raw_candidate, -PI, PI)
+						gimbal_candidates.append(clampf(wrapped_candidate, -maximum_gimbal_angle, maximum_gimbal_angle))
 			var best_gimbal := previous_gimbal
 			var best_torque_error := INF
-			for gimbal_step in range(-16, 17):
-				var candidate_gimbal := deg_to_rad(float(gimbal_step) * 0.5)
+			for candidate_gimbal in gimbal_candidates:
 				var candidate_torque := fixed_engine_torque + cosine_torque * cos(candidate_gimbal) + sine_torque * sin(candidate_gimbal)
 				var torque_error := absf(candidate_torque - desired_torque)
 				if torque_error < best_torque_error:
