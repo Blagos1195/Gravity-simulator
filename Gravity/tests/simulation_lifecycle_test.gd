@@ -2,7 +2,14 @@ extends SceneTree
 
 const SimulationView = preload("res://scripts/simulation_view.gd")
 const RocketDesign = preload("res://scripts/rocket_design.gd")
+const RocketAssembly = preload("res://scripts/rocket_assembly.gd")
 const PlanetarySystem = preload("res://scripts/planetary_system.gd")
+
+func _assembled_default_design() -> Dictionary:
+	var design := RocketDesign.create_default()
+	for stage_index in range(design.stages.size()):
+		design.stages[stage_index] = RocketAssembly.ensure_stage_components(design.stages[stage_index])
+	return design
 
 func _initialize() -> void:
 	_validate_launch_and_fuel()
@@ -18,7 +25,7 @@ func _initialize() -> void:
 
 func _validate_launch_and_fuel() -> void:
 	var simulation: Variant = SimulationView.new()
-	var design := RocketDesign.create_default()
+	var design := _assembled_default_design()
 	simulation.set_rocket_design(design)
 	simulation.realism = "Realistic"
 	simulation.landed = true
@@ -65,7 +72,8 @@ func _validate_staging() -> void:
 
 func _validate_infinite_weightless_fuel() -> void:
 	var simulation: Variant = SimulationView.new()
-	simulation.set_rocket_design(RocketDesign.create_default())
+	var design := _assembled_default_design()
+	simulation.set_rocket_design(design)
 	simulation.infinite_weightless_fuel = true
 	simulation.landed = true
 	simulation.landed_body_name = "Earth"
@@ -74,7 +82,7 @@ func _validate_infinite_weightless_fuel() -> void:
 	var initial_mass: float = simulation._current_vehicle_mass()
 	var initial_virtual_mass: float = simulation._current_vehicle_mass(simulation.infinite_fuel_stage_remaining)
 	var initial_fuel: float = simulation.fuel
-	assert(is_equal_approx(initial_mass, RocketDesign.total_initial_mass(RocketDesign.create_default())))
+	assert(is_equal_approx(initial_mass, RocketDesign.total_initial_mass(design)))
 	simulation.thrust_key_down = true
 	simulation._physics_step(0.05)
 	assert(not simulation.landed)
