@@ -2335,7 +2335,7 @@ func _update_guidance(dt: float) -> void:
 	var guidance_orbit_altitude := autopilot_target_altitude if destination_is_local else parking_altitude
 	var tangent := Vector2(-radial.y, radial.x)
 	var atmosphere_height := PlanetarySystem.planetary_atmosphere_height(guidance_body_name)
-	var pitch_reference_altitude := maxf(30000.0, guidance_orbit_altitude * 0.75)
+	var pitch_reference_altitude := maxf(30000.0, guidance_orbit_altitude * 0.5)
 	var pitch_above_horizon := lerpf(90.0, 5.0, clampf(altitude / pitch_reference_altitude, 0.0, 1.0))
 	if autopilot_enabled and autopilot_phase == "ASCENT" and not destination_is_local and maximum_stable_altitude <= minimum_safe_altitude:
 		_fail_autopilot("NO SAFE PARKING ORBIT EXISTS AROUND %s" % guidance_body_name.to_upper())
