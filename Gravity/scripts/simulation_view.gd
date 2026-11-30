@@ -2370,7 +2370,11 @@ func _update_guidance(dt: float) -> void:
 					autopilot_phase = "CIRCULARISE"
 				elif safe_parking_orbit and float(orbit.get("apoapsis", 0.0)) >= target_radius - maxf(orbit_target_tolerance, minf(25000.0, target_radius * 0.002)):
 					thrust_key_down = false
-					autopilot_phase = "COAST"
+					var apoapsis_error := float(orbit.get("apoapsis", 0.0)) - target_radius
+					if apoapsis_error > maxf(orbit_target_tolerance, minf(25000.0, target_radius * 0.002)):
+						autopilot_phase = "CIRCULARISE"
+					else:
+						autopilot_phase = "COAST"
 				else:
 					var ascent_tangential_speed: float = absf(float(orbit.get("tangential_speed", 0.0)))
 					var surface_rotation_speed: float = absf(float(guidance_body.get("rotation_rate", 0.0))) * float(guidance_body.radius)
