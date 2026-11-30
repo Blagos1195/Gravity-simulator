@@ -51,6 +51,28 @@ static func ensure_stage_components(stage: Dictionary) -> Dictionary:
 		return compile_stage(configured, existing if existing is Array else [])
 	if existing is Array and not existing.is_empty():
 		return compile_stage(configured, existing)
+	var component_part_ids: Variant = configured.get("component_parts", [])
+	if component_part_ids is Array and not component_part_ids.is_empty():
+		var preset_components: Array = []
+		for part_index in range(component_part_ids.size()):
+			var part_spec: Variant = component_part_ids[part_index]
+			var part_id := str(part_spec.get("id", "")) if part_spec is Dictionary else str(part_spec)
+			var component := component_definition(part_id)
+			if component.is_empty():
+				push_error("Unknown preset component: %s" % part_id)
+				return {}
+			component["attachment"] = str(part_spec.get("attachment", "stack")) if part_spec is Dictionary else "stack"
+			if part_spec is Dictionary:
+				component["mirror"] = bool(part_spec.get("mirror", true))
+				component["mount_index"] = int(part_spec.get("mount_index", -1))
+				component["side"] = int(part_spec.get("side", 1))
+			component["part_uid"] = "preset_%s_%d" % [str(configured.get("part_id", "stage")), part_index]
+			if str(component.get("kind", "")) == "engine":
+				component["engine_enabled"] = true
+			if str(component.get("kind", "")) == "tank":
+				component["fuel_supply_enabled"] = true
+			preset_components.append(component)
+		return compile_stage(configured, preset_components)
 	var length := maxf(6.0, float(configured.get("physical_length_m", 18.0)))
 	var radius := maxf(0.5, float(configured.get("collision_radius_m", 1.5)))
 	var dry_mass := maxf(1.0, float(configured.get("dry_mass", 1.0)))

@@ -843,8 +843,8 @@
     "stage_parts": [
       {
         "id": "explorer_first_stage",
-        "label": "Explorer · First Stage",
-        "name": "FIRST STAGE",
+        "label": "Heavy tank + heavy engine",
+        "name": "HEAVY TANK + HEAVY ENGINE",
         "dry_mass": 30000,
         "fuel_capacity": 300000,
         "thrust": 5000000,
@@ -859,12 +859,22 @@
           0.68
         ],
         "physical_length_m": 40,
-        "collision_radius_m": 2.05
+        "collision_radius_m": 2.05,
+        "component_parts": [
+          "heavy_tank",
+          {
+            "id": "heavy_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 0
+          }
+        ],
+        "simulation_note": "Built from existing selectable catalogue components."
       },
       {
         "id": "explorer_upper_stage",
-        "label": "Explorer · Upper Stage",
-        "name": "UPPER STAGE",
+        "label": "Medium tank + vacuum engine",
+        "name": "MEDIUM TANK + VACUUM ENGINE",
         "dry_mass": 4000,
         "fuel_capacity": 30000,
         "thrust": 200000,
@@ -879,12 +889,17 @@
           0.76
         ],
         "physical_length_m": 15,
-        "collision_radius_m": 1.55
+        "collision_radius_m": 1.55,
+        "component_parts": [
+          "medium_tank",
+          "vacuum_engine"
+        ],
+        "simulation_note": "Built from existing selectable catalogue components."
       },
       {
         "id": "scout_booster",
-        "label": "Scout · Booster",
-        "name": "BOOSTER",
+        "label": "Medium tank + small engine cluster",
+        "name": "MEDIUM TANK + SMALL ENGINE CLUSTER",
         "dry_mass": 3500,
         "fuel_capacity": 35000,
         "thrust": 750000,
@@ -899,12 +914,28 @@
           0.68
         ],
         "physical_length_m": 18,
-        "collision_radius_m": 1.2
+        "collision_radius_m": 1.2,
+        "component_parts": [
+          "medium_tank",
+          {
+            "id": "small_engine_cluster",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 0
+          },
+          {
+            "id": "small_engine_cluster",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 1
+          }
+        ],
+        "simulation_note": "Built from existing selectable catalogue components."
       },
       {
         "id": "scout_upper",
-        "label": "Scout · Upper Stage",
-        "name": "UPPER STAGE",
+        "label": "Compact tank + vacuum engine",
+        "name": "COMPACT TANK + VACUUM ENGINE",
         "dry_mass": 1200,
         "fuel_capacity": 9000,
         "thrust": 180000,
@@ -919,12 +950,17 @@
           0.76
         ],
         "physical_length_m": 12,
-        "collision_radius_m": 1.5
+        "collision_radius_m": 1.5,
+        "component_parts": [
+          "compact_tank",
+          "vacuum_engine"
+        ],
+        "simulation_note": "Built from existing selectable catalogue components."
       },
       {
         "id": "scout_kick",
-        "label": "Scout · Kick Stage",
-        "name": "ORBITAL KICK STAGE",
+        "label": "Compact tank + vacuum engine",
+        "name": "COMPACT TANK + VACUUM ENGINE",
         "dry_mass": 1300,
         "fuel_capacity": 3500,
         "thrust": 100000,
@@ -939,12 +975,17 @@
           0.68
         ],
         "physical_length_m": 8,
-        "collision_radius_m": 1.2
+        "collision_radius_m": 1.2,
+        "component_parts": [
+          "compact_tank",
+          "vacuum_engine"
+        ],
+        "simulation_note": "Built from existing selectable catalogue components."
       },
       {
         "id": "freighter_core",
-        "label": "Freighter · Core Booster",
-        "name": "CORE BOOSTER",
+        "label": "Heavy tank + heavy engine",
+        "name": "HEAVY TANK + HEAVY ENGINE",
         "dry_mass": 22000,
         "fuel_capacity": 240000,
         "thrust": 5000000,
@@ -959,12 +1000,28 @@
           0.68
         ],
         "physical_length_m": 38,
-        "collision_radius_m": 2.5
+        "collision_radius_m": 2.5,
+        "component_parts": [
+          "heavy_tank",
+          {
+            "id": "heavy_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 0
+          },
+          {
+            "id": "heavy_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 1
+          }
+        ],
+        "simulation_note": "Built from existing selectable catalogue components."
       },
       {
         "id": "freighter_upper",
-        "label": "Freighter · Upper Stage",
-        "name": "UPPER STAGE",
+        "label": "Large tank + vacuum engine",
+        "name": "LARGE TANK + VACUUM ENGINE",
         "dry_mass": 5500,
         "fuel_capacity": 65000,
         "thrust": 900000,
@@ -979,12 +1036,17 @@
           0.76
         ],
         "physical_length_m": 16,
-        "collision_radius_m": 1.8
+        "collision_radius_m": 1.8,
+        "component_parts": [
+          "large_tank",
+          "vacuum_engine"
+        ],
+        "simulation_note": "Built from existing selectable catalogue components."
       },
       {
         "id": "freighter_insertion",
-        "label": "Freighter · Insertion Stage",
-        "name": "ORBITAL INSERTION STAGE",
+        "label": "Medium tank + vacuum engine",
+        "name": "MEDIUM TANK + VACUUM ENGINE",
         "dry_mass": 1800,
         "fuel_capacity": 15000,
         "thrust": 220000,
@@ -999,12 +1061,17 @@
           0.68
         ],
         "physical_length_m": 9,
-        "collision_radius_m": 1.25
+        "collision_radius_m": 1.25,
+        "component_parts": [
+          "medium_tank",
+          "vacuum_engine"
+        ],
+        "simulation_note": "Built from existing selectable catalogue components."
       },
       {
         "id": "pioneer_core",
-        "label": "Pioneer · Core Booster",
-        "name": "CORE BOOSTER",
+        "label": "Heavy tank + heavy engine",
+        "name": "HEAVY TANK + HEAVY ENGINE",
         "dry_mass": 24000,
         "fuel_capacity": 250000,
         "thrust": 5600000,
@@ -1019,12 +1086,28 @@
           0.68
         ],
         "physical_length_m": 42,
-        "collision_radius_m": 2.5
+        "collision_radius_m": 2.5,
+        "component_parts": [
+          "heavy_tank",
+          {
+            "id": "heavy_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 0
+          },
+          {
+            "id": "heavy_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 1
+          }
+        ],
+        "simulation_note": "Built from existing selectable catalogue components."
       },
       {
         "id": "pioneer_upper",
-        "label": "Pioneer · Upper Stage",
-        "name": "UPPER STAGE",
+        "label": "Large tank + vacuum engine",
+        "name": "LARGE TANK + VACUUM ENGINE",
         "dry_mass": 6000,
         "fuel_capacity": 75000,
         "thrust": 1100000,
@@ -1039,12 +1122,17 @@
           0.76
         ],
         "physical_length_m": 18,
-        "collision_radius_m": 1.8
+        "collision_radius_m": 1.8,
+        "component_parts": [
+          "large_tank",
+          "vacuum_engine"
+        ],
+        "simulation_note": "Built from existing selectable catalogue components."
       },
       {
         "id": "pioneer_insertion",
-        "label": "Pioneer · Insertion Stage",
-        "name": "ORBITAL INSERTION STAGE",
+        "label": "Compact tank + vacuum engine",
+        "name": "COMPACT TANK + VACUUM ENGINE",
         "dry_mass": 2200,
         "fuel_capacity": 18000,
         "thrust": 240000,
@@ -1059,12 +1147,17 @@
           0.68
         ],
         "physical_length_m": 10,
-        "collision_radius_m": 1.25
+        "collision_radius_m": 1.25,
+        "component_parts": [
+          "compact_tank",
+          "vacuum_engine"
+        ],
+        "simulation_note": "Built from existing selectable catalogue components."
       },
       {
         "id": "pathfinder_core",
-        "label": "Pathfinder · Heavy Core",
-        "name": "HEAVY CORE",
+        "label": "Heavy tank + heavy engine",
+        "name": "HEAVY TANK + HEAVY ENGINE",
         "dry_mass": 30000,
         "fuel_capacity": 540000,
         "thrust": 10080000,
@@ -1079,12 +1172,28 @@
           0.68
         ],
         "physical_length_m": 44,
-        "collision_radius_m": 2.6
+        "collision_radius_m": 2.6,
+        "component_parts": [
+          "heavy_tank",
+          {
+            "id": "heavy_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 0
+          },
+          {
+            "id": "heavy_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 1
+          }
+        ],
+        "simulation_note": "Built from existing selectable catalogue components."
       },
       {
         "id": "pathfinder_transfer",
-        "label": "Pathfinder · Transfer Stage",
-        "name": "TRANSFER STAGE",
+        "label": "Large tank + heavy engine",
+        "name": "LARGE TANK + HEAVY ENGINE",
         "dry_mass": 6000,
         "fuel_capacity": 108000,
         "thrust": 1230000,
@@ -1099,12 +1208,17 @@
           0.76
         ],
         "physical_length_m": 18,
-        "collision_radius_m": 1.8
+        "collision_radius_m": 1.8,
+        "component_parts": [
+          "large_tank",
+          "heavy_engine"
+        ],
+        "simulation_note": "Built from existing selectable catalogue components."
       },
       {
         "id": "pathfinder_injection",
-        "label": "Pathfinder · Injection Stage",
-        "name": "INJECTION STAGE",
+        "label": "Medium tank + vacuum engine",
+        "name": "MEDIUM TANK + VACUUM ENGINE",
         "dry_mass": 2000,
         "fuel_capacity": 36000,
         "thrust": 400000,
@@ -1119,12 +1233,17 @@
           0.68
         ],
         "physical_length_m": 10,
-        "collision_radius_m": 1.25
+        "collision_radius_m": 1.25,
+        "component_parts": [
+          "medium_tank",
+          "vacuum_engine"
+        ],
+        "simulation_note": "Built from existing selectable catalogue components."
       },
       {
         "id": "odyssey_core",
-        "label": "Odyssey · Core Booster",
-        "name": "CORE BOOSTER",
+        "label": "Large tank + heavy engine",
+        "name": "LARGE TANK + HEAVY ENGINE",
         "dry_mass": 28000,
         "fuel_capacity": 300000,
         "thrust": 6200000,
@@ -1139,12 +1258,22 @@
           0.68
         ],
         "physical_length_m": 42,
-        "collision_radius_m": 2.5
+        "collision_radius_m": 2.5,
+        "component_parts": [
+          "large_tank",
+          {
+            "id": "heavy_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 0
+          }
+        ],
+        "simulation_note": "Built from existing selectable catalogue components."
       },
       {
         "id": "odyssey_upper",
-        "label": "Odyssey · Upper Stage",
-        "name": "UPPER STAGE",
+        "label": "Medium tank + vacuum engine",
+        "name": "MEDIUM TANK + VACUUM ENGINE",
         "dry_mass": 7000,
         "fuel_capacity": 80000,
         "thrust": 1200000,
@@ -1159,12 +1288,17 @@
           0.76
         ],
         "physical_length_m": 18,
-        "collision_radius_m": 1.8
+        "collision_radius_m": 1.8,
+        "component_parts": [
+          "medium_tank",
+          "vacuum_engine"
+        ],
+        "simulation_note": "Built from existing selectable catalogue components."
       },
       {
         "id": "odyssey_transfer",
-        "label": "Odyssey · Transfer Stage",
-        "name": "TRANSFER STAGE",
+        "label": "Compact tank + vacuum engine",
+        "name": "COMPACT TANK + VACUUM ENGINE",
         "dry_mass": 2500,
         "fuel_capacity": 24000,
         "thrust": 250000,
@@ -1179,12 +1313,17 @@
           0.76
         ],
         "physical_length_m": 12,
-        "collision_radius_m": 1.5
+        "collision_radius_m": 1.5,
+        "component_parts": [
+          "compact_tank",
+          "vacuum_engine"
+        ],
+        "simulation_note": "Built from existing selectable catalogue components."
       },
       {
         "id": "odyssey_kick",
-        "label": "Odyssey · Deep-Space Kick Stage",
-        "name": "DEEP-SPACE KICK STAGE",
+        "label": "Compact tank + vacuum engine",
+        "name": "COMPACT TANK + VACUUM ENGINE",
         "dry_mass": 700,
         "fuel_capacity": 4500,
         "thrust": 100000,
@@ -1199,7 +1338,12 @@
           0.68
         ],
         "physical_length_m": 7,
-        "collision_radius_m": 1.1
+        "collision_radius_m": 1.1,
+        "component_parts": [
+          "compact_tank",
+          "vacuum_engine"
+        ],
+        "simulation_note": "Built from existing selectable catalogue components."
       }
     ],
     "builder_options": {
@@ -2354,12 +2498,60 @@
           "rcs_propellant_capacity": 1000,
           "length_m": 1.5,
           "collision_radius_m": 0.55,
-          "color_rgb": [0.48, 0.62, 0.76],
+          "color_rgb": [
+            0.48,
+            0.62,
+            0.76
+          ],
           "attachment_nodes": [
-            {"id": "top", "position": [0, -0.5], "direction": [0, -1], "type": "structural"},
-            {"id": "bottom", "position": [0, 0.5], "direction": [0, 1], "type": "structural"},
-            {"id": "left", "position": [-0.5, 0], "direction": [-1, 0], "type": "structural"},
-            {"id": "right", "position": [0.5, 0], "direction": [1, 0], "type": "structural"}
+            {
+              "id": "top",
+              "position": [
+                0,
+                -0.5
+              ],
+              "direction": [
+                0,
+                -1
+              ],
+              "type": "structural"
+            },
+            {
+              "id": "bottom",
+              "position": [
+                0,
+                0.5
+              ],
+              "direction": [
+                0,
+                1
+              ],
+              "type": "structural"
+            },
+            {
+              "id": "left",
+              "position": [
+                -0.5,
+                0
+              ],
+              "direction": [
+                -1,
+                0
+              ],
+              "type": "structural"
+            },
+            {
+              "id": "right",
+              "position": [
+                0.5,
+                0
+              ],
+              "direction": [
+                1,
+                0
+              ],
+              "type": "structural"
+            }
           ]
         }
       ],

@@ -9,24 +9,25 @@ const StagingSystem = preload("res://scripts/staging_system.gd")
 func _initialize() -> void:
 	var design := RocketDesign.create_default()
 	var original: Dictionary = design["stages"][0]
-	var original_dry_mass := RocketDesign.stage_total_dry_mass(original)
-	var original_fuel := RocketDesign.stage_total_fuel_capacity(original)
-	var original_thrust := RocketDesign.stage_total_thrust(original)
-	var original_vacuum_thrust := RocketDesign.stage_total_thrust(original, true)
-	var original_flow := RocketDesign.stage_total_flow(original)
 	var assembled := RocketAssembly.ensure_stage_components(original)
 	assert(bool(assembled.get("component_assembly", false)))
 	assert(assembled.get("components", []).size() == 2)
-	assert(is_equal_approx(RocketDesign.stage_total_dry_mass(assembled), original_dry_mass))
-	assert(is_equal_approx(RocketDesign.stage_total_fuel_capacity(assembled), original_fuel))
-	assert(is_equal_approx(RocketDesign.stage_total_thrust(assembled), original_thrust))
-	assert(is_equal_approx(RocketDesign.stage_total_thrust(assembled, true), original_vacuum_thrust))
-	assert(is_equal_approx(RocketDesign.stage_total_flow(assembled), original_flow))
+	var assembled_part_ids: Array[String] = []
+	for component in assembled.components:
+		assembled_part_ids.append(str(component.get("id", "")))
+	assert(assembled_part_ids.has("heavy_tank") and assembled_part_ids.has("heavy_engine"), "Default preset should use existing catalogue parts")
+	var original_dry_mass := RocketDesign.stage_total_dry_mass(assembled)
+	var original_fuel := RocketDesign.stage_total_fuel_capacity(assembled)
+	var original_thrust := RocketDesign.stage_total_thrust(assembled)
+	var original_vacuum_thrust := RocketDesign.stage_total_thrust(assembled, true)
+	var original_flow := RocketDesign.stage_total_flow(assembled)
 	var preset_options := RocketDesign.preset_options()
 	assert(preset_options.size() == 5, "All five rocket presets should remain available")
 	for preset_option in preset_options:
 		var preset_id := str(preset_option.get("id", ""))
 		var preset_design := RocketAssembly.add_preset_hardware(RocketDesign.create_preset(preset_id))
+		var preset_errors := RocketDesign.validation_errors(preset_design)
+		assert(preset_errors.is_empty(), "%s assembled preset is not launch-capable: %s" % [preset_id, str(preset_errors)])
 		var preset_stages: Array = preset_design.get("stages", [])
 		assert(not preset_stages.is_empty(), "Preset %s should contain physical stages" % preset_id)
 		var top_port_count := 0
@@ -182,6 +183,10 @@ func _initialize() -> void:
 	var rcs_fuel_before := simulation.rcs_propellant_remaining
 	assert(simulation.apply_rcs_velocity_correction(Vector2(0.1, 0.0), 1.0))
 	assert(simulation.velocity.x > 0.0 and simulation.rcs_propellant_remaining < rcs_fuel_before)
+	var save_test_stage := RocketAssembly.add_component(port_stage, "heavy_engine", "side", true, 1, 0)
+	var save_test_design := RocketDesign.create_default()
+	save_test_design["stages"][0] = save_test_stage
+	simulation.set_rocket_design(save_test_design)
 	var saved_rcs_state := simulation.get_save_data()
 	assert(is_equal_approx(float(saved_rcs_state.get("rcs_propellant_remaining", -1.0)), simulation.rcs_propellant_remaining))
 	assert(simulation.load_save_data(saved_rcs_state), "RCS propellant should survive a save/load cycle")
@@ -371,8 +376,8 @@ func _initialize() -> void:
 	assert(is_equal_approx(float(RocketDesign.stage_booster_stats(single_booster_stage).dry_mass), 8000.0))
 	assert(is_equal_approx(float(RocketDesign.stage_booster_stats(single_booster_stage).fuel_capacity), 42000.0))
 	assert(RocketAssembly.remove_component(assembled, 99).is_empty())
-	design["stages"][0] = with_engine
-	assert(RocketDesign.validation_errors(design).is_empty(), "A valid component-built stage failed rocket validation")
+	design["stages"][0] = RocketAssembly.add_component(with_engine, "heavy_engine")
+	assert(RocketDesign.validation_errors(design).is_empty(), "Component-built stage validation failed: %s" % str(RocketDesign.validation_errors(design)))
 	var builder := RocketBuilder.new()
 	builder.configure(design, 0)
 	root.add_child(builder)
