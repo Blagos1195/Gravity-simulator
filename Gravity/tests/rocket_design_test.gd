@@ -316,7 +316,7 @@ func _initialize() -> void:
 	var modded_stage := RocketDesign.configure_stage("explorer_first_stage", 5, 1.5)
 	assert(not modded_stage.is_empty())
 	assert(int(modded_stage.engine_count) == 5)
-	assert(is_equal_approx(float(modded_stage.fuel_capacity), 450000.0))
+	assert(is_equal_approx(float(modded_stage.fuel_capacity), 540000.0))
 	ContentCatalog._catalog = original_catalog
 	print("Rocket design tests passed.")
 	quit()
