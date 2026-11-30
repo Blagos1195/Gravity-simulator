@@ -927,7 +927,7 @@
             "id": "small_engine_cluster",
             "attachment": "side",
             "mirror": true,
-            "mount_index": 0
+            "mount_index": 1
           }
         ],
         "simulation_note": "Built from existing selectable catalogue components."
@@ -1008,6 +1008,12 @@
             "attachment": "side",
             "mirror": true,
             "mount_index": 0
+          },
+          {
+            "id": "heavy_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 1
           }
         ],
         "simulation_note": "Built from existing selectable catalogue components."
@@ -1088,6 +1094,12 @@
             "attachment": "side",
             "mirror": true,
             "mount_index": 0
+          },
+          {
+            "id": "heavy_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 1
           }
         ],
         "simulation_note": "Built from existing selectable catalogue components."
@@ -1168,6 +1180,12 @@
             "attachment": "side",
             "mirror": true,
             "mount_index": 0
+          },
+          {
+            "id": "heavy_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 1
           }
         ],
         "simulation_note": "Built from existing selectable catalogue components."
