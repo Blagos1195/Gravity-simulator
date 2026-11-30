@@ -11,11 +11,11 @@ func _initialize() -> void:
 	var original: Dictionary = design["stages"][0]
 	var assembled := RocketAssembly.ensure_stage_components(original)
 	assert(bool(assembled.get("component_assembly", false)))
-	assert(assembled.get("components", []).size() == 2)
+	assert(assembled.get("components", []).size() == 3)
 	var assembled_part_ids: Array[String] = []
 	for component in assembled.components:
 		assembled_part_ids.append(str(component.get("id", "")))
-	assert(assembled_part_ids.has("heavy_tank") and assembled_part_ids.has("heavy_engine"), "Default preset should use existing catalogue parts")
+	assert(assembled_part_ids.has("heavy_tank") and assembled_part_ids.count("heavy_engine") == 2, "Default preset should use two mirrored pairs of existing catalogue engines")
 	var original_dry_mass := RocketDesign.stage_total_dry_mass(assembled)
 	var original_fuel := RocketDesign.stage_total_fuel_capacity(assembled)
 	var original_thrust := RocketDesign.stage_total_thrust(assembled)
