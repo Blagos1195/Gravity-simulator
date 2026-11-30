@@ -25,7 +25,7 @@ func _initialize() -> void:
 	assert(is_equal_approx(float(active_stage.flow), expected_flow))
 	assert(int(active_stage.engine_count) == 1)
 	assert(not active_stage.has("boosters"))
-	assert(is_equal_approx(sim._current_vehicle_mass(), RocketDesign.total_initial_mass(design)))
+	assert(is_equal_approx(sim._current_vehicle_mass(), RocketDesign.total_initial_mass(design)), "Mass mismatch: simulation=%.1f design=%.1f" % [sim._current_vehicle_mass(), RocketDesign.total_initial_mass(design)])
 	sim._separate_stage()
 	assert(is_equal_approx(sim.discarded_stage_mass, expected_dry_mass))
 	assert(is_equal_approx(sim.discarded_propellant_mass, expected_fuel))
