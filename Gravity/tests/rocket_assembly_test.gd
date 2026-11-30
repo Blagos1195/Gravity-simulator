@@ -181,8 +181,11 @@ func _initialize() -> void:
 	var rcs_fuel_before := simulation.rcs_propellant_remaining
 	assert(simulation.apply_rcs_velocity_correction(Vector2(0.1, 0.0), 1.0))
 	assert(simulation.velocity.x > 0.0 and simulation.rcs_propellant_remaining < rcs_fuel_before)
+	var save_test_stage := RocketAssembly.add_component(port_stage, "heavy_engine", "side", true, 1, 0)
+	var save_test_design := RocketDesign.create_default()
+	save_test_design["stages"][0] = save_test_stage
+	simulation.set_rocket_design(save_test_design)
 	var saved_rcs_state := simulation.get_save_data()
-	print("Saved design validation: ", RocketDesign.validation_errors(saved_rcs_state.rocket_design))
 	assert(is_equal_approx(float(saved_rcs_state.get("rcs_propellant_remaining", -1.0)), simulation.rcs_propellant_remaining))
 	assert(simulation.load_save_data(saved_rcs_state), "RCS propellant should survive a save/load cycle")
 	var aft_port_stage := port_stage.duplicate(true)
