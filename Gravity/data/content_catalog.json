@@ -898,7 +898,18 @@
         "collision_radius_m": 1.55,
         "component_parts": [
           "medium_tank",
-          "vacuum_engine"
+          {
+            "id": "vacuum_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 0
+          },
+          {
+            "id": "vacuum_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 1
+          }
         ],
         "simulation_note": "Built from existing selectable catalogue components."
       },
