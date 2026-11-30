@@ -97,6 +97,7 @@ func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 	var elapsed := 0.0
 	var iterations := 0
 	var previous_phase: String = simulation.autopilot_phase
+	var next_attitude_trace := 10.0
 	var phase_transitions: Array[String] = []
 	while elapsed < mission_time_limit and not simulation.autopilot_complete and simulation.autopilot_phase != "FAILED" and not simulation.crashed:
 		var step: float = simulation._adaptive_step_size()
@@ -107,6 +108,17 @@ func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 		simulation._physics_step(step)
 		elapsed += step
 		iterations += 1
+		if elapsed >= next_attitude_trace and simulation.autopilot_phase == "ASCENT":
+			var attitude_body: Dictionary = simulation._nearest_body_state(simulation.rocket_position, simulation.rocket_position_precise)
+			var attitude_position: Vector2 = attitude_body.relative_position
+			var attitude_radial := attitude_position.normalized()
+			var attitude_tangent := Vector2(-attitude_radial.y, attitude_radial.x)
+			var attitude_altitude := float(attitude_body.distance) - PlanetarySystem.EARTH_RADIUS
+			var attitude_pitch := lerpf(90.0, 4.0, sqrt(clampf(attitude_altitude / maxf(30000.0, simulation.autopilot_target_altitude * 0.5), 0.0, 1.0)))
+			var attitude_direction := attitude_radial * sin(deg_to_rad(attitude_pitch)) + attitude_tangent * cos(deg_to_rad(attitude_pitch))
+			var attitude_target := attitude_direction.angle() - Vector2.UP.angle()
+			print("ASCENT CONTROL t=%.1f alt=%.0f pitch=%.1f rotation=%.3f target=%.3f error=%.3f angular=%.4f rcs=%.1f/%.1f input=%.2f scale=%.3f gimbal=%.3f throttle=%.2f thrust=%s" % [elapsed, attitude_altitude, attitude_pitch, simulation.rotation_angle, attitude_target, angle_difference(simulation.rotation_angle, attitude_target), simulation.angular_velocity, simulation.rcs_propellant_remaining, simulation._remaining_rcs_propellant_capacity(), simulation.rcs_rotation_input, simulation.rcs_rotation_scale, simulation.gimbal_angle, simulation.throttle, simulation.thrust_key_down])
+			next_attitude_trace += 10.0
 		if simulation.autopilot_phase != previous_phase:
 			var transition_body: Dictionary = simulation._nearest_body_state(simulation.rocket_position, simulation.rocket_position_precise)
 			var transition_orbit: Dictionary = FlightComputer.orbital_state(transition_body.relative_position, simulation.velocity - transition_body.velocity, PlanetarySystem.G * PlanetarySystem.EARTH_MASS)
