@@ -1172,11 +1172,11 @@
         "id": "pathfinder_core",
         "label": "Heavy tank + heavy engine",
         "name": "HEAVY TANK + HEAVY ENGINE",
-        "dry_mass": 30000,
-        "fuel_capacity": 540000,
-        "thrust": 10080000,
-        "vacuum_thrust": 10800000,
-        "flow": 3000,
+        "dry_mass": 78000,
+        "fuel_capacity": 720000,
+        "thrust": 11200000,
+        "vacuum_thrust": 12400000,
+        "flow": 3600,
         "engine_count": 1,
         "visual_length_factor": 1.18,
         "visual_diameter_factor": 1.12,
@@ -1188,6 +1188,7 @@
         "physical_length_m": 44,
         "collision_radius_m": 2.6,
         "component_parts": [
+          "heavy_tank",
           "heavy_tank",
           {
             "id": "heavy_engine",
@@ -1202,7 +1203,7 @@
             "mount_index": 1
           }
         ],
-        "simulation_note": "Built from existing selectable catalogue components."
+        "simulation_note": "Two heavy propellant tanks and four selectable heavy engines; stage statistics match the installed catalogue parts."
       },
       {
         "id": "pathfinder_transfer",
