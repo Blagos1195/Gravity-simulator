@@ -2352,7 +2352,8 @@ func _update_guidance(dt: float) -> void:
 				var ascent_orbit_apoapsis := float(orbit.get("apoapsis", INF))
 				var ascent_orbit_radial_speed := absf(float(orbit.get("radial_speed", 0.0)))
 				var inside_guidance_body_soi := float(guidance_body.get("distance", INF)) <= float(guidance_body.get("soi", 0.0))
-				var safe_parking_orbit := inside_guidance_body_soi and bool(orbit.get("bound", false)) and ascent_orbit_periapsis > float(guidance_body.radius) + minimum_safe_altitude and ascent_orbit_apoapsis < float(guidance_body.radius) + maximum_stable_altitude
+				var bound_parking_trajectory := inside_guidance_body_soi and bool(orbit.get("bound", false)) and ascent_orbit_apoapsis < float(guidance_body.radius) + maximum_stable_altitude
+				var safe_parking_orbit := bound_parking_trajectory and ascent_orbit_periapsis > float(guidance_body.radius) + minimum_safe_altitude
 				var already_in_stable_orbit := safe_parking_orbit and ascent_orbit_radial_speed < maxf(1.0, target_orbit_speed * 0.01)
 				if not propellant_available and not already_in_stable_orbit:
 					_fail_autopilot("OUT OF PROPELLANT BEFORE SAFE PARKING ORBIT")
@@ -2368,13 +2369,9 @@ func _update_guidance(dt: float) -> void:
 				elif already_in_stable_orbit:
 					thrust_key_down = false
 					autopilot_phase = "CIRCULARISE"
-				elif safe_parking_orbit and float(orbit.get("apoapsis", 0.0)) >= target_radius - maxf(orbit_target_tolerance, minf(25000.0, target_radius * 0.002)):
+				elif bound_parking_trajectory and ascent_orbit_apoapsis >= target_radius - maxf(orbit_target_tolerance, minf(25000.0, target_radius * 0.002)):
 					thrust_key_down = false
-					var apoapsis_error := float(orbit.get("apoapsis", 0.0)) - target_radius
-					if apoapsis_error > maxf(orbit_target_tolerance, minf(25000.0, target_radius * 0.002)):
-						autopilot_phase = "CIRCULARISE"
-					else:
-						autopilot_phase = "COAST"
+					autopilot_phase = "COAST"
 				else:
 					var ascent_tangential_speed: float = absf(float(orbit.get("tangential_speed", 0.0)))
 					var surface_rotation_speed: float = absf(float(guidance_body.get("rotation_rate", 0.0))) * float(guidance_body.radius)
