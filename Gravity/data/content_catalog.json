@@ -862,7 +862,12 @@
         "collision_radius_m": 2.05,
         "component_parts": [
           "heavy_tank",
-          "heavy_engine"
+          {
+            "id": "heavy_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 0
+          }
         ],
         "simulation_note": "Built from existing selectable catalogue components."
       },
@@ -912,7 +917,12 @@
         "collision_radius_m": 1.2,
         "component_parts": [
           "medium_tank",
-          "small_engine_cluster"
+          {
+            "id": "small_engine_cluster",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 0
+          }
         ],
         "simulation_note": "Built from existing selectable catalogue components."
       },
@@ -987,7 +997,12 @@
         "collision_radius_m": 2.5,
         "component_parts": [
           "heavy_tank",
-          "heavy_engine"
+          {
+            "id": "heavy_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 0
+          }
         ],
         "simulation_note": "Built from existing selectable catalogue components."
       },
@@ -1062,7 +1077,12 @@
         "collision_radius_m": 2.5,
         "component_parts": [
           "heavy_tank",
-          "heavy_engine"
+          {
+            "id": "heavy_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 0
+          }
         ],
         "simulation_note": "Built from existing selectable catalogue components."
       },
@@ -1137,7 +1157,12 @@
         "collision_radius_m": 2.6,
         "component_parts": [
           "heavy_tank",
-          "heavy_engine"
+          {
+            "id": "heavy_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 0
+          }
         ],
         "simulation_note": "Built from existing selectable catalogue components."
       },
@@ -1212,7 +1237,12 @@
         "collision_radius_m": 2.5,
         "component_parts": [
           "large_tank",
-          "heavy_engine"
+          {
+            "id": "heavy_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 0
+          }
         ],
         "simulation_note": "Built from existing selectable catalogue components."
       },
