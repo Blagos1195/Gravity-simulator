@@ -52,7 +52,7 @@ func _validate_launch_and_fuel() -> void:
 
 func _validate_staging() -> void:
 	var simulation: Variant = SimulationView.new()
-	var design := RocketDesign.create_default()
+	var design := _assembled_default_design()
 	simulation.set_rocket_design(design)
 	simulation.fuel = 0.0
 	var first_stage_dry_mass: float = float(design.stages[0].dry_mass)
