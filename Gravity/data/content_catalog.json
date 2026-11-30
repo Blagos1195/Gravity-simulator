@@ -1213,13 +1213,13 @@
       },
       {
         "id": "pathfinder_transfer",
-        "label": "2 large tanks + heavy engine",
-        "name": "2 LARGE TANKS + HEAVY ENGINE",
-        "dry_mass": 36500,
+        "label": "2 large tanks + 5 heavy engines",
+        "name": "2 LARGE TANKS + 5 HEAVY ENGINES",
+        "dry_mass": 62500,
         "fuel_capacity": 400000,
-        "thrust": 2800000,
-        "vacuum_thrust": 3100000,
-        "flow": 900,
+        "thrust": 14000000,
+        "vacuum_thrust": 15500000,
+        "flow": 4500,
         "engine_count": 1,
         "visual_length_factor": 0.94,
         "visual_diameter_factor": 0.9,
@@ -1233,19 +1233,31 @@
         "component_parts": [
           "large_tank",
           "large_tank",
-          "heavy_engine"
+          "heavy_engine",
+          {
+            "id": "heavy_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 0
+          },
+          {
+            "id": "heavy_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 1
+          }
         ],
-        "simulation_note": "Two large propellant tanks and one selectable heavy engine; stage statistics match the installed catalogue parts."
+        "simulation_note": "Two large propellant tanks and five selectable heavy engines; stage statistics match the installed catalogue parts."
       },
       {
         "id": "pathfinder_injection",
-        "label": "Medium tank + vacuum engine",
-        "name": "MEDIUM TANK + VACUUM ENGINE",
-        "dry_mass": 6900,
+        "label": "Medium tank + 7 vacuum engines",
+        "name": "MEDIUM TANK + 7 VACUUM ENGINES",
+        "dry_mass": 12300,
         "fuel_capacity": 80000,
-        "thrust": 250000,
-        "vacuum_thrust": 310000,
-        "flow": 85,
+        "thrust": 1750000,
+        "vacuum_thrust": 2170000,
+        "flow": 595,
         "engine_count": 1,
         "visual_length_factor": 0.78,
         "visual_diameter_factor": 0.78,
@@ -1258,9 +1270,27 @@
         "collision_radius_m": 1.25,
         "component_parts": [
           "medium_tank",
-          "vacuum_engine"
+          "vacuum_engine",
+          {
+            "id": "vacuum_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 0
+          },
+          {
+            "id": "vacuum_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 1
+          },
+          {
+            "id": "vacuum_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 2
+          }
         ],
-        "simulation_note": "Built from existing selectable catalogue components."
+        "simulation_note": "One medium propellant tank and seven selectable vacuum engines; stage statistics match the installed catalogue parts."
       },
       {
         "id": "odyssey_core",
