@@ -162,13 +162,13 @@ func _initialize() -> void:
 	side_builder._refresh()
 	side_builder._add_component("medium_tank", "side", true, 1, 0)
 	var side_stage: Dictionary = side_builder.design.stages[0]
-	var side_part: Dictionary = side_stage.components[2]
+	var side_part: Dictionary = side_stage.components[3]
 	assert(str(side_part.attachment) == "side")
 	assert(bool(side_part.mirror))
 	assert(int(side_part.mount_index) == 0)
 	assert(is_equal_approx(RocketDesign.stage_total_dry_mass(side_stage), RocketDesign.stage_total_dry_mass(side_base) + 12000.0))
 	assert(is_equal_approx(RocketDesign.stage_total_fuel_capacity(side_stage), RocketDesign.stage_total_fuel_capacity(side_base) + 160000.0))
-	side_builder._on_component_repositioned(2, "stack", 1, 0)
+	side_builder._on_component_repositioned(3, "stack", 1, 0)
 	side_stage = side_builder.design.stages[0]
 	assert(str(side_stage.components[0].id) == "medium_tank")
 	assert(str(side_stage.components[0].attachment) == "stack")
