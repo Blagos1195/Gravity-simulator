@@ -922,6 +922,12 @@
             "attachment": "side",
             "mirror": true,
             "mount_index": 0
+          },
+          {
+            "id": "small_engine_cluster",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 0
           }
         ],
         "simulation_note": "Built from existing selectable catalogue components."
