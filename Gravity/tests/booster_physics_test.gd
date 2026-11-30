@@ -8,8 +8,9 @@ func _initialize() -> void:
 	var design := RocketDesign.create_default()
 	var original_mass := RocketDesign.total_initial_mass(design)
 	assert(RocketDesign.add_booster_pair(design, 0, "solid_booster_pair"))
-	var first_stage: Dictionary = RocketAssembly.ensure_stage_components(design.stages[0])
-	design.stages[0] = first_stage
+	for stage_index in range(design.stages.size()):
+		design.stages[stage_index] = RocketAssembly.ensure_stage_components(design.stages[stage_index])
+	var first_stage: Dictionary = design.stages[0]
 	var expected_dry_mass := RocketDesign.stage_total_dry_mass(first_stage)
 	var expected_fuel := RocketDesign.stage_total_fuel_capacity(first_stage)
 	var expected_thrust := RocketDesign.stage_total_thrust(first_stage)
@@ -25,7 +26,6 @@ func _initialize() -> void:
 	assert(is_equal_approx(float(active_stage.flow), expected_flow))
 	assert(int(active_stage.engine_count) == 1)
 	assert(not active_stage.has("boosters"))
-	print("Mass breakdown active=%.1f stack=%.1f fuel=%.1f rcs=%.1f simulation=%.1f design=%.1f" % [sim._active_stage_data().dry_mass, sim._remaining_stack_mass(), sim.fuel, sim.rcs_propellant_remaining, sim._current_vehicle_mass(), RocketDesign.total_initial_mass(design)])
 	assert(is_equal_approx(sim._current_vehicle_mass(), RocketDesign.total_initial_mass(design)), "Mass mismatch: simulation=%.1f design=%.1f" % [sim._current_vehicle_mass(), RocketDesign.total_initial_mass(design)])
 	sim._separate_stage()
 	assert(is_equal_approx(sim.discarded_stage_mass, expected_dry_mass))
