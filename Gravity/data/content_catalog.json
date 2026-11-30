@@ -978,6 +978,7 @@
         "collision_radius_m": 1.2,
         "component_parts": [
           "compact_tank",
+          "compact_tank",
           "vacuum_engine"
         ],
         "simulation_note": "Built from existing selectable catalogue components."
