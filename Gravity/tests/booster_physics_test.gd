@@ -2,12 +2,14 @@ extends SceneTree
 
 const SimulationView = preload("res://scripts/simulation_view.gd")
 const RocketDesign = preload("res://scripts/rocket_design.gd")
+const RocketAssembly = preload("res://scripts/rocket_assembly.gd")
 
 func _initialize() -> void:
 	var design := RocketDesign.create_default()
 	var original_mass := RocketDesign.total_initial_mass(design)
 	assert(RocketDesign.add_booster_pair(design, 0, "solid_booster_pair"))
-	var first_stage: Dictionary = design.stages[0]
+	var first_stage: Dictionary = RocketAssembly.ensure_stage_components(design.stages[0])
+	design.stages[0] = first_stage
 	var expected_dry_mass := RocketDesign.stage_total_dry_mass(first_stage)
 	var expected_fuel := RocketDesign.stage_total_fuel_capacity(first_stage)
 	var expected_thrust := RocketDesign.stage_total_thrust(first_stage)
