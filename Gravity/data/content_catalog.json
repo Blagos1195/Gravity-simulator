@@ -917,17 +917,13 @@
         "collision_radius_m": 1.2,
         "component_parts": [
           "medium_tank",
+          "medium_tank",
+          "medium_tank",
           {
-            "id": "small_engine_cluster",
+            "id": "heavy_engine",
             "attachment": "side",
             "mirror": true,
-            "mount_index": 0
-          },
-          {
-            "id": "small_engine_cluster",
-            "attachment": "side",
-            "mirror": true,
-            "mount_index": 1
+            "mount_index": 2
           }
         ],
         "simulation_note": "Built from existing selectable catalogue components."
