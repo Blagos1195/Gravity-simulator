@@ -375,7 +375,7 @@ func _initialize() -> void:
 	assert(is_equal_approx(float(RocketDesign.stage_booster_stats(single_booster_stage).fuel_capacity), 42000.0))
 	assert(RocketAssembly.remove_component(assembled, 99).is_empty())
 	design["stages"][0] = with_engine
-	assert(RocketDesign.validation_errors(design).is_empty(), "A valid component-built stage failed rocket validation")
+	assert(RocketDesign.validation_errors(design).is_empty(), "Component-built stage validation failed: %s" % str(RocketDesign.validation_errors(design)))
 	var builder := RocketBuilder.new()
 	builder.configure(design, 0)
 	root.add_child(builder)
