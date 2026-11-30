@@ -2335,7 +2335,7 @@ func _update_guidance(dt: float) -> void:
 	var guidance_orbit_altitude := autopilot_target_altitude if destination_is_local else parking_altitude
 	var tangent := Vector2(-radial.y, radial.x)
 	var atmosphere_height := PlanetarySystem.planetary_atmosphere_height(guidance_body_name)
-	var pitch_reference_altitude := maxf(30000.0, guidance_orbit_altitude * 0.5)
+	var pitch_reference_altitude := maxf(30000.0, guidance_orbit_altitude * 0.25)
 	var pitch_above_horizon := lerpf(90.0, 5.0, clampf(altitude / pitch_reference_altitude, 0.0, 1.0))
 	if autopilot_enabled and autopilot_phase == "ASCENT" and not destination_is_local and maximum_stable_altitude <= minimum_safe_altitude:
 		_fail_autopilot("NO SAFE PARKING ORBIT EXISTS AROUND %s" % guidance_body_name.to_upper())
@@ -2352,8 +2352,7 @@ func _update_guidance(dt: float) -> void:
 				var ascent_orbit_apoapsis := float(orbit.get("apoapsis", INF))
 				var ascent_orbit_radial_speed := absf(float(orbit.get("radial_speed", 0.0)))
 				var inside_guidance_body_soi := float(guidance_body.get("distance", INF)) <= float(guidance_body.get("soi", 0.0))
-				var bound_parking_trajectory := inside_guidance_body_soi and bool(orbit.get("bound", false)) and ascent_orbit_apoapsis < float(guidance_body.radius) + maximum_stable_altitude
-				var safe_parking_orbit := bound_parking_trajectory and ascent_orbit_periapsis > float(guidance_body.radius) + minimum_safe_altitude
+				var safe_parking_orbit := inside_guidance_body_soi and bool(orbit.get("bound", false)) and ascent_orbit_periapsis > float(guidance_body.radius) + minimum_safe_altitude and ascent_orbit_apoapsis < float(guidance_body.radius) + maximum_stable_altitude
 				var already_in_stable_orbit := safe_parking_orbit and ascent_orbit_radial_speed < maxf(1.0, target_orbit_speed * 0.01)
 				if not propellant_available and not already_in_stable_orbit:
 					_fail_autopilot("OUT OF PROPELLANT BEFORE SAFE PARKING ORBIT")
@@ -2369,7 +2368,7 @@ func _update_guidance(dt: float) -> void:
 				elif already_in_stable_orbit:
 					thrust_key_down = false
 					autopilot_phase = "CIRCULARISE"
-				elif bound_parking_trajectory and ascent_orbit_apoapsis >= target_radius - maxf(orbit_target_tolerance, minf(25000.0, target_radius * 0.002)):
+				elif safe_parking_orbit and ascent_orbit_apoapsis >= target_radius - maxf(orbit_target_tolerance, minf(25000.0, target_radius * 0.002)):
 					thrust_key_down = false
 					autopilot_phase = "COAST"
 				else:
