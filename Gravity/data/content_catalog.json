@@ -924,11 +924,11 @@
         "id": "small_booster",
         "label": "Compact orbital booster",
         "name": "COMPACT ORBITAL BOOSTER",
-        "dry_mass": 18100,
+        "dry_mass": 28900,
         "fuel_capacity": 160000,
-        "thrust": 1940000,
-        "vacuum_thrust": 2290000,
-        "flow": 640,
+        "thrust": 5060000,
+        "vacuum_thrust": 6010000,
+        "flow": 1660,
         "engine_count": 1,
         "visual_length_factor": 1,
         "visual_diameter_factor": 1,
@@ -943,6 +943,24 @@
           "medium_tank",
           "medium_tank",
           "sea_level_engine",
+          {
+            "id": "small_engine_cluster",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 0
+          },
+          {
+            "id": "small_engine_cluster",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 0
+          },
+          {
+            "id": "small_engine_cluster",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 0
+          },
           {
             "id": "small_engine_cluster",
             "attachment": "side",
