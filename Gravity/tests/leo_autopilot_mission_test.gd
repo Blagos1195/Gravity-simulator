@@ -51,7 +51,7 @@ func _validate_pathfinder_leo_autopilot() -> bool:
 	var elapsed := 0.0
 	var iterations := 0
 	var next_trace_time := 10.0
-	var previous_phase := simulation.autopilot_phase
+	var previous_phase: String = str(simulation.autopilot_phase)
 	var phase_transitions: PackedStringArray = []
 	while elapsed < target_orbit_period * 3.0 and not simulation.autopilot_complete and simulation.autopilot_phase != "FAILED" and not simulation.crashed:
 		var step: float = simulation._adaptive_step_size()
