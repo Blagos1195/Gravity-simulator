@@ -1503,6 +1503,7 @@ func _adaptive_step_size() -> float:
 	var altitude: float = maxf(0.0, float(body.distance) - float(body.radius))
 	var gravity: float = G * float(body.mass) / (radius * radius)
 	var coast_to_target := autopilot_enabled and autopilot_phase == "COAST_TO_TARGET"
+	var near_target_apsis := coast_to_target and absf(radius - (float(body.radius) + autopilot_target_altitude)) <= 50000.0
 	var orbital_step_factor := 0.012 if coast_to_target else 0.002
 	var orbital_limit: float = orbital_step_factor * sqrt(radius / maxf(0.001, gravity))
 	var relative_position: Vector2 = body.relative_position
@@ -1521,7 +1522,7 @@ func _adaptive_step_size() -> float:
 			maximum_step = minf(maximum_step, 0.5)
 			travel_distance_limit = minf(travel_distance_limit, maxf(1000.0, radius * 0.002))
 	if coast_to_target:
-		maximum_step = minf(maximum_step, 10.0)
+		maximum_step = minf(maximum_step, 0.5 if near_target_apsis else 10.0)
 	if deep_space:
 		travel_distance_limit = maxf(50000000.0, radius * 0.01)
 	var travel_limit: float = travel_distance_limit / maxf(100.0, speed)
@@ -2412,7 +2413,7 @@ func _update_guidance(dt: float) -> void:
 				var angular_distance_since_correction := absf(wrapf(guidance_position.angle() - autopilot_apsis_correction_angle, -PI, PI))
 				if not autopilot_apsis_correction_armed and angular_distance_since_correction > deg_to_rad(150.0):
 					autopilot_apsis_correction_armed = true
-				var target_apsis_reached: bool = autopilot_apsis_correction_armed and target_radial_speed <= apsis_speed_tolerance and altitude > minimum_safe_altitude
+				var target_apsis_reached: bool = autopilot_apsis_correction_armed and target_distance_error <= orbit_completion_tolerance and target_radial_speed <= apsis_speed_tolerance and altitude > minimum_safe_altitude
 				var target_correction_needed := false
 				if target_apsis_reached:
 					var coast_correction_plan: Dictionary = FlightComputer.target_radius_burn(guidance_position, guidance_velocity, target_radius, G * float(guidance_body.mass))
