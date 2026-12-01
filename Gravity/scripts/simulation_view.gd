@@ -1502,7 +1502,9 @@ func _adaptive_step_size() -> float:
 	var radius: float = maxf(float(body.radius), float(body.distance))
 	var altitude: float = maxf(0.0, float(body.distance) - float(body.radius))
 	var gravity: float = G * float(body.mass) / (radius * radius)
-	var orbital_limit: float = 0.002 * sqrt(radius / maxf(0.001, gravity))
+	var coast_to_target := autopilot_enabled and autopilot_phase == "COAST_TO_TARGET"
+	var orbital_step_factor := 0.012 if coast_to_target else 0.002
+	var orbital_limit: float = orbital_step_factor * sqrt(radius / maxf(0.001, gravity))
 	var relative_position: Vector2 = body.relative_position
 	var relative_velocity: Vector2 = velocity - Vector2(body.velocity)
 	var local_orbit: Dictionary = FlightComputer.orbital_state(relative_position, relative_velocity, G * float(body.mass))
@@ -1513,10 +1515,12 @@ func _adaptive_step_size() -> float:
 	var maximum_step: float = 0.25 if in_atmosphere else 1800.0
 	var travel_distance_limit: float = 250.0 if in_atmosphere else maxf(100000.0, radius * 0.01)
 	if bool(local_orbit.get("bound", false)) and not in_atmosphere:
-		maximum_step = minf(maximum_step, 0.5)
-		travel_distance_limit = minf(travel_distance_limit, maxf(1000.0, radius * 0.002))
-	if autopilot_enabled and autopilot_phase == "COAST_TO_TARGET":
-		maximum_step = minf(maximum_step, 10.0)
+		if coast_to_target:
+			maximum_step = minf(maximum_step, 10.0)
+			travel_distance_limit = maxf(travel_distance_limit, radius * 0.02)
+		else:
+			maximum_step = minf(maximum_step, 0.5)
+			travel_distance_limit = minf(travel_distance_limit, maxf(1000.0, radius * 0.002))
 	if deep_space:
 		travel_distance_limit = maxf(50000000.0, radius * 0.01)
 	var travel_limit: float = travel_distance_limit / maxf(100.0, speed)
