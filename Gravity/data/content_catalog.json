@@ -947,25 +947,25 @@
             "id": "small_engine_cluster",
             "attachment": "side",
             "mirror": true,
-            "mount_index": 0
+            "mount_index": 1
           },
           {
             "id": "small_engine_cluster",
             "attachment": "side",
             "mirror": true,
-            "mount_index": 0
+            "mount_index": 1
           },
           {
             "id": "small_engine_cluster",
             "attachment": "side",
             "mirror": true,
-            "mount_index": 0
+            "mount_index": 1
           },
           {
             "id": "small_engine_cluster",
             "attachment": "side",
             "mirror": true,
-            "mount_index": 0
+            "mount_index": 1
           }
         ],
         "simulation_note": "Generic stage assembly built entirely from selectable catalogue components."
@@ -1096,13 +1096,13 @@
             "id": "super_heavy_engine",
             "attachment": "side",
             "mirror": true,
-            "mount_index": 0
+            "mount_index": 3
           },
           {
             "id": "super_heavy_engine",
             "attachment": "side",
             "mirror": true,
-            "mount_index": 0
+            "mount_index": 3
           }
         ],
         "simulation_note": "Generic stage assembly built entirely from selectable catalogue components."
@@ -1134,7 +1134,7 @@
             "id": "high_efficiency_engine",
             "attachment": "side",
             "mirror": true,
-            "mount_index": 0
+            "mount_index": 1
           }
         ],
         "simulation_note": "Generic stage assembly built entirely from selectable catalogue components."
@@ -1166,7 +1166,7 @@
             "id": "high_efficiency_engine",
             "attachment": "side",
             "mirror": true,
-            "mount_index": 0
+            "mount_index": 1
           }
         ],
         "simulation_note": "Generic stage assembly built entirely from selectable catalogue components."
@@ -1199,13 +1199,13 @@
             "id": "heavy_engine",
             "attachment": "side",
             "mirror": true,
-            "mount_index": 0
+            "mount_index": 2
           },
           {
             "id": "heavy_engine",
             "attachment": "side",
             "mirror": true,
-            "mount_index": 0
+            "mount_index": 2
           }
         ],
         "simulation_note": "Generic stage assembly built entirely from selectable catalogue components."
@@ -1239,7 +1239,7 @@
             "id": "heavy_engine",
             "attachment": "side",
             "mirror": true,
-            "mount_index": 0
+            "mount_index": 3
           }
         ],
         "simulation_note": "Generic stage assembly built entirely from selectable catalogue components."
@@ -1273,13 +1273,13 @@
             "id": "heavy_engine",
             "attachment": "side",
             "mirror": true,
-            "mount_index": 0
+            "mount_index": 3
           },
           {
             "id": "heavy_engine",
             "attachment": "side",
             "mirror": true,
-            "mount_index": 0
+            "mount_index": 3
           }
         ],
         "simulation_note": "Generic stage assembly built entirely from selectable catalogue components."
@@ -1337,7 +1337,7 @@
             "id": "high_efficiency_engine",
             "attachment": "side",
             "mirror": true,
-            "mount_index": 0
+            "mount_index": 1
           }
         ],
         "simulation_note": "Generic stage assembly built entirely from selectable catalogue components."
