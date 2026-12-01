@@ -33,7 +33,7 @@ func _validate_pathfinder_leo_autopilot() -> bool:
 	design["stages"] = stages
 	var simulation: Variant = SimulationView.new()
 	simulation.set_rocket_design(design)
-	print("PATHFINDER INITIAL RCS remaining=%.1f capacity=%.1f installed=%s gimbal=%s" % [simulation.rcs_propellant_remaining, simulation._remaining_rcs_propellant_capacity(), simulation.has_rcs_installed(), simulation._remaining_engine_elements(0.0, 0.0).any(func(engine: Dictionary) -> bool: return bool(engine.get("gimballed", false)))])
+	print("PATHFINDER INITIAL RCS remaining=%.1f capacity=%.1f installed=%s gimbal=%s fuel=%.1f/%.1f (%.1f%%)" % [simulation.rcs_propellant_remaining, simulation._remaining_rcs_propellant_capacity(), simulation.has_rcs_installed(), simulation._remaining_engine_elements(0.0, 0.0).any(func(engine: Dictionary) -> bool: return bool(engine.get("gimballed", false))), simulation.total_propellant_remaining(), simulation.total_propellant_capacity(), 100.0 * simulation.total_propellant_remaining() / maxf(1.0, simulation.total_propellant_capacity())])
 	simulation.realism = "Realistic"
 	simulation.landed = true
 	simulation.landed_body_name = "Earth"
@@ -77,6 +77,8 @@ func _validate_pathfinder_leo_autopilot() -> bool:
 	var rcs_reserve_capacity: float = simulation._remaining_rcs_propellant_capacity()
 	var rcs_reserve_valid: bool = rcs_reserve_capacity > 0.0 and simulation.rcs_propellant_remaining + 0.1 >= rcs_reserve_capacity * 0.5
 	var valid: bool = simulation.autopilot_complete and not simulation.crashed and bool(orbit.get("bound", false)) and absf(float(orbit.get("periapsis", 0.0)) - target_orbit_radius) < 5000.0 and absf(float(orbit.get("apoapsis", 0.0)) - target_orbit_radius) < 5000.0 and rcs_reserve_valid
+	if valid:
+		print("PATHFINDER LEO COMPLETE fuel=%.1f/%.1f (%.1f%%) RCS=%.1f/%.1f (%.1f%%) iterations=%d" % [simulation.total_propellant_remaining(), simulation.total_propellant_capacity(), 100.0 * simulation.total_propellant_remaining() / maxf(1.0, simulation.total_propellant_capacity()), simulation.rcs_propellant_remaining, rcs_reserve_capacity, 100.0 * simulation.rcs_propellant_remaining / maxf(1.0, rcs_reserve_capacity), iterations])
 	if not valid:
 		push_error("Pathfinder LEO autopilot failed: phase=%s status=%s altitude=%.1f periapsis=%.1f apoapsis=%.1f fuel=%.1f rcs=%.1f/%.1f iterations=%d transitions=%s" % [simulation.autopilot_phase, simulation.status_message, float(body.distance) - PlanetarySystem.EARTH_RADIUS, float(orbit.get("periapsis", 0.0)) - PlanetarySystem.EARTH_RADIUS, float(orbit.get("apoapsis", INF)) - PlanetarySystem.EARTH_RADIUS, simulation.fuel, simulation.rcs_propellant_remaining, rcs_reserve_capacity, iterations, "; ".join(phase_transitions)])
 	simulation.free()
@@ -209,5 +211,6 @@ func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 		push_error("LEO %s mission did not preserve half its attached RCS propellant: %.1f/%.1f" % ["infinite-fuel" if infinite_propellant else "finite-fuel", simulation.rcs_propellant_remaining, rcs_reserve_capacity])
 		simulation.free()
 		return false
+	print("LEO %s COMPLETE fuel=%s (%.1f%% remaining) RCS=%.1f/%.1f (%.1f%%) iterations=%d" % ["infinite-fuel" if infinite_propellant else "finite-fuel", "INFINITE" if infinite_propellant else "%.1f/%.1f" % [simulation.total_propellant_remaining(), simulation.total_propellant_capacity()], 100.0 * simulation.total_propellant_remaining() / maxf(1.0, simulation.total_propellant_capacity()), simulation.rcs_propellant_remaining, rcs_reserve_capacity, 100.0 * simulation.rcs_propellant_remaining / maxf(1.0, rcs_reserve_capacity), iterations])
 	simulation.free()
 	return true
