@@ -1516,11 +1516,12 @@ func _adaptive_step_size() -> float:
 	var travel_distance_limit: float = 250.0 if in_atmosphere else maxf(100000.0, radius * 0.01)
 	if bool(local_orbit.get("bound", false)) and not in_atmosphere:
 		if coast_to_target:
-			maximum_step = minf(maximum_step, 10.0)
 			travel_distance_limit = maxf(travel_distance_limit, radius * 0.02)
 		else:
 			maximum_step = minf(maximum_step, 0.5)
 			travel_distance_limit = minf(travel_distance_limit, maxf(1000.0, radius * 0.002))
+	if coast_to_target:
+		maximum_step = minf(maximum_step, 10.0)
 	if deep_space:
 		travel_distance_limit = maxf(50000000.0, radius * 0.01)
 	var travel_limit: float = travel_distance_limit / maxf(100.0, speed)
