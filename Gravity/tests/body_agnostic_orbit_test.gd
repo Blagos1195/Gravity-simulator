@@ -175,11 +175,11 @@ func _validate_local_orbit_autopilot(body_name: String) -> void:
 	var maximum_altitude := FlightComputer.maximum_stable_orbit_altitude(body_radius, float(body_state.get("soi", 0.0)))
 	assert(maximum_altitude > safe_altitude + 30000.0, "%s has insufficient room for the autopilot mission test" % body_name)
 	var target_altitude := safe_altitude + 20000.0
-	var initial_altitude := target_altitude + 30000.0
+	var initial_altitude := target_altitude
 	assert(initial_altitude < maximum_altitude, "%s initial test orbit exceeds its stable region" % body_name)
 	var target_radius := body_radius + target_altitude
 	var initial_radius := body_radius + initial_altitude
-	var semi_major_axis := (target_radius + initial_radius) * 0.5
+	var semi_major_axis := initial_radius + 15000.0
 	var initial_speed := sqrt(body_mu * (2.0 / initial_radius - 1.0 / semi_major_axis))
 	var orbital_period := TAU * sqrt(pow(semi_major_axis, 3.0) / body_mu)
 	simulation._set_rocket_position_relative_to_body(body_state, Vector2(initial_radius, 0.0))
