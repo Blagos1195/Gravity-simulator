@@ -22,7 +22,7 @@ func _initialize() -> void:
 	var original_vacuum_thrust := RocketDesign.stage_total_thrust(assembled, true)
 	var original_flow := RocketDesign.stage_total_flow(assembled)
 	var preset_options := RocketDesign.preset_options()
-	assert(preset_options.size() == 5, "All five rocket presets should remain available")
+	assert(preset_options.size() == 12, "All specialised mission presets should be available")
 	for preset_option in preset_options:
 		var preset_id := str(preset_option.get("id", ""))
 		var preset_design := RocketAssembly.add_preset_hardware(RocketDesign.create_preset(preset_id))
