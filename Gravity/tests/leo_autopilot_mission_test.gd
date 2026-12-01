@@ -13,15 +13,15 @@ func _initialize() -> void:
 	if not _validate_leo_autopilot_mission(true):
 		quit(1)
 		return
-	if not _validate_reusable_leo_autopilot():
+	if not _validate_cargo_leo_autopilot():
 		quit(1)
 		return
-	print("LEO autopilot missions and one-revolution stability checks passed with finite and infinite propellant, including the reusable launcher.")
+	print("LEO autopilot missions and one-revolution stability checks passed with finite and infinite propellant, including the cargo launcher.")
 	quit(0)
 
 
-func _validate_reusable_leo_autopilot() -> bool:
-	var design := RocketAssembly.add_preset_hardware(RocketDesign.create_preset("REUSABLE_LAUNCH"))
+func _validate_cargo_leo_autopilot() -> bool:
+	var design := RocketAssembly.add_preset_hardware(RocketDesign.create_preset("LEO_CARGO"))
 	var stages: Array = design.get("stages", []).duplicate(true)
 	var upper_stage: Dictionary = stages.back()
 	upper_stage = RocketAssembly.add_component(upper_stage, "compact_tank", "stack", false, 1, 0)
@@ -33,7 +33,7 @@ func _validate_reusable_leo_autopilot() -> bool:
 	design["stages"] = stages
 	var simulation: Variant = SimulationView.new()
 	simulation.set_rocket_design(design)
-	print("REUSABLE LAUNCH INITIAL RCS remaining=%.1f capacity=%.1f installed=%s gimbal=%s fuel=%.1f/%.1f (%.1f%%)" % [simulation.rcs_propellant_remaining, simulation._remaining_rcs_propellant_capacity(), simulation.has_rcs_installed(), simulation._remaining_engine_elements(0.0, 0.0).any(func(engine: Dictionary) -> bool: return bool(engine.get("gimballed", false))), simulation.total_propellant_remaining(), simulation.total_propellant_capacity(), 100.0 * simulation.total_propellant_remaining() / maxf(1.0, simulation.total_propellant_capacity())])
+	print("CARGO LAUNCH INITIAL RCS remaining=%.1f capacity=%.1f installed=%s gimbal=%s fuel=%.1f/%.1f (%.1f%%)" % [simulation.rcs_propellant_remaining, simulation._remaining_rcs_propellant_capacity(), simulation.has_rcs_installed(), simulation._remaining_engine_elements(0.0, 0.0).any(func(engine: Dictionary) -> bool: return bool(engine.get("gimballed", false))), simulation.total_propellant_remaining(), simulation.total_propellant_capacity(), 100.0 * simulation.total_propellant_remaining() / maxf(1.0, simulation.total_propellant_capacity())])
 	simulation.realism = "Realistic"
 	simulation.landed = true
 	simulation.landed_body_name = "Earth"
@@ -67,8 +67,8 @@ func _validate_reusable_leo_autopilot() -> bool:
 			previous_phase = simulation.autopilot_phase
 		if elapsed >= next_trace_time:
 			var trace_body: Dictionary = simulation._nearest_body_state(simulation.rocket_position, simulation.rocket_position_precise)
-			print("REUSABLE LAUNCH TRACE t=%.1f alt=%.0f speed=%.0f radial=%.0f tangential=%.0f pitch=%.1f rot=%.2f angular=%.3f rcs=%.0f fuel=%.1f%% stage=%d thrust=%s" % [elapsed, float(trace_body.distance) - PlanetarySystem.EARTH_RADIUS, simulation.velocity.length(), (simulation.velocity - trace_body.velocity).dot(trace_body.relative_position.normalized()), (simulation.velocity - trace_body.velocity).dot(Vector2(-trace_body.relative_position.y, trace_body.relative_position.x).normalized()), simulation.rotation_angle, simulation.rotation_angle, simulation.angular_velocity, simulation.rcs_propellant_remaining, 100.0 * simulation.total_propellant_remaining() / maxf(1.0, simulation.total_propellant_capacity()), simulation.stage_index, simulation.thrust_key_down])
-			print("REUSABLE LAUNCH CONTROL status=%s rcs_capacity=%.0f installed=%s gimbal=%.2f throttle=%.2f" % [simulation.status_message, simulation._remaining_rcs_propellant_capacity(), simulation.has_rcs_installed(), rad_to_deg(simulation.gimbal_angle), simulation.throttle])
+			print("CARGO LAUNCH TRACE t=%.1f alt=%.0f speed=%.0f radial=%.0f tangential=%.0f pitch=%.1f rot=%.2f angular=%.3f rcs=%.0f fuel=%.1f%% stage=%d thrust=%s" % [elapsed, float(trace_body.distance) - PlanetarySystem.EARTH_RADIUS, simulation.velocity.length(), (simulation.velocity - trace_body.velocity).dot(trace_body.relative_position.normalized()), (simulation.velocity - trace_body.velocity).dot(Vector2(-trace_body.relative_position.y, trace_body.relative_position.x).normalized()), simulation.rotation_angle, simulation.rotation_angle, simulation.angular_velocity, simulation.rcs_propellant_remaining, 100.0 * simulation.total_propellant_remaining() / maxf(1.0, simulation.total_propellant_capacity()), simulation.stage_index, simulation.thrust_key_down])
+			print("CARGO LAUNCH CONTROL status=%s rcs_capacity=%.0f installed=%s gimbal=%.2f throttle=%.2f" % [simulation.status_message, simulation._remaining_rcs_propellant_capacity(), simulation.has_rcs_installed(), rad_to_deg(simulation.gimbal_angle), simulation.throttle])
 			next_trace_time += 10.0
 		if iterations >= 300000:
 			break
@@ -78,9 +78,9 @@ func _validate_reusable_leo_autopilot() -> bool:
 	var rcs_reserve_valid: bool = rcs_reserve_capacity > 0.0 and simulation.rcs_propellant_remaining + 0.1 >= rcs_reserve_capacity * 0.5
 	var valid: bool = simulation.autopilot_complete and not simulation.crashed and bool(orbit.get("bound", false)) and absf(float(orbit.get("periapsis", 0.0)) - target_orbit_radius) < 5000.0 and absf(float(orbit.get("apoapsis", 0.0)) - target_orbit_radius) < 5000.0 and rcs_reserve_valid
 	if valid:
-		print("REUSABLE LAUNCH LEO COMPLETE fuel=%.1f/%.1f (%.1f%%) RCS=%.1f/%.1f (%.1f%%) iterations=%d" % [simulation.total_propellant_remaining(), simulation.total_propellant_capacity(), 100.0 * simulation.total_propellant_remaining() / maxf(1.0, simulation.total_propellant_capacity()), simulation.rcs_propellant_remaining, rcs_reserve_capacity, 100.0 * simulation.rcs_propellant_remaining / maxf(1.0, rcs_reserve_capacity), iterations])
+		print("CARGO LAUNCH LEO COMPLETE fuel=%.1f/%.1f (%.1f%%) RCS=%.1f/%.1f (%.1f%%) iterations=%d" % [simulation.total_propellant_remaining(), simulation.total_propellant_capacity(), 100.0 * simulation.total_propellant_remaining() / maxf(1.0, simulation.total_propellant_capacity()), simulation.rcs_propellant_remaining, rcs_reserve_capacity, 100.0 * simulation.rcs_propellant_remaining / maxf(1.0, rcs_reserve_capacity), iterations])
 	if not valid:
-		push_error("reusable launcher LEO autopilot failed: phase=%s status=%s altitude=%.1f periapsis=%.1f apoapsis=%.1f fuel=%.1f%% rcs=%.1f/%.1f iterations=%d transitions=%s" % [simulation.autopilot_phase, simulation.status_message, float(body.distance) - PlanetarySystem.EARTH_RADIUS, float(orbit.get("periapsis", 0.0)) - PlanetarySystem.EARTH_RADIUS, float(orbit.get("apoapsis", INF)) - PlanetarySystem.EARTH_RADIUS, 100.0 * simulation.total_propellant_remaining() / maxf(1.0, simulation.total_propellant_capacity()), simulation.rcs_propellant_remaining, rcs_reserve_capacity, iterations, "; ".join(phase_transitions)])
+		push_error("cargo launcher LEO autopilot failed: phase=%s status=%s altitude=%.1f periapsis=%.1f apoapsis=%.1f fuel=%.1f%% rcs=%.1f/%.1f iterations=%d transitions=%s" % [simulation.autopilot_phase, simulation.status_message, float(body.distance) - PlanetarySystem.EARTH_RADIUS, float(orbit.get("periapsis", 0.0)) - PlanetarySystem.EARTH_RADIUS, float(orbit.get("apoapsis", INF)) - PlanetarySystem.EARTH_RADIUS, 100.0 * simulation.total_propellant_remaining() / maxf(1.0, simulation.total_propellant_capacity()), simulation.rcs_propellant_remaining, rcs_reserve_capacity, iterations, "; ".join(phase_transitions)])
 	simulation.free()
 	return valid
 
