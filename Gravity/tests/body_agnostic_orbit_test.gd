@@ -8,11 +8,17 @@ const RoutePlanner = preload("res://scripts/route_planner.gd")
 
 func _initialize() -> void:
 	_validate_catalogue_orbits()
+	print("Body-agnostic check: catalogue orbits passed")
 	_validate_earth_to_moon_transfer()
+	print("Body-agnostic check: Earth-to-Moon transfer passed")
 	_validate_moon_arrival_capture()
+	print("Body-agnostic check: Moon arrival capture passed")
 	_validate_local_orbit_autopilot("Moon")
+	print("Body-agnostic check: Moon local orbit passed")
 	_validate_local_orbit_autopilot("Mars")
+	print("Body-agnostic check: Mars local orbit passed")
 	_validate_unbound_recovery_to_orbit()
+	print("Body-agnostic check: unbound recovery passed")
 	print("Body-agnostic orbital guidance tests passed.")
 	quit()
 
