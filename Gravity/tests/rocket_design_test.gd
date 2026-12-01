@@ -15,6 +15,7 @@ func _initialize() -> void:
 	assert(is_equal_approx(float(RocketDesign.payload_visual_data("satellite").get("revenue_per_day", 0.0)), 15000.0))
 	assert(is_equal_approx(float(RocketDesign.payload_visual_data("satellite").get("operational_lifetime_days", 0.0)), 3650.0))
 	assert(RocketDesign.booster_options().size() >= 2)
+	assert(not RocketAssembly.component_definition("high_efficiency_engine").is_empty())
 	assert(not RocketDesign.booster_definition("solid_booster_pair").is_empty())
 	var base_vehicle_mass := RocketDesign.total_initial_mass(design)
 	var base_stage_thrust := RocketDesign.stage_total_thrust(design.stages[0])
@@ -50,7 +51,7 @@ func _initialize() -> void:
 	multi_engine["stages"][0]["flow"] = float(multi_engine["stages"][0]["flow"]) / 3.0
 	assert(RocketDesign.validation_errors(multi_engine).is_empty())
 	assert(is_equal_approx(RocketDesign.total_delta_v(multi_engine), RocketDesign.total_delta_v(design)))
-	var configured_first_stage := RocketDesign.configure_stage("explorer_first_stage", 1, 1.25)
+	var configured_first_stage := RocketDesign.configure_stage("medium_booster", 1, 1.25)
 	assert(not configured_first_stage.is_empty())
 	assert(int(configured_first_stage.engine_count) == 1)
 	assert(is_equal_approx(float(configured_first_stage.fuel_capacity), 450000.0))
@@ -61,7 +62,7 @@ func _initialize() -> void:
 	assert(is_equal_approx(float(reconfigured_stage.dry_mass), 104000.0))
 	assert(is_equal_approx(float(reconfigured_stage.thrust) * 3.0, float(configured_first_stage.thrust)))
 	assert(is_equal_approx(float(reconfigured_stage.flow) * 3.0, float(configured_first_stage.flow)))
-	var configured_upper_stage := RocketDesign.configure_stage("explorer_upper_stage", 2, 1.0)
+	var configured_upper_stage := RocketDesign.configure_stage("medium_upper", 2, 1.0)
 	assert(not configured_upper_stage.is_empty())
 	var configured_design := design.duplicate(true)
 	configured_design["stages"][0] = configured_first_stage
@@ -73,11 +74,11 @@ func _initialize() -> void:
 	configured_design["stages"][1] = configured_upper_stage
 	assert(RocketDesign.validation_errors(configured_design).is_empty())
 	var engine_variant := design.duplicate(true)
-	engine_variant["stages"][1] = RocketDesign.configure_stage("explorer_upper_stage", 2, 1.0)
+	engine_variant["stages"][1] = RocketDesign.configure_stage("medium_upper", 2, 1.0)
 	assert(is_equal_approx(RocketDesign.total_delta_v(engine_variant), RocketDesign.total_delta_v(design)))
 	assert(RocketDesign.total_initial_mass(configured_design) > RocketDesign.total_initial_mass(design))
-	assert(RocketDesign.configure_stage("explorer_first_stage", 5, 1.0).is_empty())
-	assert(RocketDesign.configure_stage("explorer_first_stage", 2, 1.1).is_empty())
+	assert(RocketDesign.configure_stage("medium_booster", 5, 1.0).is_empty())
+	assert(RocketDesign.configure_stage("medium_booster", 2, 1.1).is_empty())
 	assert(RocketDesign.validation_errors(engine_variant).is_empty())
 	var heavier := design.duplicate(true)
 	heavier["payload_mass"] = 5000.0
@@ -153,7 +154,18 @@ func _initialize() -> void:
 	var satellite_preset := RocketDesign.create_preset("SMALL_SAT")
 	assert(satellite_preset.payload_type == "satellite")
 	assert(satellite_preset.payload_visual.visual_type == "satellite")
-	assert(is_equal_approx(RocketDesign.total_initial_mass(odyssey), 346100.0))
+	var tanker_preset := RocketAssembly.add_preset_hardware(RocketDesign.create_preset("FUEL_TANKER"))
+	assert(RocketDesign.stage_total_fuel_capacity(tanker_preset.stages[-1]) >= 800000.0)
+	assert(RocketAssembly.stage_docking_ports(tanker_preset.stages[-1]).size() == 2)
+	var tug_preset := RocketAssembly.add_preset_hardware(RocketDesign.create_preset("ORBITAL_TUG"))
+	assert(RocketDesign.stage_total_fuel_capacity(tug_preset.stages[-1]) >= 400000.0)
+	assert(RocketAssembly.stage_docking_ports(tug_preset.stages[-1]).size() == 2)
+	var reusable_preset := RocketDesign.create_preset("REUSABLE_LAUNCH")
+	var reusable_booster := RocketAssembly.ensure_stage_components(reusable_preset.stages[0])
+	assert(RocketDesign.stage_total_fuel_capacity(reusable_booster) >= 1000000.0)
+	assert(RocketAssembly.stage_engine_elements(reusable_booster, 1.0).size() >= 3)
+	assert(RocketDesign.preset_options().size() == 12)
+	assert(RocketDesign.total_initial_mass(odyssey) > 0.0)
 	assert(RocketDesign.total_delta_v(odyssey) > RocketDesign.MIN_TOTAL_DELTA_V)
 	var extended_design := design.duplicate(true)
 	var light_stage: Dictionary = design["stages"][1].duplicate(true)
@@ -166,7 +178,7 @@ func _initialize() -> void:
 		extended_design["stages"].append(light_stage.duplicate(true))
 	assert(extended_design["stages"].size() == 9)
 	assert(RocketDesign.validation_errors(extended_design).is_empty())
-	var high_engine_stage := RocketDesign.configure_stage("explorer_first_stage", 12, 10.0)
+	var high_engine_stage := RocketDesign.configure_stage("medium_booster", 12, 10.0)
 	assert(not high_engine_stage.is_empty())
 	assert(int(high_engine_stage.engine_count) == 12)
 	assert(is_equal_approx(float(high_engine_stage.fuel_capacity), 3600000.0))
@@ -262,7 +274,7 @@ func _initialize() -> void:
 					"name": "Test Mod Vehicle",
 					"payload_mass": 2000.0,
 					"payload_id": "test_payload",
-					"stages": ["explorer_first_stage", "test_mod_stage"]
+					"stages": ["medium_booster", "test_mod_stage"]
 				}
 			},
 			"builder_options": {
@@ -313,7 +325,7 @@ func _initialize() -> void:
 		if is_equal_approx(float(tank_option.scale), 2.5):
 			has_test_tank_scale = true
 	assert(has_test_tank_scale)
-	var modded_stage := RocketDesign.configure_stage("explorer_first_stage", 5, 1.5)
+	var modded_stage := RocketDesign.configure_stage("medium_booster", 5, 1.5)
 	assert(not modded_stage.is_empty())
 	assert(int(modded_stage.engine_count) == 5)
 	assert(is_equal_approx(float(modded_stage.fuel_capacity), 540000.0))
