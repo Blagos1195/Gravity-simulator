@@ -1503,7 +1503,7 @@ func _adaptive_step_size() -> float:
 	var altitude: float = maxf(0.0, float(body.distance) - float(body.radius))
 	var gravity: float = G * float(body.mass) / (radius * radius)
 	var coast_to_target := autopilot_enabled and autopilot_phase == "COAST_TO_TARGET"
-	var near_target_apsis := coast_to_target and absf(radius - (float(body.radius) + autopilot_target_altitude)) <= 50000.0
+	var near_target_apsis := coast_to_target and absf(radius - (float(body.radius) + autopilot_target_altitude)) <= 5000.0
 	var orbital_step_factor := 0.012 if coast_to_target else 0.002
 	var orbital_limit: float = orbital_step_factor * sqrt(radius / maxf(0.001, gravity))
 	var relative_position: Vector2 = body.relative_position
