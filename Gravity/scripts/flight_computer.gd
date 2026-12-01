@@ -511,7 +511,7 @@ static func simulated_transfer_search_precise(start_position_components: PackedF
 		var target_radius_squared := initial_target_components[0] * initial_target_components[0] + initial_target_components[1] * initial_target_components[1]
 		var start_radius := sqrt(start_radius_squared)
 		var target_radius := sqrt(target_radius_squared)
-		if start_radius < PlanetarySystem.EARTH_SOI_RADIUS * 0.1 and target_radius > start_radius * 10.0:
+		if start_radius > PlanetarySystem.EARTH_RADIUS and start_radius < PlanetarySystem.EARTH_SOI_RADIUS * 0.1 and target_radius > start_radius * 10.0:
 			var current_speed := start_velocity.length()
 			var earth_mu := G * PlanetarySystem.EARTH_MASS
 			var current_specific_energy := 0.5 * current_speed * current_speed - earth_mu / start_radius
