@@ -868,7 +868,7 @@
         "payload_mass": 8000,
         "payload_id": "cargo",
         "stages": [
-          "medium_booster",
+          "heavy_booster",
           "cargo_tanker_stage"
         ]
       },
@@ -890,7 +890,7 @@
         "payload_mass": 1800,
         "payload_id": "probe",
         "stages": [
-          "small_booster",
+          "medium_booster",
           "tug_stage"
         ]
       },
@@ -1071,11 +1071,11 @@
         "id": "heavy_booster",
         "label": "Heavy-lift booster core",
         "name": "HEAVY-LIFT BOOSTER CORE",
-        "dry_mass": 162500,
+        "dry_mass": 146500,
         "fuel_capacity": 1440000,
-        "thrust": 25200000,
-        "vacuum_thrust": 27900000,
-        "flow": 8100,
+        "thrust": 27500000,
+        "vacuum_thrust": 30000000,
+        "flow": 8500,
         "engine_count": 1,
         "visual_length_factor": 1,
         "visual_diameter_factor": 1,
@@ -1091,27 +1091,15 @@
           "heavy_tank",
           "heavy_tank",
           "heavy_tank",
-          "heavy_engine",
+          "super_heavy_engine",
           {
-            "id": "heavy_engine",
+            "id": "super_heavy_engine",
             "attachment": "side",
             "mirror": true,
             "mount_index": 0
           },
           {
-            "id": "heavy_engine",
-            "attachment": "side",
-            "mirror": true,
-            "mount_index": 0
-          },
-          {
-            "id": "heavy_engine",
-            "attachment": "side",
-            "mirror": true,
-            "mount_index": 0
-          },
-          {
-            "id": "heavy_engine",
+            "id": "super_heavy_engine",
             "attachment": "side",
             "mirror": true,
             "mount_index": 0
@@ -1187,11 +1175,11 @@
         "id": "reusable_booster",
         "label": "Recoverable booster core",
         "name": "RECOVERABLE BOOSTER CORE",
-        "dry_mass": 97500,
+        "dry_mass": 110500,
         "fuel_capacity": 1080000,
-        "thrust": 8400000,
-        "vacuum_thrust": 9300000,
-        "flow": 2700,
+        "thrust": 14000000,
+        "vacuum_thrust": 15500000,
+        "flow": 4500,
         "engine_count": 1,
         "visual_length_factor": 1,
         "visual_diameter_factor": 1,
@@ -1207,6 +1195,12 @@
           "heavy_tank",
           "heavy_tank",
           "heavy_engine",
+          {
+            "id": "heavy_engine",
+            "attachment": "side",
+            "mirror": true,
+            "mount_index": 0
+          },
           {
             "id": "heavy_engine",
             "attachment": "side",
@@ -2224,6 +2218,37 @@
             0.56,
             0.68,
             0.78
+          ],
+          "attachment_nodes": [
+            {
+              "id": "top",
+              "position": [
+                0,
+                -0.5
+              ],
+              "direction": [
+                0,
+                -1
+              ],
+              "type": "structural"
+            }
+          ]
+        },
+        {
+          "id": "super_heavy_engine",
+          "label": "Super-heavy launch engine",
+          "dry_mass": 8500,
+          "thrust": 5500000,
+          "vacuum_thrust": 6000000,
+          "flow": 1700,
+          "gimballed": true,
+          "gimbal_limit_deg": 5,
+          "length_m": 7,
+          "collision_radius_m": 2.4,
+          "color_rgb": [
+            0.48,
+            0.56,
+            0.66
           ],
           "attachment_nodes": [
             {
