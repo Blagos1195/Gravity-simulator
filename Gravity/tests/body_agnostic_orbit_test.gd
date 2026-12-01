@@ -7,16 +7,22 @@ const RocketDesign = preload("res://scripts/rocket_design.gd")
 const RoutePlanner = preload("res://scripts/route_planner.gd")
 
 func _initialize() -> void:
+	print("Body-agnostic check: starting catalogue orbits")
 	_validate_catalogue_orbits()
 	print("Body-agnostic check: catalogue orbits passed")
+	print("Body-agnostic check: starting Earth-to-Moon transfer")
 	_validate_earth_to_moon_transfer()
 	print("Body-agnostic check: Earth-to-Moon transfer passed")
+	print("Body-agnostic check: starting Moon arrival capture")
 	_validate_moon_arrival_capture()
 	print("Body-agnostic check: Moon arrival capture passed")
+	print("Body-agnostic check: starting Moon local orbit")
 	_validate_local_orbit_autopilot("Moon")
 	print("Body-agnostic check: Moon local orbit passed")
+	print("Body-agnostic check: starting Mars local orbit")
 	_validate_local_orbit_autopilot("Mars")
 	print("Body-agnostic check: Mars local orbit passed")
+	print("Body-agnostic check: starting unbound recovery")
 	_validate_unbound_recovery_to_orbit()
 	print("Body-agnostic check: unbound recovery passed")
 	print("Body-agnostic orbital guidance tests passed.")
@@ -169,13 +175,15 @@ func _validate_local_orbit_autopilot(body_name: String) -> void:
 	var maximum_altitude := FlightComputer.maximum_stable_orbit_altitude(body_radius, float(body_state.get("soi", 0.0)))
 	assert(maximum_altitude > safe_altitude + 30000.0, "%s has insufficient room for the autopilot mission test" % body_name)
 	var target_altitude := safe_altitude + 20000.0
-	var initial_altitude := target_altitude + 15000.0
+	var initial_altitude := target_altitude + 30000.0
 	assert(initial_altitude < maximum_altitude, "%s initial test orbit exceeds its stable region" % body_name)
 	var target_radius := body_radius + target_altitude
 	var initial_radius := body_radius + initial_altitude
-	var orbital_period := TAU * sqrt(pow(initial_radius, 3.0) / body_mu)
+	var semi_major_axis := (target_radius + initial_radius) * 0.5
+	var initial_speed := sqrt(body_mu * (2.0 / initial_radius - 1.0 / semi_major_axis))
+	var orbital_period := TAU * sqrt(pow(semi_major_axis, 3.0) / body_mu)
 	simulation._set_rocket_position_relative_to_body(body_state, Vector2(initial_radius, 0.0))
-	simulation.velocity = Vector2(body_state.get("velocity", Vector2.ZERO)) + Vector2(0.0, FlightComputer.circular_orbit_speed(initial_radius, body_mu))
+	simulation.velocity = Vector2(body_state.get("velocity", Vector2.ZERO)) + Vector2(0.0, initial_speed)
 	simulation.autopilot_enabled = true
 	simulation.autopilot_complete = false
 	simulation.guidance_enabled = true
