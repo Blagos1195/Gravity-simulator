@@ -261,6 +261,7 @@ func _validate_unbound_recovery_to_orbit() -> void:
 	assert(planner.navigation_plan_valid, "Unbound-to-Earth-orbit planning failed: %s" % planner.navigation_report.text)
 	assert(bool(planner.navigation_plan.get("needs_parking_orbit", false)), "Unbound local trajectory did not request recovery")
 	planner._send_destination_to_autopilot()
+	simulation.autopilot_apsis_correction_armed = true
 	assert(simulation.autopilot_enabled)
 	assert(simulation.autopilot_phase == "CIRCULARISE")
 	var elapsed := 0.0
