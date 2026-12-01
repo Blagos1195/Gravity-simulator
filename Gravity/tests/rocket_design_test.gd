@@ -145,6 +145,13 @@ func _initialize() -> void:
 			assert(component_ids.size() >= 2, "%s contains an incomplete stage assembly" % preset_id)
 			for component_id in component_ids:
 				assert(not RocketAssembly.component_definition(component_id).is_empty(), "%s uses an unavailable part: %s" % [preset_id, component_id])
+			var last_tank_index := -1
+			for component_index in range(assembled_stage.components.size()):
+				if str(assembled_stage.components[component_index].get("kind", "")) == "tank":
+					last_tank_index = component_index
+			for component in assembled_stage.components:
+				if str(component.get("kind", "")) == "engine" and str(component.get("attachment", "stack")) == "side":
+					assert(int(component.get("mount_index", -1)) == last_tank_index, "%s side engines must mount near the stage base" % preset_id)
 	var odyssey := RocketDesign.create_preset("DEEP_SPACE")
 	assert(odyssey.payload_type == "probe")
 	assert(odyssey.payload_visual.visual_type == "probe")
