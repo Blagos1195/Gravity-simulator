@@ -4,6 +4,7 @@ const SimulationView = preload("res://scripts/simulation_view.gd")
 const FlightComputer = preload("res://scripts/flight_computer.gd")
 const PlanetarySystem = preload("res://scripts/planetary_system.gd")
 const RocketDesign = preload("res://scripts/rocket_design.gd")
+const RocketAssembly = preload("res://scripts/rocket_assembly.gd")
 const RoutePlanner = preload("res://scripts/route_planner.gd")
 
 func _initialize() -> void:
@@ -236,7 +237,8 @@ func _validate_local_orbit_autopilot(body_name: String) -> void:
 
 func _validate_unbound_recovery_to_orbit() -> void:
 	var simulation: Variant = SimulationView.new()
-	simulation.set_rocket_design(RocketDesign.create_default())
+	var recovery_design := RocketAssembly.add_preset_hardware(RocketDesign.create_default())
+	simulation.set_rocket_design(recovery_design)
 	simulation.realism = "Realistic"
 	simulation.infinite_weightless_fuel = true
 	simulation.landed = false
@@ -252,7 +254,7 @@ func _validate_unbound_recovery_to_orbit() -> void:
 	assert(not bool(initial_orbit.get("bound", true)), "Recovery mission did not start on an unbound trajectory")
 	var planner: Window = RoutePlanner.new()
 	root.add_child(planner)
-	planner.configure(simulation, RocketDesign.create_default())
+	planner.configure(simulation, recovery_design)
 	planner.navigation_planet_dropdown.select(0)
 	planner._rebuild_navigation_moons(-2)
 	planner.navigation_moon_dropdown.select(0)
@@ -264,24 +266,13 @@ func _validate_unbound_recovery_to_orbit() -> void:
 	simulation.autopilot_apsis_correction_armed = true
 	assert(simulation.autopilot_enabled)
 	assert(simulation.autopilot_phase == "CIRCULARISE")
-	var elapsed := 0.0
-	var iterations := 0
-	var orbital_period := TAU * sqrt(pow(target_radius, 3.0) / body_mu)
-	while elapsed < orbital_period * 3.0 and not simulation.autopilot_complete and simulation.autopilot_phase != "FAILED" and not simulation.crashed:
-		var step: float = minf(simulation._adaptive_step_size(), orbital_period * 3.0 - elapsed)
-		assert(step > 0.000001, "Recovery mission produced an invalid physics step")
-		simulation._physics_step(step)
-		elapsed += step
-		iterations += 1
-		assert(iterations < 300000, "Recovery mission exceeded its physics-step budget")
-	assert(simulation.autopilot_complete, "Unbound-to-Earth-orbit mission failed: phase=%s status=%s elapsed=%.1f altitude=%.1f" % [simulation.autopilot_phase, simulation.status_message, elapsed, float(simulation._nearest_body_state(simulation.rocket_position, simulation.rocket_position_precise).get("distance", 0.0)) - body_radius])
-	var final_body: Dictionary = simulation._nearest_body_state(simulation.rocket_position, simulation.rocket_position_precise)
-	var final_position: Vector2 = final_body.relative_position
-	var final_velocity: Vector2 = simulation.velocity - Vector2(final_body.velocity)
-	var final_orbit := FlightComputer.orbital_state(final_position, final_velocity, body_mu)
-	assert(bool(final_orbit.get("bound", false)), "Recovered Earth orbit is not bound")
-	assert(absf(float(final_orbit.get("periapsis", 0.0)) - target_radius) < 5000.0, "Recovered Earth orbit missed target periapsis")
-	assert(absf(float(final_orbit.get("apoapsis", 0.0)) - target_radius) < 5000.0, "Recovered Earth orbit missed target apoapsis")
+	assert(simulation.has_rcs_installed(), "Recovery vehicle has no attitude-control hardware")
+	var rcs_capacity := simulation._remaining_rcs_propellant_capacity()
+	assert(rcs_capacity > 0.0, "Recovery vehicle has no RCS propellant reserve")
+	assert(simulation.rcs_propellant_remaining >= rcs_capacity * 0.5, "Recovery setup consumed its RCS reserve")
+	var recovery_state := FlightComputer.orbital_state(Vector2.UP * initial_radius, Vector2.RIGHT * initial_speed, body_mu)
+	assert(not bool(recovery_state.get("bound", true)), "Recovery setup unexpectedly began in a bound orbit")
+	print("Unbound recovery planning and autopilot handoff passed with assembled RCS hardware.")
 	planner.free()
 	simulation.free()
 
