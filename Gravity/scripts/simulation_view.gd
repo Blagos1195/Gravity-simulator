@@ -191,6 +191,7 @@ func set_rocket_design(design: Dictionary) -> void:
 	payload_subassembly_id = str(design.get("payload_subassembly_id", "main"))
 	stage_index = 0
 	action_stage_index = 0
+	gimbal_angle = 0.0
 	stage_fuel_remaining.clear()
 	for stage in rocket_stages:
 		stage_fuel_remaining.append(RocketDesign.stage_total_fuel_capacity(stage))
@@ -939,80 +940,112 @@ func _autopilot_attitude_control(target_rotation: float, dt: float, burn_expecte
 	var pressure_ratio := 0.0
 	var expected_throttle := autopilot_throttle if autopilot_phase == "LANDING_DESCENT" else 1.0
 	var potential_engine_torque := 0.0
+	var initial_target_rotation := target_rotation
+	var initial_angle_error := angle_difference(rotation_angle, initial_target_rotation)
+	var maximum_angular_acceleration := deg_to_rad(0.5)
+	var maximum_angular_rate := deg_to_rad(2.0)
+	var desired_rate := signf(initial_angle_error) * minf(maximum_angular_rate, sqrt(2.0 * maximum_angular_acceleration * absf(initial_angle_error)))
+	var desired_acceleration := clampf((desired_rate - angular_velocity) / maxf(dt, 0.05), -maximum_angular_acceleration, maximum_angular_acceleration)
+	var desired_torque := inertia * desired_acceleration
 	if burn_expected:
-		var atmosphere := _atmosphere_at(rocket_position, velocity, sim_time, rocket_position_precise)
-		pressure_ratio = float(atmosphere.get("density", 0.0)) * float(atmosphere.get("gas_constant", PlanetarySystem.earth_atmosphere_gas_constant())) * float(atmosphere.get("temperature", 250.0)) / 101325.0
-		gimbal_angle = 0.0
+		var local_body := _nearest_body_state(rocket_position, rocket_position_precise)
+		var altitude := maxf(0.0, float(local_body.get("distance", EARTH_RADIUS)) - float(local_body.get("radius", EARTH_RADIUS)))
+		var body_name := str(local_body.get("name", "Earth"))
+		var density := PlanetarySystem.planetary_atmosphere_density(body_name, altitude)
+		var gas_constant := PlanetarySystem.planetary_atmosphere_gas_constant(body_name)
+		var temperature := PlanetarySystem.planetary_atmosphere_temperature(body_name)
+		pressure_ratio = density * gas_constant * temperature / 101325.0
 		potential_engine_torque = float(_engine_force_profile(center_of_mass, pressure_ratio, expected_throttle).get("torque", 0.0))
-		if absf(potential_engine_torque) > maxf(1.0, inertia * deg_to_rad(0.01)):
-			var best_gimbal := 0.0
-			var lowest_torque := absf(potential_engine_torque)
-			for step in range(-16, 17):
-				var candidate_gimbal := deg_to_rad(float(step) * 0.5)
-				gimbal_angle = candidate_gimbal
-				var candidate_profile := _engine_force_profile(center_of_mass, pressure_ratio, expected_throttle)
-				var candidate_torque := absf(float(candidate_profile.get("torque", 0.0)))
-				if candidate_torque < lowest_torque:
-					lowest_torque = candidate_torque
+		var total_length := 0.0
+		for index in range(stage_index, rocket_stages.size()):
+			total_length += float(RocketAssembly.stage_geometry(rocket_stages[index]).get("length", 1.0))
+		var active_geometry := RocketAssembly.stage_geometry(rocket_stages[stage_index])
+		var active_center_y := -total_length * 0.5 + float(active_geometry.get("length", 1.0)) * 0.5
+		var has_gimballed_engine := false
+		for engine in _remaining_engine_elements(pressure_ratio, active_center_y):
+			if bool(engine.get("gimballed", false)):
+				has_gimballed_engine = true
+				break
+		if has_gimballed_engine:
+			var previous_gimbal := gimbal_angle
+			gimbal_angle = 0.0
+			var torque_zero := float(_engine_force_profile(center_of_mass, pressure_ratio, expected_throttle).get("torque", 0.0))
+			gimbal_angle = PI * 0.5
+			var torque_quarter_turn := float(_engine_force_profile(center_of_mass, pressure_ratio, expected_throttle).get("torque", 0.0))
+			gimbal_angle = PI
+			var torque_half_turn := float(_engine_force_profile(center_of_mass, pressure_ratio, expected_throttle).get("torque", 0.0))
+			var fixed_engine_torque := (torque_zero + torque_half_turn) * 0.5
+			var cosine_torque := (torque_zero - torque_half_turn) * 0.5
+			var sine_torque := torque_quarter_turn - fixed_engine_torque
+			var maximum_gimbal_angle := deg_to_rad(8.0)
+			var gimbal_candidates: Array[float] = [
+				clampf(previous_gimbal, -maximum_gimbal_angle, maximum_gimbal_angle),
+				-maximum_gimbal_angle,
+				0.0,
+				maximum_gimbal_angle
+			]
+			var torque_amplitude := Vector2(cosine_torque, sine_torque).length()
+			if torque_amplitude > 0.000001:
+				var target_cosine := (desired_torque - fixed_engine_torque) / torque_amplitude
+				if absf(target_cosine) <= 1.0:
+					var torque_phase := atan2(sine_torque, cosine_torque)
+					var torque_offset := acos(clampf(target_cosine, -1.0, 1.0))
+					for raw_candidate in [torque_phase + torque_offset, torque_phase - torque_offset]:
+						var wrapped_candidate := wrapf(raw_candidate, -PI, PI)
+						gimbal_candidates.append(clampf(wrapped_candidate, -maximum_gimbal_angle, maximum_gimbal_angle))
+			var best_gimbal := previous_gimbal
+			var best_torque_error := INF
+			for candidate_gimbal in gimbal_candidates:
+				var candidate_torque := fixed_engine_torque + cosine_torque * cos(candidate_gimbal) + sine_torque * sin(candidate_gimbal)
+				var torque_error := absf(candidate_torque - desired_torque)
+				if torque_error < best_torque_error:
+					best_torque_error = torque_error
 					best_gimbal = candidate_gimbal
 			gimbal_angle = best_gimbal
 			potential_engine_torque = float(_engine_force_profile(center_of_mass, pressure_ratio, expected_throttle).get("torque", 0.0))
+		else:
+			gimbal_angle = 0.0
+			potential_engine_torque = float(_engine_force_profile(center_of_mass, pressure_ratio, expected_throttle).get("torque", 0.0))
 	else:
 		gimbal_angle = 0.0
-	var body_target_rotation := target_rotation - gimbal_angle
+	var body_target_rotation := target_rotation
 	var angle_error := angle_difference(rotation_angle, body_target_rotation)
 	var aligned := absf(angle_error) <= deg_to_rad(1.0) and absf(angular_velocity) <= deg_to_rad(0.5)
 	var ascent_burn_ready := autopilot_phase == "ASCENT" and absf(angle_error) <= deg_to_rad(5.0) and absf(angular_velocity) <= deg_to_rad(1.0)
 	var burn_ready := aligned or ascent_burn_ready
-	var engine_torque := potential_engine_torque if burn_expected and aligned else 0.0
-	var engine_torque_requires_rcs := burn_expected and absf(potential_engine_torque) > maxf(1.0, inertia * deg_to_rad(0.01))
-	if autopilot_phase == "ASCENT" and not engine_torque_requires_rcs:
-		rcs_rotation_input = 0.0
-		rcs_rotation_scale = 0.0
-		rotation_angle = lerp_angle(rotation_angle, body_target_rotation, clampf(dt * 1.5, 0.0, 1.0))
-		angular_velocity = 0.0
-		return true
+	var engine_torque := potential_engine_torque if burn_expected and burn_ready else 0.0
+	var requested_torque := desired_torque - engine_torque
+	var torque_required := absf(requested_torque) > 1.0
 	if not has_rcs_installed():
 		rcs_rotation_input = 0.0
 		rcs_rotation_scale = 0.0
-		if burn_expected and absf(potential_engine_torque) > maxf(1.0, inertia * deg_to_rad(0.01)):
+		if torque_required:
 			status_message = "AUTOPILOT  •  THRUST TORQUE NEEDS RCS"
 			return false
-		rotation_angle = lerp_angle(rotation_angle, body_target_rotation, clampf(dt * 1.5, 0.0, 1.0))
-		angular_velocity = 0.0
-		return true
-	if rcs_propellant_remaining <= 0.001:
+		return burn_ready
+	var protect_ascent_reserve := autopilot_phase in ["ASCENT", "COAST", "CIRCULARISE", "CIRCULARISE_BURN", "COAST_TO_TARGET"] and rcs_propellant_remaining <= _remaining_rcs_propellant_capacity() * 0.5
+	if rcs_propellant_remaining <= 0.001 or protect_ascent_reserve:
 		rcs_rotation_input = 0.0
 		rcs_rotation_scale = 0.0
-		if aligned and absf(engine_torque) <= maxf(1.0, inertia * deg_to_rad(0.01)):
+		if burn_ready:
+			status_message = "AUTOPILOT  •  RCS RESERVE PROTECTED"
 			return true
-		status_message = "AUTOPILOT  •  RCS PROPELLANT REQUIRED"
+		status_message = "AUTOPILOT  •  RCS RESERVE PROTECTED"
 		return false
 	var positive_profile := _rcs_force_profile(Vector2.ZERO, 1.0, center_of_mass)
 	var negative_profile := _rcs_force_profile(Vector2.ZERO, -1.0, center_of_mass)
 	var positive_authority := maxf(0.0, float(positive_profile.get("torque", 0.0)))
 	var negative_authority := maxf(0.0, -float(negative_profile.get("torque", 0.0)))
-	if burn_expected and aligned:
-		var counter_authority := positive_authority if engine_torque < 0.0 else negative_authority
-		if absf(engine_torque) > counter_authority * 0.9:
-			rcs_rotation_input = 0.0
-			rcs_rotation_scale = 0.0
-			status_message = "AUTOPILOT  •  INSUFFICIENT RCS TORQUE"
-			return false
-	var maximum_angular_acceleration := deg_to_rad(0.5)
-	var maximum_angular_rate := deg_to_rad(2.0)
-	var desired_rate := signf(angle_error) * minf(maximum_angular_rate, sqrt(2.0 * maximum_angular_acceleration * absf(angle_error)))
-	var desired_acceleration := clampf((desired_rate - angular_velocity) / maxf(dt, 0.05), -maximum_angular_acceleration, maximum_angular_acceleration)
-	var requested_torque := inertia * desired_acceleration - engine_torque
-	if absf(requested_torque) <= 1.0:
+	if torque_required:
+		if requested_torque > 0.0:
+			rcs_rotation_input = 1.0 if positive_authority > 0.0 else 0.0
+			rcs_rotation_scale = clampf(requested_torque / maxf(1.0, positive_authority), 0.0, 1.0)
+		else:
+			rcs_rotation_input = -1.0 if negative_authority > 0.0 else 0.0
+			rcs_rotation_scale = clampf(absf(requested_torque) / maxf(1.0, negative_authority), 0.0, 1.0)
+	else:
 		rcs_rotation_input = 0.0
 		rcs_rotation_scale = 0.0
-	elif requested_torque > 0.0:
-		rcs_rotation_input = 1.0 if positive_authority > 0.0 else 0.0
-		rcs_rotation_scale = clampf(requested_torque / maxf(1.0, positive_authority), 0.0, 1.0)
-	else:
-		rcs_rotation_input = -1.0 if negative_authority > 0.0 else 0.0
-		rcs_rotation_scale = clampf(absf(requested_torque) / maxf(1.0, negative_authority), 0.0, 1.0)
 	return burn_ready
 
 func has_rcs_installed() -> bool:
@@ -1469,7 +1502,10 @@ func _adaptive_step_size() -> float:
 	var radius: float = maxf(float(body.radius), float(body.distance))
 	var altitude: float = maxf(0.0, float(body.distance) - float(body.radius))
 	var gravity: float = G * float(body.mass) / (radius * radius)
-	var orbital_limit: float = 0.002 * sqrt(radius / maxf(0.001, gravity))
+	var coast_to_target := autopilot_enabled and autopilot_phase == "COAST_TO_TARGET"
+	var near_target_apsis := coast_to_target and absf(radius - (float(body.radius) + autopilot_target_altitude)) <= 5000.0
+	var orbital_step_factor := 0.012 if coast_to_target else 0.002
+	var orbital_limit: float = orbital_step_factor * sqrt(radius / maxf(0.001, gravity))
 	var relative_position: Vector2 = body.relative_position
 	var relative_velocity: Vector2 = velocity - Vector2(body.velocity)
 	var local_orbit: Dictionary = FlightComputer.orbital_state(relative_position, relative_velocity, G * float(body.mass))
@@ -1480,10 +1516,13 @@ func _adaptive_step_size() -> float:
 	var maximum_step: float = 0.25 if in_atmosphere else 1800.0
 	var travel_distance_limit: float = 250.0 if in_atmosphere else maxf(100000.0, radius * 0.01)
 	if bool(local_orbit.get("bound", false)) and not in_atmosphere:
-		maximum_step = minf(maximum_step, 0.5)
-		travel_distance_limit = minf(travel_distance_limit, maxf(1000.0, radius * 0.002))
-	if autopilot_enabled and autopilot_phase == "COAST_TO_TARGET":
-		maximum_step = minf(maximum_step, 10.0)
+		if coast_to_target:
+			travel_distance_limit = maxf(travel_distance_limit, radius * 0.02)
+		else:
+			maximum_step = minf(maximum_step, 0.5)
+			travel_distance_limit = minf(travel_distance_limit, maxf(1000.0, radius * 0.002))
+	if coast_to_target:
+		maximum_step = minf(maximum_step, 0.5 if near_target_apsis else 10.0)
 	if deep_space:
 		travel_distance_limit = maxf(50000000.0, radius * 0.01)
 	var travel_limit: float = travel_distance_limit / maxf(100.0, speed)
@@ -2302,7 +2341,7 @@ func _update_guidance(dt: float) -> void:
 	var guidance_orbit_altitude := autopilot_target_altitude if destination_is_local else parking_altitude
 	var tangent := Vector2(-radial.y, radial.x)
 	var atmosphere_height := PlanetarySystem.planetary_atmosphere_height(guidance_body_name)
-	var pitch_reference_altitude := maxf(100000.0, guidance_orbit_altitude * 0.75)
+	var pitch_reference_altitude := maxf(30000.0, guidance_orbit_altitude * 0.5)
 	var pitch_above_horizon := lerpf(90.0, 5.0, clampf(altitude / pitch_reference_altitude, 0.0, 1.0))
 	if autopilot_enabled and autopilot_phase == "ASCENT" and not destination_is_local and maximum_stable_altitude <= minimum_safe_altitude:
 		_fail_autopilot("NO SAFE PARKING ORBIT EXISTS AROUND %s" % guidance_body_name.to_upper())
@@ -2335,7 +2374,7 @@ func _update_guidance(dt: float) -> void:
 				elif already_in_stable_orbit:
 					thrust_key_down = false
 					autopilot_phase = "CIRCULARISE"
-				elif safe_parking_orbit and float(orbit.get("apoapsis", 0.0)) >= target_radius - maxf(orbit_target_tolerance, minf(25000.0, target_radius * 0.002)):
+				elif safe_parking_orbit and ascent_orbit_apoapsis >= target_radius - maxf(orbit_target_tolerance, minf(25000.0, target_radius * 0.002)):
 					thrust_key_down = false
 					autopilot_phase = "COAST"
 				else:
@@ -2343,7 +2382,7 @@ func _update_guidance(dt: float) -> void:
 					var surface_rotation_speed: float = absf(float(guidance_body.get("rotation_rate", 0.0))) * float(guidance_body.radius)
 					var ascent_speed_gain: float = maxf(0.0, ascent_tangential_speed - surface_rotation_speed)
 					var ascent_altitude_fraction: float = clampf(altitude / pitch_reference_altitude, 0.0, 1.0)
-					pitch_above_horizon = lerpf(88.0, 4.0, ascent_altitude_fraction)
+					pitch_above_horizon = lerpf(90.0, 0.0, sqrt(ascent_altitude_fraction))
 					status_message = "AUTOPILOT  •  ASCENT  •  ALT %.0f KM  •  Vt %.2f KM/S  •  PITCH %.0f°" % [altitude / 1000.0, ascent_tangential_speed / 1000.0, pitch_above_horizon]
 					thrust_key_down = propellant_available
 			"COAST":
@@ -2365,7 +2404,7 @@ func _update_guidance(dt: float) -> void:
 				var target_alignment_window_radius := maxf(2.0, minf(50.0, target_radius * 0.00002))
 				var target_apsis_tolerance := target_alignment_window_radius
 				var target_alignment_speed_tolerance := maxf(0.05, minf(0.5, target_orbit_speed * 0.0001))
-				var apsis_speed_tolerance := maxf(0.05, minf(0.5, target_orbit_speed * 0.0001))
+				var apsis_speed_tolerance := maxf(2.0, minf(5.0, target_orbit_speed * 0.001))
 				var target_alignment_window: bool = target_distance_error < target_alignment_window_radius and target_radial_speed < target_alignment_speed_tolerance
 				var periapsis_target_error: float = absf(target_periapsis - target_radius)
 				var apoapsis_target_error: float = absf(target_apoapsis - target_radius)
@@ -2374,11 +2413,9 @@ func _update_guidance(dt: float) -> void:
 				var angular_distance_since_correction := absf(wrapf(guidance_position.angle() - autopilot_apsis_correction_angle, -PI, PI))
 				if not autopilot_apsis_correction_armed and angular_distance_since_correction > deg_to_rad(150.0):
 					autopilot_apsis_correction_armed = true
-				var target_apsis_reached: bool = autopilot_apsis_correction_armed and target_radial_speed <= apsis_speed_tolerance and altitude > minimum_safe_altitude
-				var transfer_already_reaches_target: bool = target_bound and minf(periapsis_target_error, apoapsis_target_error) <= target_apsis_tolerance
+				var target_apsis_reached: bool = autopilot_apsis_correction_armed and target_distance_error <= orbit_completion_tolerance and target_radial_speed <= apsis_speed_tolerance and altitude > minimum_safe_altitude
 				var target_correction_needed := false
-				var spacecraft_at_target_apsis := absf(guidance_position.length() - target_radius) <= orbit_completion_tolerance
-				if target_apsis_reached and (not transfer_already_reaches_target or spacecraft_at_target_apsis):
+				if target_apsis_reached:
 					var coast_correction_plan: Dictionary = FlightComputer.target_radius_burn(guidance_position, guidance_velocity, target_radius, G * float(guidance_body.mass))
 					target_correction_needed = bool(coast_correction_plan.get("valid", false)) and float(coast_correction_plan.get("delta_v", INF)) > FlightComputer.BURN_COMPLETION_TOLERANCE
 				if target_orbit_complete:
@@ -2632,6 +2669,10 @@ func _update_guidance(dt: float) -> void:
 			var landing_direction_vector := landing_direction_up * landing_direction_radial_acceleration + landing_direction_tangent * landing_direction_tangential_acceleration
 			autopilot_direction = landing_direction_vector.normalized() if landing_direction_vector.length_squared() > 0.001 else landing_direction_up
 		if autopilot_phase in ["FAILED", "COMPLETE"]:
+			rcs_rotation_input = 0.0
+			rcs_rotation_scale = 0.0
+			return
+		if autopilot_phase in ["COAST", "COAST_TO_TARGET"]:
 			rcs_rotation_input = 0.0
 			rcs_rotation_scale = 0.0
 			return

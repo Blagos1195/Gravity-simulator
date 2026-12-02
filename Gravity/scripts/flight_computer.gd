@@ -506,6 +506,25 @@ static func simulated_transfer_search_precise(start_position_components: PackedF
 	if initial_target.is_empty():
 		return {"valid": false, "reason": "Destination state unavailable."}
 	var initial_target_components: PackedFloat64Array = initial_target.position_components
+	if target_index == -1:
+		var start_radius_squared := start_position_components[0] * start_position_components[0] + start_position_components[1] * start_position_components[1]
+		var target_radius_squared := initial_target_components[0] * initial_target_components[0] + initial_target_components[1] * initial_target_components[1]
+		var start_radius := sqrt(start_radius_squared)
+		var target_radius := sqrt(target_radius_squared)
+		if start_radius > PlanetarySystem.EARTH_RADIUS and start_radius < PlanetarySystem.EARTH_SOI_RADIUS * 0.1 and target_radius > start_radius * 10.0:
+			var current_speed := start_velocity.length()
+			var earth_mu := G * PlanetarySystem.EARTH_MASS
+			var current_specific_energy := 0.5 * current_speed * current_speed - earth_mu / start_radius
+			var required_specific_energy := -earth_mu / target_radius
+			var required_speed_squared := maxf(0.0, current_speed * current_speed + 2.0 * (required_specific_energy - current_specific_energy))
+			var minimum_departure_delta_v := maxf(0.0, sqrt(required_speed_squared) - current_speed)
+			if maximum_delta_v < minimum_departure_delta_v - 500.0:
+				return {
+					"valid": false,
+					"reason": "Transfer budget is below the minimum Earth-departure energy requirement.",
+					"minimum_departure_delta_v": minimum_departure_delta_v,
+					"search_candidates": 0
+				}
 	if target_index == -2:
 		var local_relative_position := Vector2(start_position_components[0] - initial_target_components[0], start_position_components[1] - initial_target_components[1])
 		var local_relative_velocity: Vector2 = start_velocity - Vector2(initial_target.velocity)

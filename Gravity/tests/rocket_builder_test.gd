@@ -88,32 +88,32 @@ func _initialize() -> void:
 	assert(str(builder.design.payload_type) == "custom")
 	builder._add_component("medium_tank", "stack", true, 1, -1)
 	var stage: Dictionary = builder.design.stages[0]
-	assert(stage.components.size() == 3)
+	assert(stage.components.size() == 4)
 	assert(str(stage.components[1].id) == "medium_tank")
 	builder._add_component("solid_booster_pair", "radial", true, -1, 1)
 	stage = builder.design.stages[0]
-	assert(bool(stage.components[3].mirror))
-	assert(str(stage.components[3].attachment) == "radial")
-	assert(int(stage.components[3].mount_index) == 1)
+	assert(bool(stage.components[4].mirror))
+	assert(str(stage.components[4].attachment) == "radial")
+	assert(int(stage.components[4].mount_index) == 1)
 	assert(is_equal_approx(float(RocketDesign.stage_booster_stats(stage).dry_mass), 16000.0))
 	assert(is_equal_approx(float(RocketDesign.stage_booster_stats(stage).fuel_capacity), 84000.0))
 	builder._update_component_property("mirror", false)
 	stage = builder.design.stages[0]
-	assert(not bool(stage.components[3].mirror))
+	assert(not bool(stage.components[4].mirror))
 	assert(is_equal_approx(float(RocketDesign.stage_booster_stats(stage).dry_mass), 8000.0))
 	builder._undo_change()
 	stage = builder.design.stages[0]
-	assert(bool(stage.components[3].mirror))
+	assert(bool(stage.components[4].mirror))
 	builder._redo_change()
 	stage = builder.design.stages[0]
-	assert(not bool(stage.components[3].mirror))
+	assert(not bool(stage.components[4].mirror))
 	builder._on_component_moved(1, 0)
 	stage = builder.design.stages[0]
 	assert(str(stage.components[0].id) == "medium_tank")
-	assert(int(stage.components[3].mount_index) == 0)
+	assert(int(stage.components[4].mount_index) == 0)
 	builder._remove_selected_component()
 	stage = builder.design.stages[0]
-	assert(int(stage.components[2].mount_index) == 0)
+	assert(int(stage.components[3].mount_index) == 0)
 	assert(RocketDesign.validation_errors(builder.design).is_empty())
 	var stage_count: int = builder.design.stages.size()
 	builder._duplicate_selected_stage()
@@ -162,13 +162,13 @@ func _initialize() -> void:
 	side_builder._refresh()
 	side_builder._add_component("medium_tank", "side", true, 1, 0)
 	var side_stage: Dictionary = side_builder.design.stages[0]
-	var side_part: Dictionary = side_stage.components[2]
+	var side_part: Dictionary = side_stage.components[3]
 	assert(str(side_part.attachment) == "side")
 	assert(bool(side_part.mirror))
 	assert(int(side_part.mount_index) == 0)
 	assert(is_equal_approx(RocketDesign.stage_total_dry_mass(side_stage), RocketDesign.stage_total_dry_mass(side_base) + 12000.0))
 	assert(is_equal_approx(RocketDesign.stage_total_fuel_capacity(side_stage), RocketDesign.stage_total_fuel_capacity(side_base) + 160000.0))
-	side_builder._on_component_repositioned(2, "stack", 1, 0)
+	side_builder._on_component_repositioned(3, "stack", 1, 0)
 	side_stage = side_builder.design.stages[0]
 	assert(str(side_stage.components[0].id) == "medium_tank")
 	assert(str(side_stage.components[0].attachment) == "stack")

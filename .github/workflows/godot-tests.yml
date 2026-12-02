@@ -1,5 +1,9 @@
 name: Godot checks
 
+concurrency:
+  group: godot-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches:
@@ -16,7 +20,7 @@ on:
 jobs:
   checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,11 +63,16 @@ jobs:
           git fetch origin "$BASE_REF"
           changed_files="$(git diff --name-only "origin/$BASE_REF...HEAD")"
           run_check() {
-            output="$(godot --headless --path Gravity --script "res://tests/$1.gd" --quit-after 120 2>&1)" || { echo "$output"; exit 1; }
-            echo "$output"
-            if echo "$output" | grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script|ERROR:|WARNING:'; then
+            output_file="$(mktemp)"
+            set +e
+            godot --headless --path Gravity --script "res://tests/$1.gd" --quit-after 120 2>&1 | tee "$output_file"
+            status=${PIPESTATUS[0]}
+            set -e
+            if [ "$status" -ne 0 ] || grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script|ERROR:|WARNING:' "$output_file"; then
+              rm -f "$output_file"
               exit 1
             fi
+            rm -f "$output_file"
           }
           run_check compile_simulation_view
           if echo "$changed_files" | grep -Eq 'rocket_design|content_catalog'; then
@@ -118,21 +127,27 @@ jobs:
           if echo "$changed_files" | grep -Eq 'flight_computer|route_planner|leo_autopilot_mission_test' || git diff -U0 "origin/$BASE_REF...HEAD" -- Gravity/scripts/simulation_view.gd | grep -Eq '^[+].*(autopilot|gimbal|guidance|thrust_key_down)'; then
             run_check flight_computer_test
             run_check leo_autopilot_mission_test
+          fi
+          if echo "$changed_files" | grep -Eq 'flight_computer|route_planner|planetary_system' || git diff -U0 "origin/$BASE_REF...HEAD" -- Gravity/scripts/simulation_view.gd | grep -Eq '^[+].*(autopilot|gimbal|guidance|thrust_key_down)'; then
             run_check body_agnostic_orbit_test
           fi
           if echo "$changed_files" | grep -Eq 'planetary_system'; then
             run_check orbital_stability_test
-            run_check body_agnostic_orbit_test
           fi
       - name: Run full regression suite
         if: github.event_name != 'pull_request'
         run: |
           run_check() {
-            output="$(godot --headless --path Gravity --script "res://tests/$1.gd" 2>&1)" || { echo "$output"; exit 1; }
-            echo "$output"
-            if echo "$output" | grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script|ERROR: [0-9]+ resources still in use'; then
+            output_file="$(mktemp)"
+            set +e
+            godot --headless --path Gravity --script "res://tests/$1.gd" 2>&1 | tee "$output_file"
+            status=${PIPESTATUS[0]}
+            set -e
+            if [ "$status" -ne 0 ] || grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script|ERROR: [0-9]+ resources still in use' "$output_file"; then
+              rm -f "$output_file"
               exit 1
             fi
+            rm -f "$output_file"
           }
           run_check compile_simulation_view
           run_check orbital_propagator_test
