@@ -136,6 +136,11 @@ func _initialize() -> void:
 		var preset_design := RocketDesign.create_preset(preset_id)
 		var preset_errors := RocketDesign.validation_errors(preset_design)
 		assert(preset_errors.is_empty(), "%s: %s" % [preset_id, str(preset_errors)])
+		var preset_initial_mass := RocketDesign.total_initial_mass(preset_design)
+		var preset_launch_twr := RocketDesign.stage_total_thrust(preset_design.stages[0]) / maxf(1.0, preset_initial_mass * RocketDesign.G0)
+		var preset_delta_v := RocketDesign.total_delta_v(preset_design)
+		assert(preset_launch_twr > 1.0, "%s has insufficient first-stage launch TWR: %.2f" % [preset_id, preset_launch_twr])
+		assert(preset_delta_v >= 9500.0, "%s has insufficient ideal delta-v for orbital missions: %.0f m/s" % [preset_id, preset_delta_v])
 		for stage in preset_design.stages:
 			var assembled_stage := RocketAssembly.ensure_stage_components(stage)
 			assert(bool(assembled_stage.get("component_assembly", false)), "%s contains a stage without catalogue components" % preset_id)
