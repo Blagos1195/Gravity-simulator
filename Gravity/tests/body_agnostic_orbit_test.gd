@@ -7,27 +7,54 @@ const RocketDesign = preload("res://scripts/rocket_design.gd")
 const RocketAssembly = preload("res://scripts/rocket_assembly.gd")
 const RoutePlanner = preload("res://scripts/route_planner.gd")
 
+var test_failed := false
+
 func _initialize() -> void:
 	print("Body-agnostic check: starting catalogue orbits")
 	_validate_catalogue_orbits()
+	if test_failed:
+		quit(1)
+		return
 	print("Body-agnostic check: catalogue orbits passed")
 	print("Body-agnostic check: starting Earth-to-Moon transfer")
 	_validate_earth_to_moon_transfer()
+	if test_failed:
+		quit(1)
+		return
 	print("Body-agnostic check: Earth-to-Moon transfer passed")
 	print("Body-agnostic check: starting Moon arrival capture")
 	_validate_moon_arrival_capture()
+	if test_failed:
+		quit(1)
+		return
 	print("Body-agnostic check: Moon arrival capture passed")
 	print("Body-agnostic check: starting Moon local orbit")
 	_validate_local_orbit_autopilot("Moon")
+	if test_failed:
+		quit(1)
+		return
 	print("Body-agnostic check: Moon local orbit passed")
 	print("Body-agnostic check: starting Mars local orbit")
 	_validate_local_orbit_autopilot("Mars")
+	if test_failed:
+		quit(1)
+		return
 	print("Body-agnostic check: Mars local orbit passed")
 	print("Body-agnostic check: starting unbound recovery")
 	_validate_unbound_recovery_to_orbit()
+	if test_failed:
+		quit(1)
+		return
 	print("Body-agnostic check: unbound recovery passed")
 	print("Body-agnostic orbital guidance tests passed.")
-	quit()
+	quit(0)
+
+
+func _expect(condition: bool, message: String = "Regression check failed") -> void:
+	if condition:
+		return
+	test_failed = true
+	push_error(message)
 
 
 func _validate_catalogue_orbits() -> void:
@@ -43,7 +70,7 @@ func _validate_catalogue_orbits() -> void:
 		var body_mass := float(body.get("mass", 0.0))
 		var safe_altitude := FlightComputer.minimum_safe_orbit_altitude(body_name, body_radius)
 		var maximum_altitude := FlightComputer.maximum_stable_orbit_altitude(body_radius, float(body.get("soi", 0.0)))
-		assert(safe_altitude > 0.0, "%s has no calculated minimum safe orbit altitude" % body_name)
+		_expect(safe_altitude > 0.0, "%s has no calculated minimum safe orbit altitude" % body_name)
 		assert(safe_altitude >= PlanetarySystem.planetary_atmosphere_height(body_name), "%s safe orbit is below its atmosphere" % body_name)
 		if maximum_altitude < safe_altitude or body_mass <= 0.0:
 			continue
