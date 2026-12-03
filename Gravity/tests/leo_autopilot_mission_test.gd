@@ -7,6 +7,9 @@ const PlanetarySystem = preload("res://scripts/planetary_system.gd")
 const FlightComputer = preload("res://scripts/flight_computer.gd")
 
 func _initialize() -> void:
+	if not _validate_all_preset_leo_missions():
+		quit(1)
+		return
 	if not _validate_leo_autopilot_mission(false):
 		quit(1)
 		return
@@ -15,6 +18,54 @@ func _initialize() -> void:
 		return
 	print("LEO autopilot missions and one-revolution stability checks passed with finite and infinite propellant.")
 	quit(0)
+
+
+func _validate_all_preset_leo_missions() -> bool:
+	for preset in RocketDesign.preset_options():
+		var preset_id := str(preset.get("id", ""))
+		var simulation: Variant = SimulationView.new()
+		var design := RocketAssembly.add_preset_hardware(RocketDesign.create_preset(preset_id))
+		simulation.set_rocket_design(design)
+		simulation.realism = "Realistic"
+		simulation.landed = true
+		simulation.landed_body_name = "Earth"
+		simulation.landed_surface_normal = Vector2.UP
+		simulation._set_rocket_position_components(0.0, -PlanetarySystem.EARTH_RADIUS - 0.5)
+		simulation.autopilot_enabled = true
+		simulation.guidance_enabled = true
+		simulation.autopilot_target_altitude = 200000.0
+		simulation.autopilot_target_mode = "ORBIT"
+		simulation.autopilot_planet_index = -2
+		simulation.autopilot_phase = "ASCENT"
+		simulation.thrust_key_down = true
+		var target_radius: float = PlanetarySystem.EARTH_RADIUS + simulation.autopilot_target_altitude
+		var target_period: float = TAU * sqrt(pow(target_radius, 3.0) / (PlanetarySystem.G * PlanetarySystem.EARTH_MASS))
+		var elapsed := 0.0
+		var iterations := 0
+		while elapsed < target_period * 1.5 and not simulation.autopilot_complete and simulation.autopilot_phase != "FAILED" and not simulation.crashed:
+			var step: float = simulation._adaptive_step_size()
+			if step <= 0.000001:
+				break
+			simulation._physics_step(step)
+			elapsed += step
+			iterations += 1
+			if iterations >= 50000:
+				break
+		var body: Dictionary = simulation._surface_body_state("Earth")
+		var relative_position: Vector2 = simulation._relative_position_to_body(body)
+		var relative_velocity: Vector2 = simulation.velocity - Vector2(body.velocity)
+		var orbit: Dictionary = FlightComputer.orbital_state(relative_position, relative_velocity, PlanetarySystem.G * PlanetarySystem.EARTH_MASS)
+		var rcs_capacity: float = simulation._remaining_rcs_propellant_capacity()
+		var rcs_percent: float = 100.0 * simulation.rcs_propellant_remaining / maxf(1.0, rcs_capacity)
+		var fuel_percent: float = 100.0 * simulation.total_propellant_remaining() / maxf(1.0, simulation.total_propellant_capacity())
+		var passed := simulation.autopilot_complete and not simulation.crashed and bool(orbit.get("bound", false)) and absf(float(orbit.get("periapsis", 0.0)) - target_radius) < 5000.0 and absf(float(orbit.get("apoapsis", 0.0)) - target_radius) < 5000.0 and rcs_percent >= 50.0
+		print("PRESET LEO %s %s fuel=%.1f%% RCS=%.1f%% elapsed=%.0fs iterations=%d phase=%s periapsis=%.1fkm apoapsis=%.1fkm" % [preset_id, "PASS" if passed else "FAIL", fuel_percent, rcs_percent, elapsed, iterations, simulation.autopilot_phase, (float(orbit.get("periapsis", 0.0)) - PlanetarySystem.EARTH_RADIUS) / 1000.0, (float(orbit.get("apoapsis", 0.0)) - PlanetarySystem.EARTH_RADIUS) / 1000.0])
+		if not passed:
+			push_error("Preset %s failed its LEO autopilot mission: status=%s crashed=%s fuel=%.1f%% RCS=%.1f%%" % [preset_id, simulation.status_message, simulation.crashed, fuel_percent, rcs_percent])
+			simulation.free()
+			return false
+		simulation.free()
+	return true
 
 
 func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
