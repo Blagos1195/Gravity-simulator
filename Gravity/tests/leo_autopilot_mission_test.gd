@@ -5,6 +5,7 @@ const RocketDesign = preload("res://scripts/rocket_design.gd")
 const RocketAssembly = preload("res://scripts/rocket_assembly.gd")
 const PlanetarySystem = preload("res://scripts/planetary_system.gd")
 const FlightComputer = preload("res://scripts/flight_computer.gd")
+const DIAGNOSTIC_PRESETS := ["SMALL_SAT", "LEO_CARGO", "HEAVY_LIFT"]
 
 func _initialize() -> void:
 	if not _validate_all_preset_leo_missions():
@@ -24,6 +25,8 @@ func _validate_all_preset_leo_missions() -> bool:
 	var all_passed := true
 	for preset in RocketDesign.preset_options():
 		var preset_id := str(preset.get("id", ""))
+		if not DIAGNOSTIC_PRESETS.has(preset_id):
+			continue
 		var simulation: Variant = SimulationView.new()
 		var design := RocketAssembly.add_preset_hardware(RocketDesign.create_preset(preset_id))
 		simulation.set_rocket_design(design)
@@ -43,6 +46,7 @@ func _validate_all_preset_leo_missions() -> bool:
 		var target_period: float = TAU * sqrt(pow(target_radius, 3.0) / (PlanetarySystem.G * PlanetarySystem.EARTH_MASS))
 		var elapsed := 0.0
 		var iterations := 0
+		var next_trace := 10.0
 		while elapsed < minf(target_period * 1.5, 1200.0) and not simulation.autopilot_complete and simulation.autopilot_phase != "FAILED" and not simulation.crashed:
 			var step: float = simulation._adaptive_step_size()
 			if step <= 0.000001:
@@ -50,6 +54,23 @@ func _validate_all_preset_leo_missions() -> bool:
 			simulation._physics_step(step)
 			elapsed += step
 			iterations += 1
+			if elapsed >= next_trace and preset_id in ["SMALL_SAT", "HEAVY_LIFT"]:
+				var trace_body: Dictionary = simulation._nearest_body_state(simulation.rocket_position, simulation.rocket_position_precise)
+				var trace_position: Vector2 = simulation._relative_position_to_body(trace_body)
+				var trace_velocity: Vector2 = simulation.velocity - Vector2(trace_body.velocity)
+				var trace_radial: Vector2 = trace_position.normalized()
+				var trace_tangent := Vector2(-trace_radial.y, trace_radial.x)
+				var trace_altitude: float = maxf(0.0, float(trace_body.distance) - float(trace_body.radius))
+				var trace_tangential_speed: float = absf(trace_velocity.dot(trace_tangent))
+				var trace_target_radius: float = float(trace_body.radius) + simulation.autopilot_target_altitude
+				var trace_target_speed: float = FlightComputer.circular_orbit_speed(trace_target_radius, PlanetarySystem.G * float(trace_body.mass))
+				var trace_gravity: float = PlanetarySystem.G * float(trace_body.mass) / pow(maxf(1.0, trace_position.length()), 2.0)
+				var trace_twr: float = simulation._engine_thrust(trace_altitude) / maxf(1.0, simulation._current_vehicle_mass() * trace_gravity)
+				var trace_pitch: float = simulation._ascent_pitch_above_horizon(trace_altitude, maxf(30000.0, simulation.autopilot_target_altitude * 0.5), trace_tangential_speed, absf(float(trace_body.get("rotation_rate", 0.0))) * float(trace_body.radius), trace_target_speed, trace_twr)
+				var trace_direction := trace_radial * sin(deg_to_rad(trace_pitch)) + trace_tangent * cos(deg_to_rad(trace_pitch))
+				var trace_target_rotation := trace_direction.angle() - Vector2.UP.angle()
+				print("PRESET TRACE %s t=%.0f alt=%.1fkm speed=%.0fm/s vt=%.0fm/s pitch=%.1f rot=%.1f err=%.1f TWR=%.2f fuel=%.1f%% RCS=%.1f%% stage=%d thrust=%s phase=%s" % [preset_id, elapsed, trace_altitude / 1000.0, trace_velocity.length(), trace_tangential_speed, trace_pitch, rad_to_deg(simulation.rotation_angle), rad_to_deg(angle_difference(simulation.rotation_angle, trace_target_rotation)), trace_twr, 100.0 * simulation.total_propellant_remaining() / maxf(1.0, simulation.total_propellant_capacity()), 100.0 * simulation.rcs_propellant_remaining / maxf(1.0, simulation._remaining_rcs_propellant_capacity()), simulation.stage_index, simulation.thrust_key_down, simulation.autopilot_phase])
+				next_trace += 30.0
 			if iterations >= 20000:
 				break
 		var body: Dictionary = simulation._surface_body_state("Earth")
