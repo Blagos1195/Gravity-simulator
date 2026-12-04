@@ -83,7 +83,7 @@ func _validate_all_preset_leo_missions() -> bool:
 		var periapsis: float = float(orbit.get("periapsis", 0.0))
 		var apoapsis: float = float(orbit.get("apoapsis", INF))
 		var minimum_safe_altitude := FlightComputer.minimum_safe_orbit_altitude("Earth", PlanetarySystem.EARTH_RADIUS)
-		var maximum_stable_altitude := FlightComputer.maximum_stable_orbit_altitude(PlanetarySystem.EARTH_RADIUS, float(PlanetarySystem.EARTH_SOI))
+		var maximum_stable_altitude := FlightComputer.maximum_stable_orbit_altitude(PlanetarySystem.EARTH_RADIUS, float(PlanetarySystem.EARTH_SOI_RADIUS))
 		var safe_leo_acquired := bool(orbit.get("bound", false)) and periapsis > PlanetarySystem.EARTH_RADIUS + minimum_safe_altitude and apoapsis < PlanetarySystem.EARTH_RADIUS + maximum_stable_altitude and periapsis >= target_radius - 50000.0 and absf(apoapsis - target_radius) <= 50000.0
 		var passed: bool = (simulation.autopilot_complete or safe_leo_acquired) and not simulation.crashed and rcs_percent >= 50.0
 		print("PRESET LEO %s %s fuel=%.1f%% RCS=%.1f%% elapsed=%.0fs iterations=%d phase=%s periapsis=%.1fkm apoapsis=%.1fkm" % [preset_id, "PASS" if passed else "FAIL", fuel_percent, rcs_percent, elapsed, iterations, simulation.autopilot_phase, (float(orbit.get("periapsis", 0.0)) - PlanetarySystem.EARTH_RADIUS) / 1000.0, (float(orbit.get("apoapsis", 0.0)) - PlanetarySystem.EARTH_RADIUS) / 1000.0])
