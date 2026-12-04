@@ -110,11 +110,11 @@ func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 			var attitude_relative_velocity: Vector2 = simulation.velocity - Vector2(attitude_body.velocity)
 			var attitude_tangential_speed := absf(attitude_relative_velocity.dot(attitude_tangent))
 			var attitude_surface_rotation_speed := absf(float(attitude_body.rotation_rate)) * PlanetarySystem.EARTH_RADIUS
-			var attitude_target_radius := PlanetarySystem.EARTH_RADIUS + simulation.autopilot_target_altitude
+			var attitude_target_radius: float = PlanetarySystem.EARTH_RADIUS + simulation.autopilot_target_altitude
 			var attitude_target_speed := FlightComputer.circular_orbit_speed(attitude_target_radius, PlanetarySystem.G * PlanetarySystem.EARTH_MASS)
 			var attitude_gravity := PlanetarySystem.G * PlanetarySystem.EARTH_MASS / pow(maxf(1.0, attitude_position.length()), 2.0)
-			var attitude_twr := simulation._engine_thrust(attitude_altitude) / maxf(1.0, simulation._current_vehicle_mass() * attitude_gravity)
-			var attitude_pitch := simulation._ascent_pitch_above_horizon(attitude_altitude, maxf(30000.0, simulation.autopilot_target_altitude * 0.5), attitude_tangential_speed, attitude_surface_rotation_speed, attitude_target_speed, attitude_twr)
+			var attitude_twr: float = simulation._engine_thrust(attitude_altitude) / maxf(1.0, simulation._current_vehicle_mass() * attitude_gravity)
+			var attitude_pitch: float = simulation._ascent_pitch_above_horizon(attitude_altitude, maxf(30000.0, simulation.autopilot_target_altitude * 0.5), attitude_tangential_speed, attitude_surface_rotation_speed, attitude_target_speed, attitude_twr)
 			var attitude_direction := attitude_radial * sin(deg_to_rad(attitude_pitch)) + attitude_tangent * cos(deg_to_rad(attitude_pitch))
 			var attitude_target := attitude_direction.angle() - Vector2.UP.angle()
 			print("ASCENT CONTROL t=%.1f alt=%.0f pitch=%.1f rotation=%.3f target=%.3f error=%.3f angular=%.4f rcs=%.1f/%.1f input=%.2f scale=%.3f gimbal=%.3f throttle=%.2f thrust=%s" % [elapsed, attitude_altitude, attitude_pitch, simulation.rotation_angle, attitude_target, angle_difference(simulation.rotation_angle, attitude_target), simulation.angular_velocity, simulation.rcs_propellant_remaining, simulation._remaining_rcs_propellant_capacity(), simulation.rcs_rotation_input, simulation.rcs_rotation_scale, simulation.gimbal_angle, simulation.throttle, simulation.thrust_key_down])
