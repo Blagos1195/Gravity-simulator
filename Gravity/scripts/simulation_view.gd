@@ -2307,6 +2307,17 @@ func _handle_body_contact() -> void:
 		autopilot_enabled = false
 		return
 
+func _ascent_pitch_above_horizon(altitude: float, pitch_reference_altitude: float, tangential_speed: float, surface_rotation_speed: float, target_orbit_speed: float, thrust_to_weight: float) -> float:
+	var speed_gain := maxf(0.0, absf(tangential_speed) - surface_rotation_speed)
+	var altitude_fraction := clampf(altitude / maxf(1.0, pitch_reference_altitude), 0.0, 1.0)
+	var speed_fraction := clampf(speed_gain / maxf(1.0, target_orbit_speed), 0.0, 1.0)
+	var thrust_response := clampf((thrust_to_weight - 1.0) / 1.5, 0.0, 1.0)
+	var altitude_turn_fraction := lerpf(0.25, 0.45, thrust_response) * sqrt(altitude_fraction)
+	var speed_turn_fraction := sqrt(speed_fraction)
+	var gravity_turn_fraction := clampf(maxf(altitude_turn_fraction, speed_turn_fraction), 0.0, 1.0)
+	return lerpf(90.0, 0.0, gravity_turn_fraction)
+
+
 func _update_guidance(dt: float) -> void:
 	var guidance_body := _nearest_body_state(rocket_position, rocket_position_precise)
 	var guidance_position: Vector2 = guidance_body.relative_position
@@ -2361,10 +2372,10 @@ func _update_guidance(dt: float) -> void:
 				else:
 					var ascent_tangential_speed: float = absf(float(orbit.get("tangential_speed", 0.0)))
 					var surface_rotation_speed: float = absf(float(guidance_body.get("rotation_rate", 0.0))) * float(guidance_body.radius)
-					var ascent_speed_gain: float = maxf(0.0, ascent_tangential_speed - surface_rotation_speed)
-					var ascent_altitude_fraction: float = clampf(altitude / pitch_reference_altitude, 0.0, 1.0)
-					pitch_above_horizon = lerpf(90.0, 0.0, sqrt(ascent_altitude_fraction))
-					status_message = "AUTOPILOT  •  ASCENT  •  ALT %.0f KM  •  Vt %.2f KM/S  •  PITCH %.0f°" % [altitude / 1000.0, ascent_tangential_speed / 1000.0, pitch_above_horizon]
+					var ascent_gravity: float = G * float(guidance_body.mass) / pow(maxf(1.0, float(guidance_body.get("distance", guidance_body.radius))), 2.0)
+					var ascent_thrust_to_weight: float = _engine_thrust(altitude) / maxf(1.0, _current_vehicle_mass() * ascent_gravity)
+					pitch_above_horizon = _ascent_pitch_above_horizon(altitude, pitch_reference_altitude, ascent_tangential_speed, surface_rotation_speed, target_orbit_speed, ascent_thrust_to_weight)
+					status_message = "AUTOPILOT  •  ASCENT  •  ALT %.0f KM  •  Vt %.2f KM/S  •  TWR %.2f  •  PITCH %.0f°" % [altitude / 1000.0, ascent_tangential_speed / 1000.0, ascent_thrust_to_weight, pitch_above_horizon]
 					thrust_key_down = propellant_available
 			"COAST":
 				status_message = "AUTOPILOT  •  COASTING TO APOAPSIS"
