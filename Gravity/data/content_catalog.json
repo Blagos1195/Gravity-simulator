@@ -974,11 +974,11 @@
 				"id": "small_upper",
 				"label": "Compact vacuum upper stage",
 				"name": "COMPACT VACUUM UPPER STAGE",
-				"dry_mass": 16200,
+				"dry_mass": 21500,
 				"fuel_capacity": 200000,
-				"thrust": 150000,
-				"vacuum_thrust": 390000,
-				"flow": 85,
+				"thrust": 2800000,
+				"vacuum_thrust": 3100000,
+				"flow": 900,
 				"engine_count": 1,
 				"visual_length_factor": 1,
 				"visual_diameter_factor": 1,
@@ -991,7 +991,7 @@
 				"collision_radius_m": 1.6,
 				"component_parts": [
 					"large_tank",
-					"high_efficiency_engine"
+					"heavy_engine"
 				],
 				"simulation_note": "Generic stage assembly built entirely from selectable catalogue components."
 			},
@@ -1111,11 +1111,11 @@
 				"id": "heavy_upper",
 				"label": "Heavy-lift upper stage",
 				"name": "HEAVY-LIFT UPPER STAGE",
-				"dry_mass": 33600,
+				"dry_mass": 49500,
 				"fuel_capacity": 400000,
-				"thrust": 450000,
-				"vacuum_thrust": 1170000,
-				"flow": 255,
+				"thrust": 8400000,
+				"vacuum_thrust": 9300000,
+				"flow": 2700,
 				"engine_count": 1,
 				"visual_length_factor": 1,
 				"visual_diameter_factor": 1,
@@ -1129,9 +1129,9 @@
 				"component_parts": [
 					"large_tank",
 					"large_tank",
-					"high_efficiency_engine",
+					"heavy_engine",
 					{
-						"id": "high_efficiency_engine",
+						"id": "heavy_engine",
 						"attachment": "side",
 						"mirror": true,
 						"mount_index": 1
