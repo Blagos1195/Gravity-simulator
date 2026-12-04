@@ -814,7 +814,8 @@ func _engine_force_profile(center_of_mass: Vector2, pressure_ratio: float, thrus
 		electric_draw += engine_power
 		var engine_direction: Vector2 = Vector2(engine.get("direction", Vector2.UP))
 		if bool(engine.get("gimballed", false)):
-			engine_direction = engine_direction.rotated(gimbal_angle)
+			var engine_gimbal_limit := deg_to_rad(maxf(0.0, float(engine.get("gimbal_limit_deg", 0.0))))
+			engine_direction = engine_direction.rotated(clampf(gimbal_angle, -engine_gimbal_limit, engine_gimbal_limit))
 		var engine_force := engine_direction.normalized() * float(engine.get("thrust", 0.0)) * thrust_scale
 		var engine_position: Vector2 = engine.get("position", Vector2.ZERO)
 		force_total += engine_force
@@ -962,10 +963,11 @@ func _autopilot_attitude_control(target_rotation: float, dt: float, burn_expecte
 		var active_geometry := RocketAssembly.stage_geometry(rocket_stages[stage_index])
 		var active_center_y := -total_length * 0.5 + float(active_geometry.get("length", 1.0)) * 0.5
 		var has_gimballed_engine := false
+		var maximum_gimbal_angle := deg_to_rad(8.0)
 		for engine in _remaining_engine_elements(pressure_ratio, active_center_y):
 			if bool(engine.get("gimballed", false)):
 				has_gimballed_engine = true
-				break
+				maximum_gimbal_angle = minf(maximum_gimbal_angle, deg_to_rad(maxf(0.0, float(engine.get("gimbal_limit_deg", 8.0)))))
 		if has_gimballed_engine:
 			var previous_gimbal := gimbal_angle
 			gimbal_angle = 0.0
@@ -977,7 +979,6 @@ func _autopilot_attitude_control(target_rotation: float, dt: float, burn_expecte
 			var fixed_engine_torque := (torque_zero + torque_half_turn) * 0.5
 			var cosine_torque := (torque_zero - torque_half_turn) * 0.5
 			var sine_torque := torque_quarter_turn - fixed_engine_torque
-			var maximum_gimbal_angle := deg_to_rad(8.0)
 			var gimbal_candidates: Array[float] = [
 				clampf(previous_gimbal, -maximum_gimbal_angle, maximum_gimbal_angle),
 				-maximum_gimbal_angle,
