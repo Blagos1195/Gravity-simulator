@@ -21,6 +21,7 @@ func _initialize() -> void:
 
 
 func _validate_all_preset_leo_missions() -> bool:
+	var all_passed := true
 	for preset in RocketDesign.preset_options():
 		var preset_id := str(preset.get("id", ""))
 		var simulation: Variant = SimulationView.new()
@@ -61,11 +62,10 @@ func _validate_all_preset_leo_missions() -> bool:
 		var passed: bool = simulation.autopilot_complete and not simulation.crashed and bool(orbit.get("bound", false)) and absf(float(orbit.get("periapsis", 0.0)) - target_radius) < 5000.0 and absf(float(orbit.get("apoapsis", 0.0)) - target_radius) < 5000.0 and rcs_percent >= 50.0
 		print("PRESET LEO %s %s fuel=%.1f%% RCS=%.1f%% elapsed=%.0fs iterations=%d phase=%s periapsis=%.1fkm apoapsis=%.1fkm" % [preset_id, "PASS" if passed else "FAIL", fuel_percent, rcs_percent, elapsed, iterations, simulation.autopilot_phase, (float(orbit.get("periapsis", 0.0)) - PlanetarySystem.EARTH_RADIUS) / 1000.0, (float(orbit.get("apoapsis", 0.0)) - PlanetarySystem.EARTH_RADIUS) / 1000.0])
 		if not passed:
+			all_passed = false
 			push_error("Preset %s failed its LEO autopilot mission: status=%s crashed=%s fuel=%.1f%% RCS=%.1f%%" % [preset_id, simulation.status_message, simulation.crashed, fuel_percent, rcs_percent])
-			simulation.free()
-			return false
 		simulation.free()
-	return true
+	return all_passed
 
 
 func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
