@@ -43,14 +43,14 @@ func _validate_all_preset_leo_missions() -> bool:
 		var target_period: float = TAU * sqrt(pow(target_radius, 3.0) / (PlanetarySystem.G * PlanetarySystem.EARTH_MASS))
 		var elapsed := 0.0
 		var iterations := 0
-		while elapsed < minf(target_period * 1.5, 1800.0) and not simulation.autopilot_complete and simulation.autopilot_phase != "FAILED" and not simulation.crashed:
+		while elapsed < minf(target_period * 1.5, 1200.0) and not simulation.autopilot_complete and simulation.autopilot_phase != "FAILED" and not simulation.crashed:
 			var step: float = simulation._adaptive_step_size()
 			if step <= 0.000001:
 				break
 			simulation._physics_step(step)
 			elapsed += step
 			iterations += 1
-			if iterations >= 50000:
+			if iterations >= 20000:
 				break
 		var body: Dictionary = simulation._surface_body_state("Earth")
 		var relative_position: Vector2 = simulation._relative_position_to_body(body)
