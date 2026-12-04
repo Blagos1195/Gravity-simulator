@@ -970,34 +970,14 @@ func _autopilot_attitude_control(target_rotation: float, dt: float, burn_expecte
 				maximum_gimbal_angle = minf(maximum_gimbal_angle, deg_to_rad(maxf(0.0, float(engine.get("gimbal_limit_deg", 8.0)))))
 		if has_gimballed_engine:
 			var previous_gimbal := gimbal_angle
-			gimbal_angle = 0.0
-			var torque_zero := float(_engine_force_profile(center_of_mass, pressure_ratio, expected_throttle).get("torque", 0.0))
-			gimbal_angle = PI * 0.5
-			var torque_quarter_turn := float(_engine_force_profile(center_of_mass, pressure_ratio, expected_throttle).get("torque", 0.0))
-			gimbal_angle = PI
-			var torque_half_turn := float(_engine_force_profile(center_of_mass, pressure_ratio, expected_throttle).get("torque", 0.0))
-			var fixed_engine_torque := (torque_zero + torque_half_turn) * 0.5
-			var cosine_torque := (torque_zero - torque_half_turn) * 0.5
-			var sine_torque := torque_quarter_turn - fixed_engine_torque
-			var gimbal_candidates: Array[float] = [
-				clampf(previous_gimbal, -maximum_gimbal_angle, maximum_gimbal_angle),
-				-maximum_gimbal_angle,
-				0.0,
-				maximum_gimbal_angle
-			]
-			var torque_amplitude := Vector2(cosine_torque, sine_torque).length()
-			if torque_amplitude > 0.000001:
-				var target_cosine := (desired_torque - fixed_engine_torque) / torque_amplitude
-				if absf(target_cosine) <= 1.0:
-					var torque_phase := atan2(sine_torque, cosine_torque)
-					var torque_offset := acos(clampf(target_cosine, -1.0, 1.0))
-					for raw_candidate in [torque_phase + torque_offset, torque_phase - torque_offset]:
-						var wrapped_candidate := wrapf(raw_candidate, -PI, PI)
-						gimbal_candidates.append(clampf(wrapped_candidate, -maximum_gimbal_angle, maximum_gimbal_angle))
+			var gimbal_candidates: Array[float] = [clampf(previous_gimbal, -maximum_gimbal_angle, maximum_gimbal_angle)]
+			for candidate_index in range(9):
+				gimbal_candidates.append(lerpf(-maximum_gimbal_angle, maximum_gimbal_angle, float(candidate_index) / 8.0))
 			var best_gimbal := previous_gimbal
 			var best_torque_error := INF
 			for candidate_gimbal in gimbal_candidates:
-				var candidate_torque := fixed_engine_torque + cosine_torque * cos(candidate_gimbal) + sine_torque * sin(candidate_gimbal)
+				gimbal_angle = candidate_gimbal
+				var candidate_torque := float(_engine_force_profile(center_of_mass, pressure_ratio, expected_throttle).get("torque", 0.0))
 				var torque_error := absf(candidate_torque - desired_torque)
 				if torque_error < best_torque_error:
 					best_torque_error = torque_error
