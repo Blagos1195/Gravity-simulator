@@ -992,8 +992,10 @@ func _autopilot_attitude_control(target_rotation: float, dt: float, burn_expecte
 	var body_target_rotation := target_rotation
 	var angle_error := angle_difference(rotation_angle, body_target_rotation)
 	var aligned := absf(angle_error) <= deg_to_rad(1.0) and absf(angular_velocity) <= deg_to_rad(0.5)
-	var ascent_burn_ready := autopilot_phase == "ASCENT" and absf(angle_error) <= deg_to_rad(12.0) and absf(angular_velocity) <= deg_to_rad(2.0)
-	var gimbal_assisted_burn_ready := burn_expected and has_gimballed_engine and absf(angle_error) <= maximum_gimbal_angle + deg_to_rad(1.0) and absf(angular_velocity) <= deg_to_rad(2.0)
+	var gimbal_alignment_tolerance := maximum_gimbal_angle + deg_to_rad(12.0)
+	var ascent_alignment_tolerance := gimbal_alignment_tolerance if has_gimballed_engine else deg_to_rad(12.0)
+	var ascent_burn_ready := autopilot_phase == "ASCENT" and absf(angle_error) <= ascent_alignment_tolerance and absf(angular_velocity) <= deg_to_rad(2.0)
+	var gimbal_assisted_burn_ready := burn_expected and has_gimballed_engine and absf(angle_error) <= gimbal_alignment_tolerance and absf(angular_velocity) <= deg_to_rad(2.0)
 	var burn_ready := aligned or ascent_burn_ready or gimbal_assisted_burn_ready
 	var engine_torque := potential_engine_torque if burn_expected and burn_ready else 0.0
 	var requested_torque := desired_torque - engine_torque
