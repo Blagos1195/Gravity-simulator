@@ -992,7 +992,7 @@ func _autopilot_attitude_control(target_rotation: float, dt: float, burn_expecte
 	var body_target_rotation := target_rotation
 	var angle_error := angle_difference(rotation_angle, body_target_rotation)
 	var aligned := absf(angle_error) <= deg_to_rad(1.0) and absf(angular_velocity) <= deg_to_rad(0.5)
-	var ascent_burn_ready := autopilot_phase == "ASCENT" and absf(angle_error) <= deg_to_rad(5.0) and absf(angular_velocity) <= deg_to_rad(1.0)
+	var ascent_burn_ready := autopilot_phase == "ASCENT" and absf(angle_error) <= deg_to_rad(12.0) and absf(angular_velocity) <= deg_to_rad(2.0)
 	var burn_ready := aligned or ascent_burn_ready
 	var engine_torque := potential_engine_torque if burn_expected and burn_ready else 0.0
 	var requested_torque := desired_torque - engine_torque
@@ -2313,7 +2313,8 @@ func _ascent_pitch_above_horizon(altitude: float, pitch_reference_altitude: floa
 	var speed_fraction := clampf(speed_gain / maxf(1.0, target_orbit_speed), 0.0, 1.0)
 	var thrust_response := clampf((thrust_to_weight - 1.0) / 1.5, 0.0, 1.0)
 	var altitude_turn_fraction := lerpf(0.25, 0.45, thrust_response) * sqrt(altitude_fraction)
-	var speed_turn_fraction := sqrt(speed_fraction)
+	var speed_turn_gate := clampf((altitude - 5000.0) / 15000.0, 0.0, 1.0)
+	var speed_turn_fraction := sqrt(speed_fraction) * speed_turn_gate
 	var gravity_turn_fraction := clampf(maxf(altitude_turn_fraction, speed_turn_fraction), 0.0, 1.0)
 	return lerpf(90.0, 0.0, gravity_turn_fraction)
 
@@ -2348,7 +2349,10 @@ func _update_guidance(dt: float) -> void:
 				status_message = "AUTOPILOT  •  ASCENT TO %.0f KM" % (guidance_orbit_altitude / 1000.0)
 				var ascent_orbit_periapsis := float(orbit.get("periapsis", 0.0))
 				var ascent_orbit_apoapsis := float(orbit.get("apoapsis", INF))
-				var ascent_orbit_radial_speed := absf(float(orbit.get("radial_speed", 0.0)))
+				var ascent_signed_radial_speed := float(orbit.get("radial_speed", 0.0))
+				var ascent_orbit_radial_speed := absf(ascent_signed_radial_speed)
+				var ascent_radial_speed_tolerance := maxf(0.1, minf(10.0, target_orbit_speed * 0.01))
+				var target_apoapsis_reached := bool(orbit.get("bound", false)) and ascent_orbit_apoapsis >= target_radius - maxf(orbit_target_tolerance, minf(25000.0, target_radius * 0.002))
 				var inside_guidance_body_soi := float(guidance_body.get("distance", INF)) <= float(guidance_body.get("soi", 0.0))
 				var safe_parking_orbit := inside_guidance_body_soi and bool(orbit.get("bound", false)) and ascent_orbit_periapsis > float(guidance_body.radius) + minimum_safe_altitude and ascent_orbit_apoapsis < float(guidance_body.radius) + maximum_stable_altitude
 				var already_in_stable_orbit := safe_parking_orbit and ascent_orbit_radial_speed < maxf(1.0, target_orbit_speed * 0.01)
@@ -2366,7 +2370,7 @@ func _update_guidance(dt: float) -> void:
 				elif already_in_stable_orbit:
 					thrust_key_down = false
 					autopilot_phase = "CIRCULARISE"
-				elif safe_parking_orbit and ascent_orbit_apoapsis >= target_radius - maxf(orbit_target_tolerance, minf(25000.0, target_radius * 0.002)):
+				elif target_apoapsis_reached and ascent_signed_radial_speed >= -ascent_radial_speed_tolerance and altitude > minimum_safe_altitude:
 					thrust_key_down = false
 					autopilot_phase = "COAST"
 				else:
