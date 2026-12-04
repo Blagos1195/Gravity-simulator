@@ -5,7 +5,7 @@ const RocketDesign = preload("res://scripts/rocket_design.gd")
 const RocketAssembly = preload("res://scripts/rocket_assembly.gd")
 const PlanetarySystem = preload("res://scripts/planetary_system.gd")
 const FlightComputer = preload("res://scripts/flight_computer.gd")
-const DIAGNOSTIC_PRESETS := ["LEO_CARGO"]
+const DIAGNOSTIC_PRESETS := ["SMALL_SAT", "LEO_CARGO", "HEAVY_LIFT"]
 
 func _initialize() -> void:
 	if not _validate_all_preset_leo_missions():
@@ -54,7 +54,7 @@ func _validate_all_preset_leo_missions() -> bool:
 			simulation._physics_step(step)
 			elapsed += step
 			iterations += 1
-			if elapsed >= next_trace and preset_id == "LEO_CARGO":
+			if elapsed >= next_trace and preset_id in ["SMALL_SAT", "LEO_CARGO", "HEAVY_LIFT"]:
 				var trace_body: Dictionary = simulation._nearest_body_state(simulation.rocket_position, simulation.rocket_position_precise)
 				var trace_position: Vector2 = simulation._relative_position_to_body(trace_body)
 				var trace_velocity: Vector2 = simulation.velocity - Vector2(trace_body.velocity)
