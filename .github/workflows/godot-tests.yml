@@ -139,14 +139,17 @@ jobs:
         run: |
           run_check() {
             output_file="$(mktemp)"
+            echo "START TEST: $1"
             set +e
-            godot --headless --path Gravity --script "res://tests/$1.gd" 2>&1 | tee "$output_file"
+            timeout 900s godot --headless --path Gravity --script "res://tests/$1.gd" 2>&1 | tee "$output_file"
             status=${PIPESTATUS[0]}
             set -e
             if [ "$status" -ne 0 ] || grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script|ERROR: [0-9]+ resources still in use' "$output_file"; then
+              echo "FAIL TEST: $1 (exit=$status)"
               rm -f "$output_file"
               exit 1
             fi
+            echo "PASS TEST: $1"
             rm -f "$output_file"
           }
           run_check compile_simulation_view
