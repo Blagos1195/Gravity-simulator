@@ -948,6 +948,8 @@ func _autopilot_attitude_control(target_rotation: float, dt: float, burn_expecte
 	var desired_rate := signf(initial_angle_error) * minf(maximum_angular_rate, sqrt(2.0 * maximum_angular_acceleration * absf(initial_angle_error)))
 	var desired_acceleration := clampf((desired_rate - angular_velocity) / maxf(dt, 0.05), -maximum_angular_acceleration, maximum_angular_acceleration)
 	var desired_torque := inertia * desired_acceleration
+	var has_gimballed_engine := false
+	var maximum_gimbal_angle := deg_to_rad(8.0)
 	if burn_expected:
 		var local_body := _nearest_body_state(rocket_position, rocket_position_precise)
 		var altitude := maxf(0.0, float(local_body.get("distance", EARTH_RADIUS)) - float(local_body.get("radius", EARTH_RADIUS)))
@@ -962,8 +964,6 @@ func _autopilot_attitude_control(target_rotation: float, dt: float, burn_expecte
 			total_length += float(RocketAssembly.stage_geometry(rocket_stages[index]).get("length", 1.0))
 		var active_geometry := RocketAssembly.stage_geometry(rocket_stages[stage_index])
 		var active_center_y := -total_length * 0.5 + float(active_geometry.get("length", 1.0)) * 0.5
-		var has_gimballed_engine := false
-		var maximum_gimbal_angle := deg_to_rad(8.0)
 		for engine in _remaining_engine_elements(pressure_ratio, active_center_y):
 			if bool(engine.get("gimballed", false)):
 				has_gimballed_engine = true
