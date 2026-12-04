@@ -58,7 +58,7 @@ func _validate_all_preset_leo_missions() -> bool:
 		var rcs_capacity: float = simulation._remaining_rcs_propellant_capacity()
 		var rcs_percent: float = 100.0 * simulation.rcs_propellant_remaining / maxf(1.0, rcs_capacity)
 		var fuel_percent: float = 100.0 * simulation.total_propellant_remaining() / maxf(1.0, simulation.total_propellant_capacity())
-		var passed := simulation.autopilot_complete and not simulation.crashed and bool(orbit.get("bound", false)) and absf(float(orbit.get("periapsis", 0.0)) - target_radius) < 5000.0 and absf(float(orbit.get("apoapsis", 0.0)) - target_radius) < 5000.0 and rcs_percent >= 50.0
+		var passed: bool = simulation.autopilot_complete and not simulation.crashed and bool(orbit.get("bound", false)) and absf(float(orbit.get("periapsis", 0.0)) - target_radius) < 5000.0 and absf(float(orbit.get("apoapsis", 0.0)) - target_radius) < 5000.0 and rcs_percent >= 50.0
 		print("PRESET LEO %s %s fuel=%.1f%% RCS=%.1f%% elapsed=%.0fs iterations=%d phase=%s periapsis=%.1fkm apoapsis=%.1fkm" % [preset_id, "PASS" if passed else "FAIL", fuel_percent, rcs_percent, elapsed, iterations, simulation.autopilot_phase, (float(orbit.get("periapsis", 0.0)) - PlanetarySystem.EARTH_RADIUS) / 1000.0, (float(orbit.get("apoapsis", 0.0)) - PlanetarySystem.EARTH_RADIUS) / 1000.0])
 		if not passed:
 			push_error("Preset %s failed its LEO autopilot mission: status=%s crashed=%s fuel=%.1f%% RCS=%.1f%%" % [preset_id, simulation.status_message, simulation.crashed, fuel_percent, rcs_percent])
