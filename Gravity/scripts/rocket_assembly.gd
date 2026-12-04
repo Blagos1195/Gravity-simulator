@@ -515,7 +515,8 @@ static func stage_engine_elements(stage: Dictionary, pressure_ratio: float, stag
 				"fuel_type": fuel_type,
 				"electric_draw_w": maxf(0.0, float(component.get("electric_draw_w", 0.0))),
 				"solid_motor": bool(component.get("solid_motor", false)),
-				"gimballed": kind == "engine" and not bool(component.get("solid_motor", false)),
+				"gimballed": bool(component.get("gimballed", false)) and not bool(component.get("solid_motor", false)),
+				"gimbal_limit_deg": maxf(0.0, float(component.get("gimbal_limit_deg", 0.0))),
 				"part_uid": str(component.get("part_uid", component.get("id", "")))
 			})
 	var boosters: Array = configured.get("boosters", [])
