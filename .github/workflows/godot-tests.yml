@@ -55,6 +55,20 @@ jobs:
           if echo "$output" | grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script|ERROR:|WARNING:'; then
             exit 1
           fi
+      - name: Validate every preset LEO mission
+        if: github.event_name != 'pull_request'
+        run: |
+          output_file="$(mktemp)"
+          set +e
+          timeout 900s godot --headless --path Gravity --script res://tests/leo_autopilot_mission_test.gd 2>&1 | tee "$output_file"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ] || grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script|ERROR: [0-9]+ resources still in use' "$output_file"; then
+            echo "Preset LEO validation failed (exit=$status)"
+            rm -f "$output_file"
+            exit 1
+          fi
+          rm -f "$output_file"
       - name: Run focused pull request checks
         if: github.event_name == 'pull_request'
         env:
@@ -126,8 +140,7 @@ jobs:
           fi
           if echo "$changed_files" | grep -Eq 'flight_computer|route_planner|leo_autopilot_mission_test' || git diff -U0 "origin/$BASE_REF...HEAD" -- Gravity/scripts/simulation_view.gd | grep -Eq '^[+].*(autopilot|gimbal|guidance|thrust_key_down)'; then
             run_check flight_computer_test
-            run_check leo_autopilot_mission_test
-          fi
+            fi
           if echo "$changed_files" | grep -Eq 'flight_computer|route_planner|planetary_system' || git diff -U0 "origin/$BASE_REF...HEAD" -- Gravity/scripts/simulation_view.gd | grep -Eq '^[+].*(autopilot|gimbal|guidance|thrust_key_down)'; then
             run_check body_agnostic_orbit_test
           fi
