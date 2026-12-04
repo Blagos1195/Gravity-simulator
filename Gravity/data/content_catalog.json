@@ -974,11 +974,11 @@
 				"id": "small_upper",
 				"label": "Compact vacuum upper stage",
 				"name": "COMPACT VACUUM UPPER STAGE",
-				"dry_mass": 21500,
+				"dry_mass": 22200,
 				"fuel_capacity": 200000,
-				"thrust": 2800000,
-				"vacuum_thrust": 3100000,
-				"flow": 900,
+				"thrust": 900000,
+				"vacuum_thrust": 2340000,
+				"flow": 510,
 				"engine_count": 1,
 				"visual_length_factor": 1,
 				"visual_diameter_factor": 1,
@@ -991,7 +991,20 @@
 				"collision_radius_m": 1.6,
 				"component_parts": [
 					"large_tank",
-					"heavy_engine"
+					"high_efficiency_engine",
+					"high_efficiency_engine",
+					{
+						"id": "high_efficiency_engine",
+						"attachment": "side",
+						"mirror": true,
+						"mount_index": 0
+					},
+					{
+						"id": "high_efficiency_engine",
+						"attachment": "side",
+						"mirror": true,
+						"mount_index": 0
+					}
 				],
 				"simulation_note": "Generic stage assembly built entirely from selectable catalogue components."
 			},
@@ -1143,11 +1156,11 @@
 				"id": "high_energy_stage",
 				"label": "High-energy transfer stage",
 				"name": "HIGH-ENERGY TRANSFER STAGE",
-				"dry_mass": 33600,
+				"dry_mass": 44200,
 				"fuel_capacity": 400000,
-				"thrust": 450000,
-				"vacuum_thrust": 1170000,
-				"flow": 255,
+				"thrust": 5750000,
+				"vacuum_thrust": 6590000,
+				"flow": 1885,
 				"engine_count": 1,
 				"visual_length_factor": 1,
 				"visual_diameter_factor": 1,
@@ -1163,7 +1176,7 @@
 					"large_tank",
 					"high_efficiency_engine",
 					{
-						"id": "high_efficiency_engine",
+						"id": "heavy_engine",
 						"attachment": "side",
 						"mirror": true,
 						"mount_index": 1
@@ -1314,11 +1327,11 @@
 				"id": "lunar_injection_stage",
 				"label": "Lunar injection stage",
 				"name": "LUNAR INJECTION STAGE",
-				"dry_mass": 33600,
+				"dry_mass": 44200,
 				"fuel_capacity": 400000,
-				"thrust": 450000,
-				"vacuum_thrust": 1170000,
-				"flow": 255,
+				"thrust": 5750000,
+				"vacuum_thrust": 6590000,
+				"flow": 1885,
 				"engine_count": 1,
 				"visual_length_factor": 1,
 				"visual_diameter_factor": 1,
@@ -1334,7 +1347,7 @@
 					"large_tank",
 					"high_efficiency_engine",
 					{
-						"id": "high_efficiency_engine",
+						"id": "heavy_engine",
 						"attachment": "side",
 						"mirror": true,
 						"mount_index": 1
@@ -1346,11 +1359,11 @@
 				"id": "deep_space_kick",
 				"label": "Deep-space kick stage",
 				"name": "DEEP-SPACE KICK STAGE",
-				"dry_mass": 16200,
+				"dry_mass": 22200,
 				"fuel_capacity": 200000,
-				"thrust": 150000,
-				"vacuum_thrust": 390000,
-				"flow": 85,
+				"thrust": 900000,
+				"vacuum_thrust": 2340000,
+				"flow": 510,
 				"engine_count": 1,
 				"visual_length_factor": 1,
 				"visual_diameter_factor": 1,
@@ -1363,7 +1376,20 @@
 				"collision_radius_m": 1.8,
 				"component_parts": [
 					"large_tank",
-					"high_efficiency_engine"
+					"high_efficiency_engine",
+					"high_efficiency_engine",
+					{
+						"id": "high_efficiency_engine",
+						"attachment": "side",
+						"mirror": true,
+						"mount_index": 0
+					},
+					{
+						"id": "high_efficiency_engine",
+						"attachment": "side",
+						"mirror": true,
+						"mount_index": 0
+					}
 				],
 				"simulation_note": "Generic stage assembly built entirely from selectable catalogue components."
 			}
