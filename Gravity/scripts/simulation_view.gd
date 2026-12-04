@@ -2313,8 +2313,8 @@ func _ascent_pitch_above_horizon(altitude: float, pitch_reference_altitude: floa
 	var speed_fraction := clampf(speed_gain / maxf(1.0, target_orbit_speed), 0.0, 1.0)
 	var thrust_response := clampf((thrust_to_weight - 1.0) / 1.5, 0.0, 1.0)
 	var altitude_turn_fraction := lerpf(0.25, 0.45, thrust_response) * sqrt(altitude_fraction)
-	var speed_turn_gate := clampf((altitude - 5000.0) / 15000.0, 0.0, 1.0)
-	var speed_turn_fraction := sqrt(speed_fraction) * speed_turn_gate
+	var speed_turn_gate := clampf((altitude - 5000.0) / 5000.0, 0.0, 1.0)
+	var speed_turn_fraction := pow(speed_fraction, 0.2) * speed_turn_gate
 	var gravity_turn_fraction := clampf(maxf(altitude_turn_fraction, speed_turn_fraction), 0.0, 1.0)
 	return lerpf(90.0, 0.0, gravity_turn_fraction)
 
