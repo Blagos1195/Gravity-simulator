@@ -2309,14 +2309,17 @@ func _handle_body_contact() -> void:
 
 func _ascent_pitch_above_horizon(altitude: float, pitch_reference_altitude: float, tangential_speed: float, surface_rotation_speed: float, target_orbit_speed: float, thrust_to_weight: float) -> float:
 	var speed_gain := maxf(0.0, absf(tangential_speed) - surface_rotation_speed)
-	var altitude_fraction := clampf(altitude / maxf(1.0, pitch_reference_altitude), 0.0, 1.0)
+	var guidance_altitude := maxf(altitude, speed_gain * 10.0)
+	var altitude_fraction := clampf(guidance_altitude / maxf(1.0, pitch_reference_altitude * 2.0), 0.0, 1.0)
 	var speed_fraction := clampf(speed_gain / maxf(1.0, target_orbit_speed), 0.0, 1.0)
 	var thrust_response := clampf((thrust_to_weight - 1.0) / 1.5, 0.0, 1.0)
 	var altitude_turn_fraction := lerpf(0.25, 0.45, thrust_response) * sqrt(altitude_fraction)
-	var speed_turn_gate := clampf((altitude - 5000.0) / 5000.0, 0.0, 1.0)
+	var speed_turn_gate := clampf((guidance_altitude - 5000.0) / 5000.0, 0.0, 1.0)
 	var speed_turn_fraction := pow(speed_fraction, 0.2) * speed_turn_gate
 	var gravity_turn_fraction := clampf(maxf(altitude_turn_fraction, speed_turn_fraction), 0.0, 1.0)
-	return lerpf(90.0, 0.0, gravity_turn_fraction)
+	var minimum_pitch_at_low_altitude := lerpf(65.0, 45.0, thrust_response)
+	var minimum_pitch := lerpf(minimum_pitch_at_low_altitude, 5.0, altitude_fraction)
+	return maxf(lerpf(90.0, 0.0, gravity_turn_fraction), minimum_pitch)
 
 
 func _update_guidance(dt: float) -> void:
