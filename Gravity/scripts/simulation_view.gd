@@ -2686,15 +2686,8 @@ func _update_guidance(dt: float) -> void:
 			rcs_rotation_scale = 0.0
 			return
 		if autopilot_phase in ["COAST", "COAST_TO_TARGET"]:
-			var coast_burn_plan: Dictionary = FlightComputer.target_radius_burn(guidance_position, guidance_velocity, target_radius, G * float(guidance_body.mass))
-			var coast_burn_vector: Vector2 = coast_burn_plan.get("burn_vector", Vector2.ZERO)
-			if bool(coast_burn_plan.get("valid", false)) and coast_burn_vector.length_squared() > 0.000001:
-				autopilot_direction = coast_burn_vector.normalized()
-			else:
-				var coast_tangential_speed := float(orbit.get("tangential_speed", 0.0))
-				autopilot_direction = tangent if coast_tangential_speed >= 0.0 else -tangent
-			var coast_target_rotation := autopilot_direction.angle() - Vector2.UP.angle()
-			_autopilot_attitude_control(coast_target_rotation, dt, false)
+			rcs_rotation_input = 0.0
+			rcs_rotation_scale = 0.0
 			return
 		var autopilot_target_rotation := autopilot_direction.angle() - Vector2.UP.angle()
 		var burn_expected := autopilot_phase in ["ASCENT", "CIRCULARISE_BURN", "TRANSFER_BURN", "ARRIVAL_CAPTURE_BURN", "MANEUVER_BURN", "ROUTE_BURN", "LANDING_DESCENT"]
