@@ -10,6 +10,7 @@ signal payload_edit_requested
 
 const RocketDesign = preload("res://scripts/rocket_design.gd")
 const RocketAssembly = preload("res://scripts/rocket_assembly.gd")
+const ResourceNetwork = preload("res://scripts/resource_network.gd")
 const StagingSystem = preload("res://scripts/staging_system.gd")
 
 class PartCard extends Button:
@@ -1977,33 +1978,48 @@ func _refresh_inspector() -> void:
 			action_selector.select(action_selector.item_count - 1)
 	action_selector.item_selected.connect(func(index: int): _set_component_staging_action(str(action_selector.get_item_metadata(index))))
 	_inspector.add_child(action_selector)
-	var fields := [
-		{"key":"dry_mass","label":"Dry mass (kg)","max":100000000.0},
-		{"key":"fuel_capacity","label":"Propellant (kg)","max":1000000000.0},
-		{"key":"thrust","label":"Sea-level thrust (N)","max":100000000000.0},
-		{"key":"vacuum_thrust","label":"Vacuum thrust (N)","max":100000000000.0},
-		{"key":"flow","label":"Fuel flow (kg/s)","max":100000000.0},
-		{"key":"length_m","label":"Length (m)","max":100000.0},
-		{"key":"collision_radius_m","label":"Radius (m)","max":10000.0}
+	var specifications := [
+		{"key":"dry_mass","label":"Dry mass","unit":"kg"},
+		{"key":"fuel_capacity","label":"Maximum propellant capacity","unit":"kg"},
+		{"key":"solid_propellant_capacity","label":"Solid propellant capacity","unit":"kg"},
+		{"key":"rcs_propellant_capacity","label":"RCS propellant capacity","unit":"kg"},
+		{"key":"thrust","label":"Sea-level thrust","unit":"N"},
+		{"key":"vacuum_thrust","label":"Vacuum thrust","unit":"N"},
+		{"key":"flow","label":"Propellant flow","unit":"kg/s"},
+		{"key":"length_m","label":"Length","unit":"m"},
+		{"key":"collision_radius_m","label":"Radius","unit":"m"}
 	]
-	for field in fields:
-		if not component.has(field.key):
+	for specification in specifications:
+		var key := str(specification.key)
+		if not component.has(key) or float(component[key]) <= 0.0:
 			continue
-		var row := VBoxContainer.new()
-		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var label := Label.new()
-		label.text = str(field.label)
-		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(label)
-		var input := SpinBox.new()
-		input.min_value = 0.0
-		input.max_value = float(field.max)
-		input.step = 1.0 if str(field.key) in ["dry_mass","fuel_capacity","thrust","vacuum_thrust"] else 0.1
-		input.value = float(component[field.key])
-		input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		input.value_changed.connect(func(value: float): _update_component_property(str(field.key), value))
-		row.add_child(input)
-		_inspector.add_child(row)
+		var specification_label := Label.new()
+		var precision := "%.2f" if key in ["length_m", "collision_radius_m"] else "%.0f"
+		specification_label.text = "%s  •  %s %s" % [str(specification.label), precision % float(component[key]), str(specification.unit)]
+		specification_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_inspector.add_child(specification_label)
+	var capacities := ResourceNetwork.component_capacities(component)
+	var propellant_capacity := 0.0
+	for resource in ["liquid_propellant", "solid_propellant", "rcs_propellant", "xenon"]:
+		propellant_capacity += float(capacities.get(resource, 0.0))
+	if propellant_capacity > 0.0:
+		var fill_label := Label.new()
+		var fill_fraction := clampf(float(component.get("initial_propellant_fraction", 1.0)), 0.0, 1.0)
+		fill_label.text = "PROPELLANT LOAD  •  %.0f%%  •  %.1f / %.1f kg" % [fill_fraction * 100.0, propellant_capacity * fill_fraction, propellant_capacity]
+		_inspector.add_child(fill_label)
+		var fill_slider := HSlider.new()
+		fill_slider.min_value = 0.0
+		fill_slider.max_value = 100.0
+		fill_slider.step = 1.0
+		fill_slider.value = fill_fraction * 100.0
+		fill_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		fill_slider.drag_started.connect(_push_undo)
+		fill_slider.value_changed.connect(func(value: float):
+			fill_label.text = "PROPELLANT LOAD  •  %.0f%%  •  %.1f / %.1f kg" % [value, propellant_capacity * value / 100.0, propellant_capacity]
+			_update_component_property("initial_propellant_fraction", value / 100.0, false)
+		)
+		_inspector.add_child(fill_slider)
+
 	var actions := HBoxContainer.new()
 	actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var duplicate := Button.new()
@@ -2032,12 +2048,13 @@ func _set_component_staging_action(value: String) -> void:
 	design["stages"][selected_stage_index] = RocketAssembly.compile_stage(stage, components)
 	_changed()
 
-func _update_component_property(key: String, value: Variant) -> void:
+func _update_component_property(key: String, value: Variant, record_undo: bool = true) -> void:
 	var stage := _current_stage()
 	var components: Array = stage.get("components", []).duplicate(true)
 	if selected_component_index < 0 or selected_component_index >= components.size():
 		return
-	_push_undo()
+	if record_undo:
+		_push_undo()
 	var component: Dictionary = components[selected_component_index]
 	component[key] = value
 	components[selected_component_index] = component
