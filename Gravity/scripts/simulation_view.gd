@@ -2686,8 +2686,7 @@ func _update_guidance(dt: float) -> void:
 			rcs_rotation_scale = 0.0
 			return
 		if autopilot_phase in ["COAST", "COAST_TO_TARGET"]:
-			rcs_rotation_input = 0.0
-			rcs_rotation_scale = 0.0
+			_autopilot_attitude_control(rotation_angle, dt, false)
 			return
 		var autopilot_target_rotation := autopilot_direction.angle() - Vector2.UP.angle()
 		var burn_expected := autopilot_phase in ["ASCENT", "CIRCULARISE_BURN", "TRANSFER_BURN", "ARRIVAL_CAPTURE_BURN", "MANEUVER_BURN", "ROUTE_BURN", "LANDING_DESCENT"]
