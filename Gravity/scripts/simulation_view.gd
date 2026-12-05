@@ -119,6 +119,8 @@ var autopilot_safety_margin := 0.10
 var autopilot_transfer_direction := 1.0
 var autopilot_arrival_burn_vector := Vector2.ZERO
 var autopilot_burn_direction := Vector2.ZERO
+var autopilot_circularise_radial_component := 0.0
+var autopilot_circularise_tangential_component := 0.0
 var autopilot_route_nodes: Array[Dictionary] = []
 var autopilot_route_node_index := 0
 var manual_burn_tracking_enabled := false
@@ -2605,24 +2607,15 @@ func _update_guidance(dt: float) -> void:
 				else:
 					_fail_autopilot("TARGET PERIAPSIS IS BELOW THE BODY")
 			"CIRCULARISE_BURN":
-				var updated_recovery_plan: Dictionary = FlightComputer.target_radius_burn(guidance_position, guidance_velocity, target_radius, G * float(guidance_body.mass))
-				if not bool(updated_recovery_plan.get("valid", false)):
-					thrust_key_down = false
-					_fail_autopilot("ORBIT RECOVERY BECAME UNSTABLE")
-				else:
-					var updated_burn_vector: Vector2 = updated_recovery_plan.get("burn_vector", Vector2.ZERO)
-					autopilot_burn_direction = updated_burn_vector.normalized()
-					autopilot_burn_remaining = float(updated_recovery_plan.get("delta_v", INF))
-					status_message = "AUTOPILOT  •  RECOVERING ORBIT  %.0f M/S" % autopilot_burn_remaining
-					if autopilot_burn_remaining <= FlightComputer.BURN_COMPLETION_TOLERANCE:
-						thrust_key_down = false
-						autopilot_apsis_correction_armed = false
-						autopilot_apsis_correction_angle = guidance_position.angle()
-						autopilot_phase = "COAST_TO_TARGET"
-					else:
-						thrust_key_down = propellant_available
-					if not propellant_available and stage_index >= rocket_stages.size() - 1:
-						_fail_autopilot("OUT OF PROPELLANT DURING CIRCULARISATION")
+				var burn_radial := guidance_position.normalized()
+				var burn_tangent := Vector2(-burn_radial.y, burn_radial.x)
+				var burn_direction := burn_radial * autopilot_circularise_radial_component + burn_tangent * autopilot_circularise_tangential_component
+				if burn_direction.length_squared() > 0.000001:
+					autopilot_burn_direction = burn_direction.normalized()
+				status_message = "AUTOPILOT  •  CIRCULARISING  %.0f M/S" % autopilot_burn_remaining
+				thrust_key_down = propellant_available and autopilot_burn_remaining > FlightComputer.BURN_COMPLETION_TOLERANCE
+				if not propellant_available and stage_index >= rocket_stages.size() - 1:
+					_fail_autopilot("OUT OF PROPELLANT DURING CIRCULARISATION")
 			"CIRCULARISE":
 				status_message = "AUTOPILOT  •  ORBITAL CIRCULARISATION"
 				var target_orbit_plan: Dictionary = FlightComputer.target_radius_burn(guidance_position, guidance_velocity, target_radius, G * float(guidance_body.mass))
@@ -2647,6 +2640,10 @@ func _update_guidance(dt: float) -> void:
 						autopilot_complete = true
 				else:
 					autopilot_burn_direction = target_burn_vector.normalized()
+					var burn_radial := guidance_position.normalized()
+					var burn_tangent := Vector2(-burn_radial.y, burn_radial.x)
+					autopilot_circularise_radial_component = autopilot_burn_direction.dot(burn_radial)
+					autopilot_circularise_tangential_component = autopilot_burn_direction.dot(burn_tangent)
 					autopilot_burn_remaining = target_burn_delta_v
 					if target_burn_delta_v <= FlightComputer.BURN_COMPLETION_TOLERANCE:
 						thrust_key_down = false
