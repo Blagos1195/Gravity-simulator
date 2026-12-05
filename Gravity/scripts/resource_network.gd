@@ -47,13 +47,19 @@ static func create_tank_states(components: Array) -> Array[Dictionary]:
 		if capacities.is_empty():
 			continue
 		var part_id := str(component.get("part_uid", component.get("id", "part_%d" % index)))
-		states.append({
-			"part_uid": part_id,
-			"resources": capacities.duplicate(true),
-			"resource_capacities": capacities.duplicate(true),
-			"fuel_supply_enabled": bool(component.get("fuel_supply_enabled", true)),
-			"transfer_enabled": bool(component.get("transfer_enabled", true))
-		})
+		var copies := 2 if str(component.get("attachment", "stack")) == "side" and bool(component.get("mirror", false)) else 1
+		var fill_fraction := clampf(float(component.get("initial_propellant_fraction", 1.0)), 0.0, 1.0)
+		for copy_index in range(copies):
+			var resources: Dictionary = {}
+			for resource in capacities:
+				resources[resource] = float(capacities[resource]) * fill_fraction
+			states.append({
+				"part_uid": part_id if copy_index == 0 else "%s::mirror" % part_id,
+				"resources": resources,
+				"resource_capacities": capacities.duplicate(true),
+				"fuel_supply_enabled": bool(component.get("fuel_supply_enabled", true)),
+				"transfer_enabled": bool(component.get("transfer_enabled", true))
+			})
 	return states
 
 static func transfer_between_tanks(source: Dictionary, destination: Dictionary, resource: String, requested_amount: float, connected: bool = true) -> float:
