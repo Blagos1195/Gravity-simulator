@@ -5,6 +5,7 @@ const RocketAssembly = preload("res://scripts/rocket_assembly.gd")
 const RocketBuilder = preload("res://scripts/rocket_builder.gd")
 const SimulationView = preload("res://scripts/simulation_view.gd")
 const StagingSystem = preload("res://scripts/staging_system.gd")
+const ResourceNetwork = preload("res://scripts/resource_network.gd")
 
 func _initialize() -> void:
 	var design := RocketDesign.create_default()
@@ -21,6 +22,19 @@ func _initialize() -> void:
 	var original_thrust := RocketDesign.stage_total_thrust(assembled)
 	var original_vacuum_thrust := RocketDesign.stage_total_thrust(assembled, true)
 	var original_flow := RocketDesign.stage_total_flow(assembled)
+	var fill_test_tank := RocketAssembly.component_definition("medium_tank")
+	fill_test_tank["part_uid"] = "fill_test_tank"
+	fill_test_tank["initial_propellant_fraction"] = 0.25
+	var partial_tank_states := ResourceNetwork.create_tank_states([fill_test_tank])
+	assert(partial_tank_states.size() == 1)
+	assert(is_equal_approx(float(partial_tank_states[0].resources.liquid_propellant), 20000.0))
+	assert(is_equal_approx(float(partial_tank_states[0].resource_capacities.liquid_propellant), 80000.0))
+	fill_test_tank["attachment"] = "side"
+	fill_test_tank["mirror"] = true
+	fill_test_tank["initial_propellant_fraction"] = 0.5
+	var mirrored_tank_states := ResourceNetwork.create_tank_states([fill_test_tank])
+	assert(mirrored_tank_states.size() == 2)
+	assert(is_equal_approx(float(mirrored_tank_states[0].resources.liquid_propellant) + float(mirrored_tank_states[1].resources.liquid_propellant), 80000.0))
 	var preset_options := RocketDesign.preset_options()
 	assert(preset_options.size() == 12, "All specialised mission presets should be available")
 	for preset_option in preset_options:
@@ -36,9 +50,14 @@ func _initialize() -> void:
 			var preset_stage: Dictionary = preset_stages[preset_stage_index]
 			var has_stage_rcs := false
 			var has_separator := false
+			var dedicated_rcs_tank_count := 0
 			for preset_component in preset_stage.get("components", []):
 				if str(preset_component.get("kind", "")) == "docking_port":
 					docking_port_count += 1
+				if str(preset_component.get("id", "")) == "rcs_propellant_tank":
+					dedicated_rcs_tank_count += 1
+				if str(preset_component.get("id", "")) == "rcs_thruster_block":
+					assert(not preset_component.has("rcs_propellant_capacity"), "RCS thrusters must not contain their own propellant")
 				match str(preset_component.get("preset_hardware_role", "")):
 					"rcs":
 						has_stage_rcs = str(preset_component.get("kind", "")) == "rcs"
@@ -47,6 +66,7 @@ func _initialize() -> void:
 					"top_docking_port_upper", "top_docking_port_lower":
 						top_port_count += 1
 			assert(has_stage_rcs and RocketDesign.stage_rcs_propellant_capacity(preset_stage) > 0.0, "Every preset stage needs independent RCS and propellant")
+			assert(dedicated_rcs_tank_count > 0, "Every preset stage needs dedicated RCS tanks")
 			assert(has_separator == (preset_stage_index < preset_stages.size() - 1), "Each physical stage boundary needs one real decoupler")
 		assert(top_port_count == 2 and docking_port_count == 2, "Each preset must have exactly two docking ports at the top of its payload")
 		var top_ports := RocketAssembly.stage_docking_ports(preset_stages[-1])
