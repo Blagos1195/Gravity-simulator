@@ -297,8 +297,9 @@ func _validate_unbound_recovery_to_orbit() -> void:
 	_expect(simulation.autopilot_enabled, "Recovery autopilot was disabled during initial guidance")
 	_expect(simulation.has_rcs_installed(), "Recovery vehicle has no attitude-control hardware")
 	var rcs_capacity: float = simulation._remaining_rcs_propellant_capacity()
-	_expect(rcs_capacity > 0.0, "Recovery vehicle has no RCS propellant reserve")
-	_expect(simulation.rcs_propellant_remaining >= rcs_capacity * 0.5, "Recovery setup consumed its RCS reserve")
+	var return_attitude_reserve: float = simulation._minimum_return_attitude_propellant()
+	_expect(rcs_capacity > 0.0 and return_attitude_reserve > 0.0, "Recovery vehicle has no calculated RCS return reserve")
+	_expect(simulation.rcs_propellant_remaining >= return_attitude_reserve, "Recovery setup consumed its calculated RCS return reserve")
 	var recovery_state := FlightComputer.orbital_state(Vector2.UP * initial_radius, Vector2.RIGHT * initial_speed, body_mu)
 	_expect(not bool(recovery_state.get("bound", true)), "Recovery setup unexpectedly began in a bound orbit")
 	if not test_failed:
