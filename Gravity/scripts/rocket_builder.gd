@@ -714,7 +714,7 @@ var _part_filter: OptionButton
 var _search_input: LineEdit
 var _property_inputs: Dictionary = {}
 var _payload_selector: OptionButton
-var _payload_mass_input: SpinBox
+var _payload_mass_input: Label
 var _payload_group_input: LineEdit
 var _vehicle_name: LineEdit
 var _mirror_button: CheckButton
@@ -739,7 +739,7 @@ func load_design(source_design: Dictionary) -> void:
 	if is_instance_valid(_vehicle_name):
 		_vehicle_name.text = str(design.get("name", "Custom Vehicle"))
 	if is_instance_valid(_payload_mass_input):
-		_payload_mass_input.set_value_no_signal(float(design.get("payload_mass", 500.0)))
+		_payload_mass_input.text = "PAYLOAD MASS  •  %.0f KG" % float(design.get("payload_mass", 500.0))
 	if is_instance_valid(_payload_group_input):
 		_payload_group_input.text = str(design.get("payload_subassembly_id", "main"))
 	if is_instance_valid(_payload_selector):
@@ -1057,26 +1057,15 @@ func _build_interface() -> void:
 		design["payload_mass"] = float(option.get("mass", design.get("payload_mass", 500.0)))
 		design["payload_type"] = str(option.get("id", "probe"))
 		design["payload_visual"] = RocketDesign.payload_visual_data(str(option.get("id", "probe")))
-		_payload_mass_input.set_value_no_signal(float(option.get("mass", 500.0)))
+		_payload_mass_input.text = "PAYLOAD MASS  •  %.0f KG" % float(option.get("mass", 500.0))
 		_refresh_stats()
 		_emit_design()
 	)
 	vehicle_page.add_child(payload_selector)
 	_payload_selector = payload_selector
-	var payload_limits := RocketDesign.payload_mass_limits()
-	var payload_mass_input := SpinBox.new()
-	payload_mass_input.min_value = float(payload_limits.get("minimum", 0.001))
-	payload_mass_input.max_value = float(payload_limits.get("maximum", 1.0e300))
-	payload_mass_input.step = float(payload_limits.get("step", 1.0))
-	payload_mass_input.value = float(design.get("payload_mass", 500.0))
-	payload_mass_input.tooltip_text = "Payload mass in kilograms"
+	var payload_mass_input := Label.new()
+	payload_mass_input.text = "PAYLOAD MASS  •  %.0f KG" % float(design.get("payload_mass", 500.0))
 	vehicle_page.add_child(payload_mass_input)
-	payload_mass_input.value_changed.connect(func(value: float):
-		design["payload_mass"] = value
-		design["payload_type"] = "custom"
-		_refresh_stats()
-		_emit_design()
-	)
 	_payload_mass_input = payload_mass_input
 	var payload_group_input := LineEdit.new()
 	payload_group_input.placeholder_text = "Payload subassembly group"
