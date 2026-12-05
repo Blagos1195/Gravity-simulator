@@ -119,8 +119,6 @@ var autopilot_safety_margin := 0.10
 var autopilot_transfer_direction := 1.0
 var autopilot_arrival_burn_vector := Vector2.ZERO
 var autopilot_burn_direction := Vector2.ZERO
-var autopilot_circularise_radial_component := 0.0
-var autopilot_circularise_tangential_component := 0.0
 var autopilot_route_nodes: Array[Dictionary] = []
 var autopilot_route_node_index := 0
 var manual_burn_tracking_enabled := false
@@ -1412,7 +1410,10 @@ func _physics_step(dt: float) -> void:
 	if manual_burn_tracking_enabled and not autopilot_enabled and thrust_delta_v > 0.0:
 		manual_burn_accumulated_vector += engine_impulse
 	if autopilot_enabled and autopilot_phase in ["CIRCULARISE_BURN", "TRANSFER_BURN", "ARRIVAL_CAPTURE_BURN", "MANEUVER_BURN", "ROUTE_BURN"] and thrust_delta_v > 0.0:
-		autopilot_burn_remaining = maxf(0.0, autopilot_burn_remaining - thrust_delta_v)
+		var delivered_delta_v := thrust_delta_v
+		if autopilot_phase == "CIRCULARISE_BURN" and engine_impulse.length_squared() > 0.000001:
+			delivered_delta_v *= maxf(0.0, engine_impulse.normalized().dot(autopilot_burn_direction))
+		autopilot_burn_remaining = maxf(0.0, autopilot_burn_remaining - delivered_delta_v)
 		if autopilot_burn_remaining <= FlightComputer.BURN_COMPLETION_TOLERANCE:
 			thrust_key_down = false
 			if autopilot_phase == "CIRCULARISE_BURN":
@@ -2607,15 +2608,25 @@ func _update_guidance(dt: float) -> void:
 				else:
 					_fail_autopilot("TARGET PERIAPSIS IS BELOW THE BODY")
 			"CIRCULARISE_BURN":
-				var active_burn_radial := guidance_position.normalized()
-				var active_burn_tangent := Vector2(-active_burn_radial.y, active_burn_radial.x)
-				var burn_direction := active_burn_radial * autopilot_circularise_radial_component + active_burn_tangent * autopilot_circularise_tangential_component
-				if burn_direction.length_squared() > 0.000001:
-					autopilot_burn_direction = burn_direction.normalized()
-				status_message = "AUTOPILOT  •  CIRCULARISING  %.0f M/S" % autopilot_burn_remaining
-				thrust_key_down = propellant_available and autopilot_burn_remaining > FlightComputer.BURN_COMPLETION_TOLERANCE
-				if not propellant_available and stage_index >= rocket_stages.size() - 1:
-					_fail_autopilot("OUT OF PROPELLANT DURING CIRCULARISATION")
+				var correction_plan: Dictionary = FlightComputer.target_radius_burn(guidance_position, guidance_velocity, target_radius, G * float(guidance_body.mass))
+				if not bool(correction_plan.get("valid", false)):
+					thrust_key_down = false
+					_fail_autopilot("ORBIT RECOVERY BECAME UNSTABLE")
+				else:
+					var correction_vector: Vector2 = correction_plan.get("burn_vector", Vector2.ZERO)
+					var correction_delta_v := correction_vector.length()
+					if correction_delta_v <= FlightComputer.BURN_COMPLETION_TOLERANCE:
+						thrust_key_down = false
+						autopilot_burn_remaining = 0.0
+						autopilot_apsis_correction_armed = false
+						autopilot_apsis_correction_angle = guidance_position.angle()
+						autopilot_phase = "COAST_TO_TARGET"
+					else:
+						autopilot_burn_direction = correction_vector.normalized()
+						status_message = "AUTOPILOT  •  CIRCULARISING  %.0f M/S" % autopilot_burn_remaining
+						thrust_key_down = propellant_available and autopilot_burn_remaining > FlightComputer.BURN_COMPLETION_TOLERANCE
+						if not propellant_available and stage_index >= rocket_stages.size() - 1:
+							_fail_autopilot("OUT OF PROPELLANT DURING CIRCULARISATION")
 			"CIRCULARISE":
 				status_message = "AUTOPILOT  •  ORBITAL CIRCULARISATION"
 				var target_orbit_plan: Dictionary = FlightComputer.target_radius_burn(guidance_position, guidance_velocity, target_radius, G * float(guidance_body.mass))
@@ -2640,10 +2651,6 @@ func _update_guidance(dt: float) -> void:
 						autopilot_complete = true
 				else:
 					autopilot_burn_direction = target_burn_vector.normalized()
-					var planned_burn_radial := guidance_position.normalized()
-					var planned_burn_tangent := Vector2(-planned_burn_radial.y, planned_burn_radial.x)
-					autopilot_circularise_radial_component = autopilot_burn_direction.dot(planned_burn_radial)
-					autopilot_circularise_tangential_component = autopilot_burn_direction.dot(planned_burn_tangent)
 					autopilot_burn_remaining = target_burn_delta_v
 					if target_burn_delta_v <= FlightComputer.BURN_COMPLETION_TOLERANCE:
 						thrust_key_down = false
