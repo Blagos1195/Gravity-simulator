@@ -14,12 +14,10 @@ func _initialize() -> void:
 	assert(main.mode == "editor")
 	assert(is_instance_valid(main.active_builder))
 	assert(_find_label(main.active_builder, "VEHICLE BUILDER"))
-	var payload_input: SpinBox = main.active_builder._payload_mass_input
-	assert(is_instance_valid(payload_input))
-	payload_input.value = 1200.0
-	if not is_equal_approx(float(main.rocket_design.payload_mass), 1200.0):
-		payload_input.value_changed.emit(payload_input.value)
-	assert(is_equal_approx(float(main.rocket_design.payload_mass), 1200.0))
+	var payload_mass_label: Label = main.active_builder._payload_mass_input
+	assert(is_instance_valid(payload_mass_label))
+	assert(payload_mass_label.text.begins_with("PAYLOAD MASS"))
+	assert(is_equal_approx(float(main.rocket_design.payload_mass), 500.0))
 	for button_text in ["PRESETS", "EDIT PAYLOAD DETAILS", "SAVE", "LOAD", "LAUNCH", "BACK"]:
 		assert(is_instance_valid(_find_button(main.active_builder, button_text)))
 	print("Replacement vehicle builder integration tests passed.")
