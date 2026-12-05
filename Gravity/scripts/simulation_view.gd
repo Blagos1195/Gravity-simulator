@@ -2607,9 +2607,9 @@ func _update_guidance(dt: float) -> void:
 				else:
 					_fail_autopilot("TARGET PERIAPSIS IS BELOW THE BODY")
 			"CIRCULARISE_BURN":
-				var burn_radial := guidance_position.normalized()
-				var burn_tangent := Vector2(-burn_radial.y, burn_radial.x)
-				var burn_direction := burn_radial * autopilot_circularise_radial_component + burn_tangent * autopilot_circularise_tangential_component
+				var active_burn_radial := guidance_position.normalized()
+				var active_burn_tangent := Vector2(-active_burn_radial.y, active_burn_radial.x)
+				var burn_direction := active_burn_radial * autopilot_circularise_radial_component + active_burn_tangent * autopilot_circularise_tangential_component
 				if burn_direction.length_squared() > 0.000001:
 					autopilot_burn_direction = burn_direction.normalized()
 				status_message = "AUTOPILOT  •  CIRCULARISING  %.0f M/S" % autopilot_burn_remaining
@@ -2640,10 +2640,10 @@ func _update_guidance(dt: float) -> void:
 						autopilot_complete = true
 				else:
 					autopilot_burn_direction = target_burn_vector.normalized()
-					var burn_radial := guidance_position.normalized()
-					var burn_tangent := Vector2(-burn_radial.y, burn_radial.x)
-					autopilot_circularise_radial_component = autopilot_burn_direction.dot(burn_radial)
-					autopilot_circularise_tangential_component = autopilot_burn_direction.dot(burn_tangent)
+					var planned_burn_radial := guidance_position.normalized()
+					var planned_burn_tangent := Vector2(-planned_burn_radial.y, planned_burn_radial.x)
+					autopilot_circularise_radial_component = autopilot_burn_direction.dot(planned_burn_radial)
+					autopilot_circularise_tangential_component = autopilot_burn_direction.dot(planned_burn_tangent)
 					autopilot_burn_remaining = target_burn_delta_v
 					if target_burn_delta_v <= FlightComputer.BURN_COMPLETION_TOLERANCE:
 						thrust_key_down = false
