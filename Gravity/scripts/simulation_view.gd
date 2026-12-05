@@ -3743,6 +3743,24 @@ func _format_time(value: float) -> String:
 	var total := int(value)
 	return "%02d:%02d:%02d" % [total / 3600, (total / 60) % 60, total % 60]
 
+func _saved_active_transfer_plan() -> Dictionary:
+	if autopilot_active_transfer_plan.is_empty():
+		return {}
+	var arrival_position: Vector2 = autopilot_active_transfer_plan.get("arrival_relative_position", Vector2.ZERO)
+	var arrival_velocity: Vector2 = autopilot_active_transfer_plan.get("arrival_relative_velocity", Vector2.ZERO)
+	var capture_direction: Vector2 = autopilot_active_transfer_plan.get("capture_direction", Vector2.ZERO)
+	return {
+		"target_id": int(autopilot_active_transfer_plan.get("target_id", autopilot_planet_index)),
+		"target_altitude": float(autopilot_active_transfer_plan.get("target_altitude", autopilot_target_altitude)),
+		"arrival_position_x": arrival_position.x,
+		"arrival_position_y": arrival_position.y,
+		"arrival_velocity_x": arrival_velocity.x,
+		"arrival_velocity_y": arrival_velocity.y,
+		"capture_delta_v": float(autopilot_active_transfer_plan.get("capture_delta_v", 0.0)),
+		"capture_direction_x": capture_direction.x,
+		"capture_direction_y": capture_direction.y
+	}
+
 func _saved_departure_plan() -> Dictionary:
 	if autopilot_precomputed_transfer_plan.is_empty() or not autopilot_precomputed_transfer_plan.has("departure_time_seconds"):
 		return {}
@@ -3840,6 +3858,7 @@ func get_save_data() -> Dictionary:
 		"autopilot_transfer_start_time": autopilot_transfer_start_time,
 		"autopilot_transfer_duration": autopilot_transfer_duration,
 		"autopilot_departure_plan": _saved_departure_plan(),
+		"autopilot_active_transfer_plan": _saved_active_transfer_plan(),
 		"autopilot_speed_priority": autopilot_speed_priority,
 		"autopilot_safety_margin": autopilot_safety_margin,
 		"autopilot_transfer_direction": autopilot_transfer_direction,
@@ -4047,6 +4066,24 @@ func load_save_data(data: Dictionary) -> bool:
 	autopilot_transfer_start_time = float(data.get("autopilot_transfer_start_time", sim_time if str(data.get("autopilot_phase", "IDLE")) == "TRANSFER_COAST" else -1.0))
 	autopilot_transfer_duration = float(data.get("autopilot_transfer_duration", 0.0))
 	autopilot_precomputed_transfer_plan.clear()
+	autopilot_active_transfer_plan.clear()
+	var saved_active_plan: Variant = data.get("autopilot_active_transfer_plan", {})
+	if saved_active_plan is Dictionary and not saved_active_plan.is_empty():
+		var active_plan_valid := true
+		for key in ["target_id", "target_altitude", "arrival_position_x", "arrival_position_y", "arrival_velocity_x", "arrival_velocity_y", "capture_delta_v", "capture_direction_x", "capture_direction_y"]:
+			var value: Variant = saved_active_plan.get(key, null)
+			if not (value is float or value is int) or not is_finite(float(value)):
+				active_plan_valid = false
+				break
+		if active_plan_valid and int(saved_active_plan.target_id) == autopilot_planet_index and is_equal_approx(float(saved_active_plan.target_altitude), autopilot_target_altitude):
+			autopilot_active_transfer_plan = {
+				"target_id": int(saved_active_plan.target_id),
+				"target_altitude": float(saved_active_plan.target_altitude),
+				"arrival_relative_position": Vector2(float(saved_active_plan.arrival_position_x), float(saved_active_plan.arrival_position_y)),
+				"arrival_relative_velocity": Vector2(float(saved_active_plan.arrival_velocity_x), float(saved_active_plan.arrival_velocity_y)),
+				"capture_delta_v": float(saved_active_plan.capture_delta_v),
+				"capture_direction": Vector2(float(saved_active_plan.capture_direction_x), float(saved_active_plan.capture_direction_y))
+			}
 	var saved_departure_plan: Variant = data.get("autopilot_departure_plan", {})
 	if saved_departure_plan is Dictionary and not saved_departure_plan.is_empty():
 		var departure_plan_valid := true
