@@ -44,6 +44,17 @@ func _initialize() -> void:
 	assert(builder._snap_selector.get_item_text(builder._snap_selector.selected) == "Free")
 	assert(builder._canvas.snap_mode == "Off")
 	assert(is_equal_approx(builder._canvas.rotation_snap_degrees, 15.0))
+	builder._on_component_selected(0)
+	var has_propellant_slider := false
+	for inspector_child in builder._inspector.get_children():
+		if inspector_child is HSlider:
+			has_propellant_slider = true
+	assert(has_propellant_slider)
+	var fixed_dry_mass := RocketDesign.stage_total_dry_mass(builder.design.stages[0])
+	var fixed_fuel_capacity := RocketDesign.stage_total_fuel_capacity(builder.design.stages[0])
+	builder._update_component_property("initial_propellant_fraction", 0.25, false)
+	assert(is_equal_approx(RocketDesign.stage_total_dry_mass(builder.design.stages[0]), fixed_dry_mass))
+	assert(is_equal_approx(RocketDesign.stage_total_fuel_capacity(builder.design.stages[0]), fixed_fuel_capacity))
 	var tank_nodes := builder._canvas._component_attachment_nodes(Rect2(0.0, 0.0, 100.0, 200.0), RocketAssembly.component_definition("heavy_tank"))
 	var engine_nodes := builder._canvas._component_attachment_nodes(Rect2(0.0, 0.0, 100.0, 200.0), RocketAssembly.component_definition("heavy_engine"))
 	assert(tank_nodes.size() == 6)
