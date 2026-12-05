@@ -2557,7 +2557,7 @@
 					"id": "rcs_thruster_block",
 					"label": "RCS thruster block",
 					"dry_mass": 180,
-					"rcs_propellant_capacity": 500,
+					
 					"rcs_thrust": 1800,
 					"rcs_flow": 0.83,
 					"rcs_torque": 1800,
@@ -2613,7 +2613,7 @@
 					"id": "rcs_propellant_tank",
 					"label": "RCS propellant tank",
 					"dry_mass": 90,
-					"rcs_propellant_capacity": 1000,
+					"rcs_propellant_capacity": 500,
 					"length_m": 1.5,
 					"collision_radius_m": 0.55,
 					"color_rgb": [
