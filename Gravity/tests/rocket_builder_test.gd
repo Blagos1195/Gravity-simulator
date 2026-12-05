@@ -81,11 +81,9 @@ func _initialize() -> void:
 	assert(moved_preview.x > 150.0)
 	assert(is_equal_approx(moved_preview.y, 150.0))
 	assert(builder._stage_list.get_child_count() == design.stages.size())
-	builder._payload_mass_input.value = 900.0
-	if not is_equal_approx(float(builder.design.payload_mass), 900.0):
-		builder._payload_mass_input.value_changed.emit(900.0)
-	assert(is_equal_approx(float(builder.design.payload_mass), 900.0))
-	assert(str(builder.design.payload_type) == "custom")
+	assert(builder._payload_mass_input is Label)
+	assert(builder._payload_mass_input.text.begins_with("PAYLOAD MASS"))
+	assert(is_equal_approx(float(builder.design.payload_mass), float(design.get("payload_mass", 500.0))))
 	builder._add_component("medium_tank", "stack", true, 1, -1)
 	var stage: Dictionary = builder.design.stages[0]
 	assert(stage.components.size() == 4)
