@@ -33,8 +33,9 @@ static func manifest(components: Array) -> Dictionary:
 			continue
 		var component: Dictionary = component_variant
 		var capacities := component_capacities(component)
+		var copies := 2 if str(component.get("attachment", "stack")) == "side" and bool(component.get("mirror", false)) else 1
 		for resource in capacities:
-			result[resource] = float(result.get(resource, 0.0)) + float(capacities[resource])
+			result[resource] = float(result.get(resource, 0.0)) + float(capacities[resource]) * copies
 	return result
 
 static func create_tank_states(components: Array) -> Array[Dictionary]:
@@ -144,6 +145,7 @@ static func split_tank_states(tanks: Array, part_ids: Array) -> Array:
 	var selected: Dictionary = {}
 	for part_id in part_ids:
 		selected[str(part_id)] = true
+		selected["%s::mirror" % str(part_id)] = true
 	var result: Array = []
 	for tank in tanks:
 		if tank is Dictionary and selected.has(str(tank.get("part_uid", ""))):
