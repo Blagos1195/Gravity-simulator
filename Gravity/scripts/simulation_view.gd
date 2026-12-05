@@ -87,6 +87,11 @@ var autopilot_throttle := 0.0
 var autopilot_transfer_start_time := -1.0
 var autopilot_transfer_duration := 0.0
 var autopilot_precomputed_transfer_plan: Dictionary = {}
+var autopilot_transfer_thread: Thread
+var autopilot_transfer_mutex := Mutex.new()
+var autopilot_transfer_result: Dictionary = {}
+var autopilot_transfer_request_id := 0
+var autopilot_transfer_in_progress := false
 var autopilot_transfer_corrections := 0
 var autopilot_speed_priority := 0.35
 var autopilot_safety_margin := 0.10
@@ -1277,7 +1282,7 @@ func _physics_step(dt: float) -> void:
 	var altitude := maxf(0.0, float(local_body.get("distance", EARTH_RADIUS)) - float(local_body.get("radius", EARTH_RADIUS)))
 	if not crashed and guidance_enabled:
 		_update_guidance(dt)
-	if not crashed and autopilot_enabled and autopilot_phase in ["COAST", "COAST_TO_TARGET", "WAIT_WINDOW", "ALIGN_DEPARTURE", "TRANSFER_COAST", "ARRIVAL_APPROACH", "ARRIVAL_PENDING", "ROUTE_COAST", "COMPLETE", "FAILED"]:
+	if not crashed and autopilot_enabled and autopilot_phase in ["COAST", "COAST_TO_TARGET", "PLANNING_TRANSFER", "WAIT_WINDOW", "ALIGN_DEPARTURE", "TRANSFER_COAST", "ARRIVAL_APPROACH", "ARRIVAL_PENDING", "ROUTE_COAST", "COMPLETE", "FAILED"]:
 		thrust_key_down = false
 	var active := _active_stage_data()
 	var total_flow := float(active.get("flow", 0.0)) * float(active.get("engine_count", 1))
@@ -2345,6 +2350,101 @@ func _ascent_pitch_above_horizon(altitude: float, pitch_reference_altitude: floa
 	return maxf(lerpf(90.0, 0.0, gravity_turn_fraction), minimum_pitch)
 
 
+func _exit_tree() -> void:
+	if autopilot_transfer_thread != null and autopilot_transfer_thread.is_started():
+		autopilot_transfer_thread.wait_to_finish()
+
+func _start_autopilot_transfer_search() -> void:
+	if autopilot_transfer_in_progress:
+		return
+	if autopilot_transfer_thread != null and autopilot_transfer_thread.is_started():
+		autopilot_transfer_thread.wait_to_finish()
+		autopilot_transfer_thread = null
+	var vehicle_design := {"payload_mass": payload_mass, "stages": rocket_stages}
+	var available_delta_v := FlightComputer.INFINITE_FUEL_PLANNING_DELTA_V if infinite_weightless_fuel else FlightComputer.available_delta_v(vehicle_design, stage_index, fuel) * (1.0 - clampf(autopilot_safety_margin, 0.0, 0.4))
+	autopilot_transfer_request_id += 1
+	var request_id := autopilot_transfer_request_id
+	var position_snapshot := rocket_position_precise.duplicate()
+	var velocity_snapshot := velocity
+	var time_snapshot := sim_time
+	var target_snapshot := autopilot_planet_index
+	var altitude_snapshot := autopilot_target_altitude
+	var speed_priority_snapshot := autopilot_speed_priority
+	autopilot_transfer_mutex.lock()
+	autopilot_transfer_result.clear()
+	autopilot_transfer_mutex.unlock()
+	autopilot_transfer_thread = Thread.new()
+	var start_error := autopilot_transfer_thread.start(Callable(self, "_compute_autopilot_transfer_search").bind(request_id, position_snapshot, velocity_snapshot, time_snapshot, target_snapshot, available_delta_v, speed_priority_snapshot, altitude_snapshot))
+	if start_error != OK:
+		autopilot_transfer_thread = null
+		_fail_autopilot("TRANSFER PLANNER COULD NOT START")
+		return
+	autopilot_transfer_in_progress = true
+	autopilot_phase = "PLANNING_TRANSFER"
+	status_message = "AUTOPILOT  •  CALCULATING TRANSFER PLAN"
+
+func _compute_autopilot_transfer_search(request_id: int, position_snapshot: PackedFloat64Array, velocity_snapshot: Vector2, time_snapshot: float, target_snapshot: int, available_delta_v: float, speed_priority_snapshot: float, altitude_snapshot: float) -> void:
+	var transfer_plan := FlightComputer.simulated_transfer_search_precise(position_snapshot, velocity_snapshot, time_snapshot, target_snapshot, available_delta_v, speed_priority_snapshot, true, altitude_snapshot)
+	if not bool(transfer_plan.get("valid", false)):
+		var window_search := FlightComputer.scan_launch_windows(Vector2(position_snapshot[0], position_snapshot[1]), velocity_snapshot, time_snapshot, target_snapshot, available_delta_v, speed_priority_snapshot, 540, 30, altitude_snapshot, position_snapshot)
+		if bool(window_search.get("valid", false)):
+			transfer_plan = window_search.best
+	if bool(transfer_plan.get("valid", false)):
+		transfer_plan["target_id"] = target_snapshot
+		transfer_plan["target_altitude"] = altitude_snapshot
+		transfer_plan["planned_at_time"] = time_snapshot
+		transfer_plan["planned_position"] = Vector2(position_snapshot[0], position_snapshot[1])
+		transfer_plan["planned_velocity"] = velocity_snapshot
+	autopilot_transfer_mutex.lock()
+	autopilot_transfer_result = {"request_id": request_id, "plan": transfer_plan}
+	autopilot_transfer_mutex.unlock()
+
+func _poll_autopilot_transfer_search() -> void:
+	if not autopilot_transfer_in_progress or autopilot_transfer_thread == null or autopilot_transfer_thread.is_alive():
+		return
+	autopilot_transfer_thread.wait_to_finish()
+	autopilot_transfer_thread = null
+	autopilot_transfer_in_progress = false
+	autopilot_transfer_mutex.lock()
+	var result := autopilot_transfer_result.duplicate(true)
+	autopilot_transfer_result.clear()
+	autopilot_transfer_mutex.unlock()
+	if int(result.get("request_id", -1)) != autopilot_transfer_request_id:
+		return
+	var transfer_plan: Dictionary = result.get("plan", {})
+	if not bool(transfer_plan.get("valid", false)):
+		_fail_autopilot("TRANSFER PLANNING FAILED  •  " + str(transfer_plan.get("reason", "NO FEASIBLE TRAJECTORY")))
+		return
+	if int(transfer_plan.get("target_id", -999)) != autopilot_planet_index or not is_equal_approx(float(transfer_plan.get("target_altitude", -1.0)), autopilot_target_altitude):
+		autopilot_phase = "PLAN_TRANSFER"
+		return
+	_accept_autopilot_transfer_plan(transfer_plan)
+
+func _accept_autopilot_transfer_plan(transfer_plan: Dictionary) -> void:
+	var departure_time := float(transfer_plan.get("departure_time_seconds", sim_time))
+	if departure_time > sim_time + 2.0:
+		autopilot_precomputed_transfer_plan = transfer_plan.duplicate(true)
+		autopilot_phase = "WAIT_WINDOW"
+		status_message = "AUTOPILOT  •  WAITING FOR DEPARTURE WINDOW  •  %.1f DAYS" % ((departure_time - sim_time) / 86400.0)
+	else:
+		_begin_autopilot_transfer(transfer_plan)
+
+func _begin_autopilot_transfer(transfer_plan: Dictionary) -> void:
+	if not bool(transfer_plan.get("valid", false)):
+		_fail_autopilot("TRANSFER PLAN IS INVALID")
+		return
+	autopilot_precomputed_transfer_plan.clear()
+	autopilot_burn_direction = Vector2(transfer_plan.get("departure_direction", Vector2.ZERO)).normalized()
+	autopilot_burn_remaining = float(transfer_plan.get("departure_delta_v", 0.0))
+	autopilot_transfer_duration = float(transfer_plan.get("transfer_time", 0.0))
+	autopilot_transfer_start_time = -1.0
+	if autopilot_burn_remaining <= FlightComputer.BURN_COMPLETION_TOLERANCE:
+		autopilot_transfer_start_time = sim_time
+		autopilot_phase = "TRANSFER_COAST"
+	else:
+		autopilot_phase = "TRANSFER_BURN"
+	status_message = "AUTOPILOT  •  SIMULATED TRANSFER  •  %.2f KM/S" % (autopilot_burn_remaining / 1000.0)
+
 func _update_guidance(dt: float) -> void:
 	if autopilot_phase != "ASCENT":
 		autopilot_ascent_pitch_initialized = false
@@ -2517,45 +2617,20 @@ func _update_guidance(dt: float) -> void:
 						autopilot_phase = "CIRCULARISE_BURN"
 
 			"PLAN_TRANSFER":
-				status_message = "AUTOPILOT  •  SIMULATING TRANSFER TRAJECTORIES"
 				thrust_key_down = false
-				var transfer_plan: Dictionary = autopilot_precomputed_transfer_plan.duplicate(true)
-				autopilot_precomputed_transfer_plan.clear()
-				if not transfer_plan.is_empty():
-					var planned_position: Vector2 = transfer_plan.get("planned_position", Vector2.INF)
-					var planned_velocity: Vector2 = transfer_plan.get("planned_velocity", Vector2.INF)
-					var plan_matches_target := int(transfer_plan.get("target_id", -999)) == autopilot_planet_index and is_equal_approx(float(transfer_plan.get("target_altitude", -1.0)), autopilot_target_altitude)
-					var plan_matches_state := absf(sim_time - float(transfer_plan.get("planned_at_time", -INF))) <= 2.0 and planned_position.distance_to(rocket_position) <= 20000.0 and planned_velocity.distance_to(velocity) <= 5.0
-					if not plan_matches_target or not plan_matches_state:
-						transfer_plan.clear()
-				if transfer_plan.is_empty():
-					var vehicle_design := {"payload_mass": payload_mass, "stages": rocket_stages}
-					var available_transfer_delta_v := FlightComputer.INFINITE_FUEL_PLANNING_DELTA_V if infinite_weightless_fuel else FlightComputer.available_delta_v(vehicle_design, stage_index, fuel) * (1.0 - clampf(autopilot_safety_margin, 0.0, 0.4))
-					transfer_plan = FlightComputer.simulated_transfer_search_precise(rocket_position_precise, velocity, sim_time, autopilot_planet_index, available_transfer_delta_v, autopilot_speed_priority, false, autopilot_target_altitude)
-					if not bool(transfer_plan.get("valid", false)):
-						var window_search := FlightComputer.scan_launch_windows(rocket_position, velocity, sim_time, autopilot_planet_index, available_transfer_delta_v, autopilot_speed_priority, 540, 30, autopilot_target_altitude, rocket_position_precise)
-						if bool(window_search.get("valid", false)):
-							transfer_plan = window_search.best
-				if not bool(transfer_plan.get("valid", false)):
-					_fail_autopilot("TRANSFER PLANNING FAILED  •  " + str(transfer_plan.get("reason", "NO FEASIBLE TRAJECTORY")))
-				else:
-					var departure_time := float(transfer_plan.get("departure_time_seconds", sim_time))
-					if departure_time > sim_time + 2.0:
-						autopilot_precomputed_transfer_plan = transfer_plan.duplicate(true)
-						autopilot_phase = "WAIT_WINDOW"
-						status_message = "AUTOPILOT  •  WAITING FOR VALIDATED DEPARTURE WINDOW  •  %.1f DAYS" % ((departure_time - sim_time) / 86400.0)
+				if not autopilot_precomputed_transfer_plan.is_empty():
+					var stored_plan := autopilot_precomputed_transfer_plan.duplicate(true)
+					if int(stored_plan.get("target_id", -999)) == autopilot_planet_index and is_equal_approx(float(stored_plan.get("target_altitude", -1.0)), autopilot_target_altitude):
+						_accept_autopilot_transfer_plan(stored_plan)
 					else:
-						var planned_burn_direction: Vector2 = transfer_plan.get("departure_direction", Vector2.ZERO)
-						autopilot_burn_direction = planned_burn_direction.normalized()
-						autopilot_burn_remaining = float(transfer_plan.get("departure_delta_v", 0.0))
-						autopilot_transfer_duration = float(transfer_plan.get("transfer_time", 0.0))
-						autopilot_transfer_start_time = -1.0
-						if autopilot_burn_remaining <= FlightComputer.BURN_COMPLETION_TOLERANCE:
-							autopilot_transfer_start_time = sim_time
-							autopilot_phase = "TRANSFER_COAST"
-						else:
-							autopilot_phase = "TRANSFER_BURN"
-						status_message = "AUTOPILOT  •  SIMULATED TRANSFER  •  %.2f KM/S" % (autopilot_burn_remaining / 1000.0)
+						autopilot_precomputed_transfer_plan.clear()
+						_start_autopilot_transfer_search()
+				else:
+					_start_autopilot_transfer_search()
+			"PLANNING_TRANSFER":
+				thrust_key_down = false
+				status_message = "AUTOPILOT  •  CALCULATING TRANSFER PLAN"
+				_poll_autopilot_transfer_search()
 			"WAIT_WINDOW":
 				var waiting_plan: Dictionary = autopilot_precomputed_transfer_plan
 				var departure_time := float(waiting_plan.get("departure_time_seconds", -1.0))
@@ -2563,12 +2638,12 @@ func _update_guidance(dt: float) -> void:
 				if waiting_plan.is_empty() or departure_time < 0.0:
 					autopilot_precomputed_transfer_plan.clear()
 					autopilot_phase = "PLAN_TRANSFER"
-					status_message = "AUTOPILOT  •  REPLANNING DEPARTURE WINDOW"
+					status_message = "AUTOPILOT  •  DEPARTURE PLAN LOST"
 				else:
-					var remaining_window := maxf(0.0, departure_time - sim_time)
-					status_message = "AUTOPILOT  •  WAITING FOR VALIDATED DEPARTURE WINDOW  •  %.1f DAYS" % (remaining_window / 86400.0)
+					var remaining_window := departure_time - sim_time
+					status_message = "AUTOPILOT  •  WAITING FOR DEPARTURE WINDOW  •  %.1f DAYS" % (maxf(0.0, remaining_window) / 86400.0)
 					if remaining_window <= 0.0:
-						autopilot_phase = "PLAN_TRANSFER"
+						_begin_autopilot_transfer(waiting_plan.duplicate(true))
 			"ALIGN_DEPARTURE":
 				status_message = "AUTOPILOT  •  ALIGNING DEPARTURE ORBIT"
 				thrust_key_down = false
@@ -2700,6 +2775,10 @@ func _update_guidance(dt: float) -> void:
 			var landing_direction_vector := landing_direction_up * landing_direction_radial_acceleration + landing_direction_tangent * landing_direction_tangential_acceleration
 			autopilot_direction = landing_direction_vector.normalized() if landing_direction_vector.length_squared() > 0.001 else landing_direction_up
 		if autopilot_phase in ["FAILED", "COMPLETE"]:
+			rcs_rotation_input = 0.0
+			rcs_rotation_scale = 0.0
+			return
+		if autopilot_phase == "PLANNING_TRANSFER":
 			rcs_rotation_input = 0.0
 			rcs_rotation_scale = 0.0
 			return
