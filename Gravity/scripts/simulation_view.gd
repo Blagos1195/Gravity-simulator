@@ -212,7 +212,14 @@ func set_rocket_design(design: Dictionary) -> void:
 			tank_state["module_id"] = vehicle_name
 			if not resources.is_empty():
 				resource_tanks.append(tank_state)
-	rcs_propellant_remaining = _remaining_rcs_propellant_capacity()
+	for physical_stage_index in range(stage_fuel_remaining.size()):
+		var loaded_liquid_propellant := 0.0
+		for tank_state in resource_tanks:
+			if int(tank_state.get("stage_index", -1)) == physical_stage_index:
+				loaded_liquid_propellant += float(tank_state.get("resources", {}).get("liquid_propellant", 0.0))
+		stage_fuel_remaining[physical_stage_index] = loaded_liquid_propellant
+	fuel = stage_fuel_remaining[0] if not stage_fuel_remaining.is_empty() else 0.0
+	rcs_propellant_remaining = _initial_rcs_propellant_load()
 	infinite_fuel_stage_remaining = fuel
 	staging_part_states.clear()
 	staging_plan = StagingSystem.create_plan([{
@@ -853,6 +860,17 @@ func _own_rcs_propellant_capacity() -> float:
 	for index in range(stage_index, rocket_stages.size()):
 		capacity += RocketDesign.stage_rcs_propellant_capacity(rocket_stages[index])
 	return capacity
+
+func _initial_rcs_propellant_load() -> float:
+	var loaded := 0.0
+	for stage in rocket_stages:
+		for component in stage.get("components", []):
+			if not component is Dictionary:
+				continue
+			var copies := 2 if str(component.get("attachment", "stack")) == "side" and bool(component.get("mirror", false)) else 1
+			var fraction := clampf(float(component.get("initial_propellant_fraction", 1.0)), 0.0, 1.0)
+			loaded += maxf(0.0, float(component.get("rcs_propellant_capacity", 0.0))) * copies * fraction
+	return loaded
 
 func _remaining_rcs_propellant_capacity() -> float:
 	var capacity := 0.0
