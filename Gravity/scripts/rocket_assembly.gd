@@ -197,20 +197,21 @@ static func add_preset_hardware(source_design: Dictionary) -> Dictionary:
 			if str(components[component_index].get("kind", "")) == "tank":
 				tank_mount_index = component_index
 				break
-		var has_rcs_propellant_tank := false
+		var rcs_tank_count := 0
 		for component in components:
 			if str(component.get("id", "")) == "rcs_propellant_tank":
-				has_rcs_propellant_tank = true
-				break
-		if not has_rcs_propellant_tank:
+				rcs_tank_count += 1
+		var required_rcs_tank_count := 2 if stage_index == stages.size() - 1 else 1
+		while rcs_tank_count < required_rcs_tank_count:
 			stage = add_component(stage, "rcs_propellant_tank", "side", true, 1, tank_mount_index)
 			components = stage.get("components", []).duplicate(true)
 			var rcs_tank: Dictionary = components.back()
-			rcs_tank["preset_hardware_role"] = "rcs_propellant"
+			rcs_tank["preset_hardware_role"] = "rcs_propellant_%d" % (rcs_tank_count + 1)
 			rcs_tank["staging_stage"] = stage_index * 2
 			components[components.size() - 1] = rcs_tank
 			stage = compile_stage(stage, components)
 			components = stage.get("components", []).duplicate(true)
+			rcs_tank_count += 1
 		var updated_mounts := false
 		for component_index in range(components.size()):
 			var component: Dictionary = components[component_index]
