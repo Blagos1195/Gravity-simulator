@@ -1076,7 +1076,7 @@ func _autopilot_attitude_control(target_rotation: float, dt: float, burn_expecte
 		if burn_ready:
 			status_message = "AUTOPILOT  •  RETURN ATTITUDE RESERVE PROTECTED"
 			return true
-		status_message = "AUTOPILOT  •  RCS RESERVE PROTECTED"
+		status_message = "AUTOPILOT  •  RETURN ATTITUDE RESERVE PROTECTED"
 		return false
 	var positive_profile := _rcs_force_profile(Vector2.ZERO, 1.0, center_of_mass)
 	var negative_profile := _rcs_force_profile(Vector2.ZERO, -1.0, center_of_mass)
