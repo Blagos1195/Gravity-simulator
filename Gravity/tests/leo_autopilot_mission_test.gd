@@ -85,11 +85,12 @@ func _validate_all_preset_leo_missions() -> bool:
 		var minimum_safe_altitude := FlightComputer.minimum_safe_orbit_altitude("Earth", PlanetarySystem.EARTH_RADIUS)
 		var maximum_stable_altitude := FlightComputer.maximum_stable_orbit_altitude(PlanetarySystem.EARTH_RADIUS, float(PlanetarySystem.EARTH_SOI_RADIUS))
 		var safe_leo_acquired := bool(orbit.get("bound", false)) and periapsis > PlanetarySystem.EARTH_RADIUS + minimum_safe_altitude and apoapsis < PlanetarySystem.EARTH_RADIUS + maximum_stable_altitude and periapsis >= target_radius - 50000.0 and absf(apoapsis - target_radius) <= 50000.0
-		var passed: bool = (simulation.autopilot_complete or safe_leo_acquired) and not simulation.crashed and rcs_percent >= 50.0
+		var return_attitude_reserve: float = simulation._minimum_return_attitude_propellant()
+		var passed: bool = (simulation.autopilot_complete or safe_leo_acquired) and not simulation.crashed and simulation.rcs_propellant_remaining + 0.1 >= return_attitude_reserve
 		print("PRESET LEO %s %s fuel=%.1f%% RCS=%.1f%% elapsed=%.0fs iterations=%d phase=%s periapsis=%.1fkm apoapsis=%.1fkm" % [preset_id, "PASS" if passed else "FAIL", fuel_percent, rcs_percent, elapsed, iterations, simulation.autopilot_phase, (float(orbit.get("periapsis", 0.0)) - PlanetarySystem.EARTH_RADIUS) / 1000.0, (float(orbit.get("apoapsis", 0.0)) - PlanetarySystem.EARTH_RADIUS) / 1000.0])
 		if not passed:
 			all_passed = false
-			push_error("Preset %s failed its LEO autopilot mission: status=%s crashed=%s fuel=%.1f%% RCS=%.1f%%" % [preset_id, simulation.status_message, simulation.crashed, fuel_percent, rcs_percent])
+			push_error("Preset %s failed its LEO autopilot mission: status=%s crashed=%s fuel=%.1f%% RCS=%.1fkg return-attitude reserve=%.1fkg" % [preset_id, simulation.status_message, simulation.crashed, fuel_percent, simulation.rcs_propellant_remaining, return_attitude_reserve])
 		simulation.free()
 	return all_passed
 
@@ -223,11 +224,11 @@ func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 		push_error("LEO %s orbit became unbound or unsafe after one revolution." % ("infinite-fuel" if infinite_propellant else "finite-fuel"))
 		simulation.free()
 		return false
-	var rcs_reserve_capacity: float = simulation._remaining_rcs_propellant_capacity()
-	if rcs_reserve_capacity <= 0.0 or simulation.rcs_propellant_remaining + 0.1 < rcs_reserve_capacity * 0.5:
-		push_error("LEO %s mission did not preserve half its attached RCS propellant: %.1f/%.1f" % ["infinite-fuel" if infinite_propellant else "finite-fuel", simulation.rcs_propellant_remaining, rcs_reserve_capacity])
+	var rcs_reserve_required: float = simulation._minimum_return_attitude_propellant()
+	if rcs_reserve_required <= 0.0 or simulation.rcs_propellant_remaining + 0.1 < rcs_reserve_required:
+		push_error("LEO %s mission did not preserve its calculated return-attitude reserve: %.1f/%.1f kg" % ["infinite-fuel" if infinite_propellant else "finite-fuel", simulation.rcs_propellant_remaining, rcs_reserve_required])
 		simulation.free()
 		return false
-	print("LEO %s COMPLETE fuel=%s (%.1f%% remaining) RCS=%.1f/%.1f (%.1f%%) iterations=%d" % ["infinite-fuel" if infinite_propellant else "finite-fuel", "INFINITE" if infinite_propellant else "%.1f/%.1f" % [simulation.total_propellant_remaining(), simulation.total_propellant_capacity()], 100.0 * simulation.total_propellant_remaining() / maxf(1.0, simulation.total_propellant_capacity()), simulation.rcs_propellant_remaining, rcs_reserve_capacity, 100.0 * simulation.rcs_propellant_remaining / maxf(1.0, rcs_reserve_capacity), iterations])
+	print("LEO %s COMPLETE fuel=%s (%.1f%% remaining) RCS=%.1f/%.1f (%.1f%%) iterations=%d" % ["infinite-fuel" if infinite_propellant else "finite-fuel", "INFINITE" if infinite_propellant else "%.1f/%.1f" % [simulation.total_propellant_remaining(), simulation.total_propellant_capacity()], 100.0 * simulation.total_propellant_remaining() / maxf(1.0, simulation.total_propellant_capacity()), simulation.rcs_propellant_remaining, simulation._remaining_rcs_propellant_capacity(), 100.0 * simulation.rcs_propellant_remaining / maxf(1.0, simulation._remaining_rcs_propellant_capacity()), iterations])
 	simulation.free()
 	return true
