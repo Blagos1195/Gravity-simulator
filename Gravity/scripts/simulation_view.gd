@@ -877,6 +877,25 @@ func _initial_rcs_propellant_load() -> float:
 			loaded += maxf(0.0, float(component.get("rcs_propellant_capacity", 0.0))) * copies * fraction
 	return loaded
 
+func _minimum_return_attitude_propellant() -> float:
+	if not has_rcs_installed():
+		return 0.0
+	var mass_properties := _vehicle_mass_properties()
+	var inertia := maxf(1.0, float(mass_properties.get("moment_of_inertia", 1.0)))
+	var center_of_mass: Vector2 = Vector2(mass_properties.get("center_of_mass", Vector2.ZERO))
+	var positive_profile := _rcs_force_profile(Vector2.ZERO, 1.0, center_of_mass)
+	var negative_profile := _rcs_force_profile(Vector2.ZERO, -1.0, center_of_mass)
+	var torque_authority := minf(absf(float(positive_profile.get("torque", 0.0))), absf(float(negative_profile.get("torque", 0.0))))
+	var flow_rate := maxf(float(positive_profile.get("flow", 0.0)), float(negative_profile.get("flow", 0.0)))
+	if torque_authority <= 1.0 or flow_rate <= 0.0:
+		return 0.0
+	var angular_acceleration := minf(deg_to_rad(0.5), torque_authority / inertia)
+	if angular_acceleration <= 0.000001:
+		return 0.0
+	var angular_rate := minf(deg_to_rad(2.0), sqrt(2.0 * angular_acceleration * PI))
+	var firing_time := 3.0 * angular_rate / angular_acceleration
+	return flow_rate * firing_time * 1.5
+
 func _remaining_rcs_propellant_capacity() -> float:
 	var capacity := 0.0
 	for index in range(stage_index, rocket_stages.size()):
@@ -1032,12 +1051,13 @@ func _autopilot_attitude_control(target_rotation: float, dt: float, burn_expecte
 			status_message = "AUTOPILOT  •  THRUST TORQUE NEEDS RCS"
 			return false
 		return burn_ready
-	var protect_ascent_reserve := autopilot_phase in ["ASCENT", "COAST", "CIRCULARISE", "CIRCULARISE_BURN", "COAST_TO_TARGET"] and rcs_propellant_remaining <= _remaining_rcs_propellant_capacity() * 0.5
-	if rcs_propellant_remaining <= 0.001 or protect_ascent_reserve:
+	var return_reserve := _minimum_return_attitude_propellant()
+	var protect_return_reserve := autopilot_phase not in ["LANDING_DESCENT", "COMPLETE", "FAILED", "IDLE"] and rcs_propellant_remaining <= return_reserve
+	if rcs_propellant_remaining <= 0.001 or protect_return_reserve:
 		rcs_rotation_input = 0.0
 		rcs_rotation_scale = 0.0
 		if burn_ready:
-			status_message = "AUTOPILOT  •  RCS RESERVE PROTECTED"
+			status_message = "AUTOPILOT  •  RETURN ATTITUDE RESERVE PROTECTED"
 			return true
 		status_message = "AUTOPILOT  •  RCS RESERVE PROTECTED"
 		return false
