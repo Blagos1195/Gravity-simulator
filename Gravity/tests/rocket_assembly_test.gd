@@ -35,6 +35,8 @@ func _initialize() -> void:
 	var mirrored_tank_states := ResourceNetwork.create_tank_states([fill_test_tank])
 	assert(mirrored_tank_states.size() == 2)
 	assert(is_equal_approx(float(mirrored_tank_states[0].resources.liquid_propellant) + float(mirrored_tank_states[1].resources.liquid_propellant), 80000.0))
+	assert(ResourceNetwork.split_tank_states(mirrored_tank_states, ["fill_test_tank"]).size() == 2)
+	assert(is_equal_approx(float(ResourceNetwork.manifest([fill_test_tank]).liquid_propellant), 160000.0))
 	var preset_options := RocketDesign.preset_options()
 	assert(preset_options.size() == 12, "All specialised mission presets should be available")
 	for preset_option in preset_options:
