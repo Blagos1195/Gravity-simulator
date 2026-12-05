@@ -26,7 +26,11 @@ class TransferPlanWorker extends RefCounted:
 
 	func calculate(request_id: int, position_snapshot: PackedFloat64Array, velocity_snapshot: Vector2, time_snapshot: float, target_snapshot: int, available_delta_v: float, speed_priority_snapshot: float, altitude_snapshot: float) -> Dictionary:
 		var transfer_plan := FlightComputer.simulated_transfer_search_precise(position_snapshot, velocity_snapshot, time_snapshot, target_snapshot, available_delta_v, speed_priority_snapshot, true, altitude_snapshot)
-		if not bool(transfer_plan.get("valid", false)):
+		if bool(transfer_plan.get("valid", false)):
+			var refined_plan := FlightComputer.simulated_transfer_search_precise(position_snapshot, velocity_snapshot, time_snapshot, target_snapshot, available_delta_v, speed_priority_snapshot, false, altitude_snapshot, transfer_plan)
+			if bool(refined_plan.get("valid", false)) and float(refined_plan.get("search_score", INF)) < float(transfer_plan.get("search_score", INF)):
+				transfer_plan = refined_plan
+		else:
 			var window_search := FlightComputer.scan_launch_windows(Vector2(position_snapshot[0], position_snapshot[1]), velocity_snapshot, time_snapshot, target_snapshot, available_delta_v, speed_priority_snapshot, 540, 30, altitude_snapshot, position_snapshot)
 			if bool(window_search.get("valid", false)):
 				transfer_plan = window_search.best
