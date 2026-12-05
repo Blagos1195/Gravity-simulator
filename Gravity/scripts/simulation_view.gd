@@ -101,6 +101,8 @@ var manual_burn_accumulated_vector := Vector2.ZERO
 var manual_flight_plan: Dictionary = {}
 var autopilot_complete := false
 var autopilot_phase := "IDLE"
+var autopilot_ascent_pitch_command := 90.0
+var autopilot_ascent_pitch_initialized := false
 var heat_flux_mw := 0.0
 var heat_shield_temperature := 290.0
 var peak_heat_flux_mw := 0.0
@@ -2326,6 +2328,8 @@ func _ascent_pitch_above_horizon(altitude: float, pitch_reference_altitude: floa
 
 
 func _update_guidance(dt: float) -> void:
+	if autopilot_phase != "ASCENT":
+		autopilot_ascent_pitch_initialized = false
 	var guidance_body := _nearest_body_state(rocket_position, rocket_position_precise)
 	var guidance_position: Vector2 = guidance_body.relative_position
 	var guidance_velocity: Vector2 = velocity - guidance_body.velocity
@@ -2384,7 +2388,14 @@ func _update_guidance(dt: float) -> void:
 					var surface_rotation_speed: float = absf(float(guidance_body.get("rotation_rate", 0.0))) * float(guidance_body.radius)
 					var ascent_gravity: float = G * float(guidance_body.mass) / pow(maxf(1.0, float(guidance_body.get("distance", guidance_body.radius))), 2.0)
 					var ascent_thrust_to_weight: float = _engine_thrust(altitude) / maxf(1.0, _current_vehicle_mass() * ascent_gravity)
-					pitch_above_horizon = _ascent_pitch_above_horizon(altitude, pitch_reference_altitude, ascent_tangential_speed, surface_rotation_speed, target_orbit_speed, ascent_thrust_to_weight)
+					var requested_ascent_pitch := _ascent_pitch_above_horizon(altitude, pitch_reference_altitude, ascent_tangential_speed, surface_rotation_speed, target_orbit_speed, ascent_thrust_to_weight)
+					if not autopilot_ascent_pitch_initialized:
+						var current_body_direction := Vector2.UP.rotated(rotation_angle)
+						autopilot_ascent_pitch_command = rad_to_deg(atan2(current_body_direction.dot(radial), current_body_direction.dot(tangent)))
+						autopilot_ascent_pitch_initialized = true
+					var pitch_command_step := 0.45 * maxf(0.0, dt)
+					autopilot_ascent_pitch_command = move_toward(autopilot_ascent_pitch_command, requested_ascent_pitch, pitch_command_step)
+					pitch_above_horizon = autopilot_ascent_pitch_command
 					status_message = "AUTOPILOT  •  ASCENT  •  ALT %.0f KM  •  Vt %.2f KM/S  •  TWR %.2f  •  PITCH %.0f°" % [altitude / 1000.0, ascent_tangential_speed / 1000.0, ascent_thrust_to_weight, pitch_above_horizon]
 					thrust_key_down = propellant_available
 			"COAST":
