@@ -197,8 +197,7 @@ static func add_preset_hardware(source_design: Dictionary) -> Dictionary:
 			if str(components[component_index].get("kind", "")) == "tank":
 				tank_mount_index = component_index
 				break
-		if stage_index == stages.size() - 1:
-			var has_rcs_propellant_tank := false
+		var has_rcs_propellant_tank := false
 			for component in components:
 				if str(component.get("id", "")) == "rcs_propellant_tank":
 					has_rcs_propellant_tank = true
