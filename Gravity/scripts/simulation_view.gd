@@ -104,6 +104,7 @@ var autopilot_throttle := 0.0
 var autopilot_transfer_start_time := -1.0
 var autopilot_transfer_duration := 0.0
 var autopilot_precomputed_transfer_plan: Dictionary = {}
+var autopilot_active_transfer_plan: Dictionary = {}
 var autopilot_transfer_thread: Thread
 var autopilot_transfer_worker: TransferPlanWorker
 var autopilot_transfer_request_id := 0
@@ -2154,15 +2155,24 @@ func _fail_autopilot(reason: String) -> void:
 func _begin_arrival_capture(target_state: Dictionary) -> void:
 	var relative_position := _relative_position_to_body(target_state)
 	var relative_velocity: Vector2 = velocity - target_state.velocity
-	var target_name := str(target_state.get("name", ""))
-	var minimum_safe_altitude := FlightComputer.minimum_safe_orbit_altitude(target_name, float(target_state.radius))
-	var capture := FlightComputer.arrival_capture_burn(relative_position, relative_velocity, G * float(target_state.mass), float(target_state.radius), autopilot_target_altitude, minimum_safe_altitude)
-	if not bool(capture.get("valid", false)):
-		_fail_autopilot("APPROACH CANNOT REACH SELECTED ORBIT")
-		return
-	autopilot_arrival_burn_vector = capture.burn_vector
+	var planned_position: Vector2 = autopilot_active_transfer_plan.get("arrival_relative_position", Vector2.INF)
+	var planned_velocity: Vector2 = autopilot_active_transfer_plan.get("arrival_relative_velocity", Vector2.INF)
+	var planned_delta_v := float(autopilot_active_transfer_plan.get("capture_delta_v", -1.0))
+	var planned_direction: Vector2 = autopilot_active_transfer_plan.get("capture_direction", Vector2.ZERO)
+	var use_planned_capture := planned_delta_v >= 0.0 and planned_position.distance_to(relative_position) <= 1000000.0 and planned_velocity.distance_to(relative_velocity) <= 100.0
+	if use_planned_capture:
+		autopilot_arrival_burn_vector = planned_direction.normalized() * planned_delta_v
+		autopilot_burn_remaining = planned_delta_v
+	else:
+		var target_name := str(target_state.get("name", ""))
+		var minimum_safe_altitude := FlightComputer.minimum_safe_orbit_altitude(target_name, float(target_state.radius))
+		var capture := FlightComputer.arrival_capture_burn(relative_position, relative_velocity, G * float(target_state.mass), float(target_state.radius), autopilot_target_altitude, minimum_safe_altitude)
+		if not bool(capture.get("valid", false)):
+			_fail_autopilot("APPROACH CANNOT REACH SELECTED ORBIT")
+			return
+		autopilot_arrival_burn_vector = capture.burn_vector
+		autopilot_burn_remaining = float(capture.delta_v)
 	autopilot_burn_direction = autopilot_arrival_burn_vector.normalized()
-	autopilot_burn_remaining = float(capture.delta_v)
 	if autopilot_burn_remaining <= FlightComputer.BURN_COMPLETION_TOLERANCE:
 		autopilot_apsis_correction_armed = false
 		autopilot_apsis_correction_angle = relative_position.angle()
@@ -2444,11 +2454,22 @@ func _accept_autopilot_transfer_plan(transfer_plan: Dictionary) -> void:
 	else:
 		_begin_autopilot_transfer(transfer_plan)
 
+func _planned_transfer_deviation(elapsed: float) -> float:
+	var trajectory_variant: Variant = autopilot_active_transfer_plan.get("trajectory", PackedVector2Array())
+	if not trajectory_variant is PackedVector2Array or trajectory_variant.size() < 2 or autopilot_transfer_duration <= 0.0:
+		return 0.0
+	var trajectory: PackedVector2Array = trajectory_variant
+	var sample_position := clampf(elapsed / autopilot_transfer_duration, 0.0, 1.0) * float(trajectory.size() - 1)
+	var sample_index := mini(int(floor(sample_position)), trajectory.size() - 2)
+	var expected_position := trajectory[sample_index].lerp(trajectory[sample_index + 1], sample_position - float(sample_index))
+	return rocket_position.distance_to(expected_position)
+
 func _begin_autopilot_transfer(transfer_plan: Dictionary) -> void:
 	if not bool(transfer_plan.get("valid", false)):
 		_fail_autopilot("TRANSFER PLAN IS INVALID")
 		return
 	autopilot_precomputed_transfer_plan.clear()
+	autopilot_active_transfer_plan = transfer_plan.duplicate(true)
 	autopilot_burn_direction = Vector2(transfer_plan.get("departure_direction", Vector2.ZERO)).normalized()
 	autopilot_burn_remaining = float(transfer_plan.get("departure_delta_v", 0.0))
 	autopilot_transfer_duration = float(transfer_plan.get("transfer_time", 0.0))
@@ -2714,9 +2735,12 @@ func _update_guidance(dt: float) -> void:
 				if destination_distance <= encounter_radius and str(current_nearest_body.get("name", "")) == str(transfer_destination_state.get("name", "")):
 					autopilot_phase = "ARRIVAL_APPROACH"
 				elif transfer_elapsed > autopilot_transfer_duration * 0.4 and autopilot_transfer_corrections < 2:
-					autopilot_transfer_corrections += 1
-					autopilot_phase = "PLAN_TRANSFER"
-					status_message = "AUTOPILOT  •  SIMULATING MID-COURSE CORRECTION"
+					var trajectory_deviation := _planned_transfer_deviation(transfer_elapsed)
+					var correction_threshold := maxf(10000000.0, rocket_position.length() * 0.00001)
+					if trajectory_deviation > correction_threshold:
+						autopilot_transfer_corrections += 1
+						autopilot_phase = "PLAN_TRANSFER"
+						status_message = "AUTOPILOT  •  CORRECTING UNPLANNED TRAJECTORY DEVIATION"
 				elif transfer_elapsed > autopilot_transfer_duration * 1.5:
 					autopilot_phase = "ARRIVAL_PENDING"
 			"ARRIVAL_APPROACH":
