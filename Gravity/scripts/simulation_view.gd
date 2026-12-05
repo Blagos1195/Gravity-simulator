@@ -4082,6 +4082,8 @@ func load_save_data(data: Dictionary) -> bool:
 	autopilot_route_node_index = clampi(int(data.get("autopilot_route_node_index", 0)), 0, autopilot_route_nodes.size())
 	autopilot_complete = bool(data.get("autopilot_complete", false))
 	autopilot_phase = str(data.get("autopilot_phase", "IDLE"))
+	if autopilot_phase == "PLANNING_TRANSFER":
+		autopilot_phase = "PLAN_TRANSFER"
 	heat_shield_temperature = float(data.get("heat_shield_temperature", 290.0))
 	peak_heat_flux_mw = float(data.get("peak_heat_flux_mw", 0.0))
 	max_dynamic_pressure_pa = float(data.get("max_dynamic_pressure_pa", 0.0))
