@@ -117,6 +117,7 @@ func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 	var safe_orbit_confirmed := false
 	var iterations := 0
 	var previous_phase: String = simulation.autopilot_phase
+	var plan_reported := false
 	var next_attitude_trace := 10.0
 	var phase_transitions: Array[String] = []
 	while elapsed < mission_time_limit and not simulation.autopilot_complete and simulation.autopilot_phase != "FAILED" and not simulation.crashed:
@@ -154,6 +155,11 @@ func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 			var attitude_target := attitude_direction.angle() - Vector2.UP.angle()
 			print("ASCENT CONTROL t=%.1f alt=%.0f pitch=%.1f rotation=%.3f target=%.3f error=%.3f angular=%.4f rcs=%.1f/%.1f input=%.2f scale=%.3f gimbal=%.3f throttle=%.2f thrust=%s" % [elapsed, attitude_altitude, attitude_pitch, simulation.rotation_angle, attitude_target, angle_difference(simulation.rotation_angle, attitude_target), simulation.angular_velocity, simulation.rcs_propellant_remaining, simulation._remaining_rcs_propellant_capacity(), simulation.rcs_rotation_input, simulation.rcs_rotation_scale, simulation.gimbal_angle, simulation.throttle, simulation.thrust_key_down])
 			next_attitude_trace += 10.0
+		if not plan_reported and not simulation.autopilot_ascent_plan.is_empty():
+			var ascent_plan: Dictionary = simulation.autopilot_ascent_plan
+			var insertion_plan: Dictionary = simulation.autopilot_mission_plan.get("insertion", {})
+			print("MISSION PLAN elapsed=%.1f turn=%.0f..%.0f exponent=%.2f final_pitch=%.1f apo=%.1fkm peri=%.1fkm capture=%.1fm/s insertion=%.1fm/s duration=%.1fs fuel=%.1f%%" % [float(ascent_plan.get("elapsed", 0.0)), float(ascent_plan.get("turn_start_altitude", 0.0)), float(ascent_plan.get("turn_end_altitude", 0.0)), float(ascent_plan.get("turn_exponent", 0.0)), float(ascent_plan.get("final_pitch", 0.0)), (float(ascent_plan.get("predicted_apoapsis", 0.0)) - PlanetarySystem.EARTH_RADIUS) / 1000.0, (float(ascent_plan.get("predicted_periapsis", 0.0)) - PlanetarySystem.EARTH_RADIUS) / 1000.0, float(ascent_plan.get("predicted_circularisation_delta_v", 0.0)), float(insertion_plan.get("delta_v", 0.0)), float(insertion_plan.get("duration", 0.0)), float(simulation.autopilot_mission_plan.get("resource_summary", {}).get("fuel_remaining_percent", 0.0))])
+			plan_reported = true
 		if simulation.autopilot_phase != previous_phase:
 			var transition_body: Dictionary = simulation._nearest_body_state(simulation.rocket_position, simulation.rocket_position_precise)
 			var transition_orbit: Dictionary = FlightComputer.orbital_state(transition_body.relative_position, simulation.velocity - transition_body.velocity, PlanetarySystem.G * PlanetarySystem.EARTH_MASS)
