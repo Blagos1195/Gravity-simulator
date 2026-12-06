@@ -641,7 +641,7 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 	if not destination_is_local:
 		correction_reserve_delta_v = minf(transfer_capability_after_margin * 0.1, maxf(20.0, transfer_capability_after_margin * 0.05))
 	transfer_budget = maxf(0.0, transfer_capability_after_margin - correction_reserve_delta_v)
-	if destination_index != -2:
+	if not destination_is_local:
 		if transfer_budget <= 0.0:
 			return {"valid": false, "reason": "No propellant remains for the destination transfer after reaching parking orbit.", "ascent": ascent_plan, "insertion": insertion_plan}
 		transfer_plan = FlightComputer.simulated_transfer_search_precise(insertion_end_world.position_components, insertion_end_world.velocity, insertion_end_time, destination_index, transfer_budget, speed_priority, true, destination_altitude)
@@ -684,7 +684,7 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 	var rcs_reserve := maxf(rcs_capacity * 0.5, estimated_rcs_required)
 	var remaining_fuel_after_route: Array[float] = insertion_plan.get("remaining_fuel", [])
 	var transfer_resource_plan: Dictionary = {}
-	if destination_index != -2:
+	if not destination_is_local:
 		transfer_resource_plan = _consume_planned_delta_v(transfer_profile, float(transfer_plan.get("total_delta_v", 0.0)) + correction_reserve_delta_v, float(insertion_plan.get("remaining_mass", insertion_mass)))
 		if not bool(transfer_resource_plan.get("valid", false)):
 			return {"valid": false, "reason": "The planned transfer and correction reserve exceed the remaining staged propellant.", "ascent": ascent_plan, "insertion": insertion_plan, "transfer": transfer_plan}
@@ -714,7 +714,7 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 		{"type": "COAST_TO_APOAPSIS", "start_time": ascent_end_time, "duration": coast_to_apoapsis},
 		{"type": "ORBITAL_INSERTION", "start_time": insertion_time, "duration": float(insertion_plan.get("duration", 0.0))}
 	]
-	if destination_index != -2:
+	if not destination_is_local:
 		mission_steps.append({"type": "TRANSFER", "start_time": insertion_end_time, "duration": float(transfer_plan.get("transfer_time", 0.0)), "departure_delta_v": float(transfer_plan.get("departure_delta_v", 0.0)), "arrival_delta_v": float(transfer_plan.get("capture_delta_v", 0.0))})
 		mission_steps.append({"type": "MIDCOURSE_CORRECTION_CHECK", "start_time": insertion_end_time + float(transfer_plan.get("transfer_time", 0.0)) * 0.5, "delta_v_reserve": correction_reserve_delta_v})
 	return {
