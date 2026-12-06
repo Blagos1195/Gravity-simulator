@@ -74,7 +74,7 @@ func _validate_all_preset_leo_missions() -> bool:
 		var capture_delta_v := float(plan.get("predicted_circularisation_delta_v", INF))
 		var available_capture_delta_v := float(plan.get("available_capture_delta_v", 0.0))
 		var passed := bool(plan.get("valid", false)) and predicted_apoapsis >= PlanetarySystem.EARTH_RADIUS + 150000.0 and available_capture_delta_v >= capture_delta_v * 1.15
-		print("PRESET PLAN %s %s apoapsis=%.1fkm capture=%.0fm/s available=%.0fm/s stages=%d" % [preset_id, "PASS" if passed else "FAIL", (predicted_apoapsis - PlanetarySystem.EARTH_RADIUS) / 1000.0, capture_delta_v, available_capture_delta_v, plan.get("stage_events", []).size()])
+		print("PRESET PLAN %s %s apoapsis=%.1fkm capture=%.0fm/s available=%.0fm/s stages=%d status=%s" % [preset_id, "PASS" if passed else "FAIL", (predicted_apoapsis - PlanetarySystem.EARTH_RADIUS) / 1000.0, capture_delta_v, available_capture_delta_v, plan.get("stage_events", []).size(), simulation.status_message])
 		if not passed:
 			all_passed = false
 			push_error("Preset %s has no feasible planned LEO ascent: %s" % [preset_id, str(plan.get("reason", "The planner could not produce a safe ascent and capture profile."))])
