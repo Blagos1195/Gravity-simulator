@@ -143,13 +143,6 @@ func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 			var attitude_radial := attitude_position.normalized()
 			var attitude_tangent := Vector2(-attitude_radial.y, attitude_radial.x)
 			var attitude_altitude := float(attitude_body.distance) - PlanetarySystem.EARTH_RADIUS
-			var attitude_relative_velocity: Vector2 = simulation.velocity - Vector2(attitude_body.velocity)
-			var attitude_tangential_speed := absf(attitude_relative_velocity.dot(attitude_tangent))
-			var attitude_surface_rotation_speed := absf(float(attitude_body.rotation_rate)) * PlanetarySystem.EARTH_RADIUS
-			var attitude_target_radius: float = PlanetarySystem.EARTH_RADIUS + simulation.autopilot_target_altitude
-			var attitude_target_speed := FlightComputer.circular_orbit_speed(attitude_target_radius, PlanetarySystem.G * PlanetarySystem.EARTH_MASS)
-			var attitude_gravity := PlanetarySystem.G * PlanetarySystem.EARTH_MASS / pow(maxf(1.0, attitude_position.length()), 2.0)
-			var attitude_twr: float = simulation._engine_thrust(attitude_altitude) / maxf(1.0, simulation._current_vehicle_mass() * attitude_gravity)
 			var attitude_pitch: float = simulation.autopilot_ascent_pitch_command
 			var attitude_direction := attitude_radial * sin(deg_to_rad(attitude_pitch)) + attitude_tangent * cos(deg_to_rad(attitude_pitch))
 			var attitude_target := attitude_direction.angle() - Vector2.UP.angle()
