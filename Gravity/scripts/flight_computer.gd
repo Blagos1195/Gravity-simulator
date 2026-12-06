@@ -555,8 +555,14 @@ static func simulated_transfer_search_precise(start_position_components: PackedF
 	var nominal_time := clampf(maxf(initial_distance / rough_speed, 3.0 * 86400.0 if target_index == -1 else 0.0), 3600.0, 30.0 * 365.25 * 86400.0)
 	var durations := [nominal_time * 0.75, nominal_time * 1.25, nominal_time * 2.5]
 	if target_index >= 0 and target_index < PLANET_TARGETS.size():
-		var start_radius := sqrt(start_position_components[0] * start_position_components[0] + start_position_components[1] * start_position_components[1])
-		var target_radius := sqrt(initial_target_components[0] * initial_target_components[0] + initial_target_components[1] * initial_target_components[1])
+		var heliocentric_states: Dictionary = PlanetarySystem.gravity_body_states(start_time)
+		var earth_heliocentric: PackedFloat64Array = heliocentric_states.get("earth_heliocentric_position_components", PackedFloat64Array([0.0, 0.0]))
+		var start_heliocentric_x := start_position_components[0] + earth_heliocentric[0]
+		var start_heliocentric_y := start_position_components[1] + earth_heliocentric[1]
+		var target_heliocentric_x := initial_target_components[0] + earth_heliocentric[0]
+		var target_heliocentric_y := initial_target_components[1] + earth_heliocentric[1]
+		var start_radius := sqrt(start_heliocentric_x * start_heliocentric_x + start_heliocentric_y * start_heliocentric_y)
+		var target_radius := sqrt(target_heliocentric_x * target_heliocentric_x + target_heliocentric_y * target_heliocentric_y)
 		var transfer_semimajor_axis := (start_radius + target_radius) * 0.5
 		if transfer_semimajor_axis > 0.0 and SUN_MU > 0.0:
 			var hohmann_time := PI * sqrt(pow(transfer_semimajor_axis, 3.0) / SUN_MU)
