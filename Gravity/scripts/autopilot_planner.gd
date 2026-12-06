@@ -335,3 +335,167 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 	return best_plan
 
 
+
+static func _body_state_at(body_name: String, time_seconds: float) -> Dictionary:
+	var states := PlanetarySystem.gravity_body_states(time_seconds)
+	for body_variant in states.get("surface_bodies", []):
+		var body: Dictionary = body_variant
+		if str(body.get("name", "")) == body_name:
+			return body
+	return {}
+
+
+static func _world_state_from_local(body_state: Dictionary, local_position: Vector2, local_velocity: Vector2) -> Dictionary:
+	if body_state.is_empty():
+		return {"valid": false}
+	var body_components: PackedFloat64Array = body_state.get("position_components", PackedFloat64Array())
+	if body_components.size() < 2:
+		return {"valid": false}
+	var body_velocity: Vector2 = body_state.get("velocity", Vector2.ZERO)
+	return {
+		"valid": true,
+		"position_components": PackedFloat64Array([body_components[0] + local_position.x, body_components[1] + local_position.y]),
+		"velocity": body_velocity + local_velocity
+	}
+
+
+static func _time_to_next_apoapsis(position: Vector2, velocity: Vector2, mu: float) -> float:
+	var orbit := FlightComputer.orbital_state(position, velocity, mu)
+	if not bool(orbit.get("bound", false)):
+		return -1.0
+	var semi_major_axis := float(orbit.get("semi_major_axis", 0.0))
+	var eccentricity := float(orbit.get("eccentricity", 0.0))
+	if semi_major_axis <= 0.0:
+		return -1.0
+	if eccentricity <= 0.000001:
+		return 0.0
+	var angular_momentum := position.cross(velocity)
+	var eccentricity_vector := Vector2(velocity.y * angular_momentum, -velocity.x * angular_momentum) / mu - position.normalized()
+	var radius := position.length()
+	var cosine_eccentric := clampf((1.0 - radius / semi_major_axis) / eccentricity, -1.0, 1.0)
+	var sine_eccentric := position.dot(velocity) / (eccentricity * sqrt(mu * semi_major_axis))
+	var eccentric_anomaly := atan2(sine_eccentric, cosine_eccentric)
+	var mean_anomaly := eccentric_anomaly - eccentricity * sin(eccentric_anomaly)
+	var mean_anomaly_to_apoapsis := PI - mean_anomaly
+	if mean_anomaly_to_apoapsis <= 0.0:
+		mean_anomaly_to_apoapsis += TAU
+	return mean_anomaly_to_apoapsis / sqrt(mu / pow(semi_major_axis, 3.0))
+
+
+static func _remaining_profile(stage_profile: Array[Dictionary], remaining_fuel: Array[float], first_stage: int) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for stage_index in range(first_stage, stage_profile.size()):
+		var stage := stage_profile[stage_index].duplicate(true)
+		stage["fuel"] = maxf(0.0, remaining_fuel[stage_index])
+		stage["thrust"] = maxf(0.0, float(stage.get("vacuum_thrust", stage.get("thrust", 0.0))))
+		result.append(stage)
+	return result
+
+
+static func plan_mission(local_position: Vector2, local_velocity: Vector2, world_position: PackedFloat64Array, world_velocity: Vector2, start_time: float, body_name: String, body_radius: float, mu: float, rotation_rate: float, target_altitude: float, stage_profile: Array[Dictionary], initial_mass: float, minimum_safe_altitude: float, destination_index: int, destination_altitude: float, speed_priority: float, safety_margin: float, rcs_available: float, rcs_capacity: float, rcs_rotation_flow: float) -> Dictionary:
+	if world_position.size() < 2 or body_name.is_empty():
+		return {"valid": false, "reason": "The launch state is incomplete."}
+	var ascent_plan := plan_ascent_trajectory(local_position, local_velocity, body_radius, mu, target_altitude, rotation_rate, body_name, stage_profile, initial_mass, minimum_safe_altitude)
+	if not bool(ascent_plan.get("valid", false)):
+		return {"valid": false, "reason": str(ascent_plan.get("reason", "No feasible ascent.")), "ascent": ascent_plan}
+	var ascent_end_time := start_time + float(ascent_plan.get("elapsed", ascent_plan.get("burnout_time", 0.0)))
+	var ascent_body_state := _body_state_at(body_name, ascent_end_time)
+	var ascent_world_state := _world_state_from_local(ascent_body_state, Vector2(ascent_plan.get("predicted_position", Vector2.ZERO)), Vector2(ascent_plan.get("predicted_velocity", Vector2.ZERO)))
+	if not bool(ascent_world_state.get("valid", false)):
+		return {"valid": false, "reason": "The launch body's predicted state could not be resolved."}
+	var ascent_local_position: Vector2 = ascent_plan.get("predicted_position", Vector2.ZERO)
+	var ascent_local_velocity: Vector2 = ascent_plan.get("predicted_velocity", Vector2.ZERO)
+	var coast_to_apoapsis := _time_to_next_apoapsis(ascent_local_position, ascent_local_velocity, mu)
+	if coast_to_apoapsis < 0.0:
+		return {"valid": false, "reason": "The planned ascent does not reach a bound parking trajectory."}
+	var coast_state := FlightComputer._propagate_wait_state(ascent_world_state.position_components, ascent_world_state.velocity, ascent_end_time, coast_to_apoapsis)
+	if not bool(coast_state.get("valid", false)):
+		return {"valid": false, "reason": str(coast_state.get("reason", "The planned coast to apoapsis is unsafe."))}
+	var insertion_time := ascent_end_time + coast_to_apoapsis
+	var insertion_body_state := _body_state_at(body_name, insertion_time)
+	var insertion_position_components: PackedFloat64Array = coast_state.position_components
+	var insertion_body_components: PackedFloat64Array = insertion_body_state.get("position_components", PackedFloat64Array())
+	if insertion_body_components.size() < 2:
+		return {"valid": false, "reason": "The parking body's state is unavailable at insertion."}
+	var insertion_local_position := Vector2(insertion_position_components[0] - insertion_body_components[0], insertion_position_components[1] - insertion_body_components[1])
+	var insertion_local_velocity: Vector2 = coast_state.velocity - Vector2(insertion_body_state.get("velocity", Vector2.ZERO))
+	var insertion_profile := _remaining_profile(stage_profile, ascent_plan.get("remaining_fuel", []), int(ascent_plan.get("next_stage_index", 0)))
+	if insertion_profile.is_empty():
+		return {"valid": false, "reason": "The ascent consumes every powered stage before orbital insertion."}
+	var insertion_mass := float(ascent_plan.get("remaining_mass", initial_mass))
+	var insertion_plan := finite_burn_circularization_plan_staged(insertion_local_position, insertion_local_velocity, mu, body_radius + target_altitude, insertion_profile, insertion_mass, 1.0 if insertion_local_position.cross(insertion_local_velocity) >= 0.0 else -1.0)
+	if not bool(insertion_plan.get("valid", false)):
+		return {"valid": false, "reason": str(insertion_plan.get("reason", "No feasible orbital insertion burn.")), "ascent": ascent_plan}
+	var insertion_end_time := insertion_time + float(insertion_plan.get("duration", 0.0))
+	var insertion_end_body := _body_state_at(body_name, insertion_end_time)
+	var insertion_end_world := _world_state_from_local(insertion_end_body, Vector2(insertion_plan.get("predicted_position", insertion_local_position)), Vector2(insertion_plan.get("predicted_velocity", insertion_local_velocity)))
+	if not bool(insertion_end_world.get("valid", false)):
+		return {"valid": false, "reason": "The post-insertion vehicle state could not be resolved."}
+	var transfer_plan: Dictionary = {}
+	var transfer_budget := 0.0
+	var transfer_profile := _remaining_profile(insertion_profile, insertion_plan.get("remaining_fuel", []), int(insertion_plan.get("next_stage_index", 0)))
+	var transfer_fuel: Array[float] = []
+	for stage in transfer_profile:
+		transfer_fuel.append(float(stage.get("fuel", 0.0)))
+	transfer_budget = _remaining_stage_delta_v(transfer_profile, transfer_fuel, 0, float(insertion_plan.get("remaining_mass", insertion_mass))) * (1.0 - clampf(safety_margin, 0.0, 0.4))
+	if destination_index != -2:
+		if transfer_budget <= 0.0:
+			return {"valid": false, "reason": "No propellant remains for the destination transfer after reaching parking orbit.", "ascent": ascent_plan, "insertion": insertion_plan}
+		transfer_plan = FlightComputer.simulated_transfer_search_precise(insertion_end_world.position_components, insertion_end_world.velocity, insertion_end_time, destination_index, transfer_budget, speed_priority, true, destination_altitude)
+		if bool(transfer_plan.get("valid", false)):
+			var refined_transfer := FlightComputer.simulated_transfer_search_precise(insertion_end_world.position_components, insertion_end_world.velocity, insertion_end_time, destination_index, transfer_budget, speed_priority, false, destination_altitude, transfer_plan)
+			if bool(refined_transfer.get("valid", false)) and float(refined_transfer.get("search_score", INF)) < float(transfer_plan.get("search_score", INF)):
+				transfer_plan = refined_transfer
+		if not bool(transfer_plan.get("valid", false)):
+			return {"valid": false, "reason": "The ascent and insertion are feasible, but no destination transfer fits the remaining propellant: " + str(transfer_plan.get("reason", "No transfer candidate.")), "ascent": ascent_plan, "insertion": insertion_plan}
+		transfer_plan["target_id"] = destination_index
+		transfer_plan["target_altitude"] = destination_altitude
+		transfer_plan["planned_at_time"] = insertion_end_time
+		transfer_plan["planned_position"] = Vector2(insertion_end_world.position_components[0], insertion_end_world.position_components[1])
+		transfer_plan["planned_velocity"] = insertion_end_world.velocity
+		transfer_plan["departure_time_seconds"] = insertion_end_time
+	var planned_burn_count := 2 if destination_index == -2 else 4
+	var estimated_attitude_seconds := float(planned_burn_count) * 90.0
+	var estimated_rcs_required := estimated_attitude_seconds * maxf(0.0, rcs_rotation_flow) * 1.5
+	var rcs_reserve := maxf(rcs_capacity * 0.5, estimated_rcs_required)
+	var resource_summary := {
+		"ascent_fuel_used": maxf(0.0, _sum_fuel(stage_profile) - _sum_fuel(ascent_plan.get("remaining_fuel", []))),
+		"insertion_fuel_used": maxf(0.0, _sum_fuel(ascent_plan.get("remaining_fuel", [])) - _sum_fuel(insertion_plan.get("remaining_fuel", []))),
+		"transfer_delta_v_available": transfer_budget,
+		"transfer_delta_v_required": float(transfer_plan.get("total_delta_v", 0.0)),
+		"transfer_delta_v_margin": maxf(0.0, transfer_budget - float(transfer_plan.get("total_delta_v", 0.0))),
+		"rcs_available": rcs_available,
+		"rcs_required_estimate": estimated_rcs_required,
+		"rcs_reserve": rcs_reserve,
+		"rcs_sufficient": rcs_available >= rcs_reserve
+	}
+	return {
+		"valid": true,
+		"body_name": body_name,
+		"destination_index": destination_index,
+		"target_altitude": target_altitude,
+		"planned_at_time": start_time,
+		"ascent": ascent_plan,
+		"insertion": insertion_plan,
+		"transfer": transfer_plan,
+		"ascent_end_time": ascent_end_time,
+		"insertion_time": insertion_time,
+		"insertion_end_time": insertion_end_time,
+		"resource_summary": resource_summary,
+		"steps": [
+			{"type": "ASCENT", "start_time": start_time, "duration": float(ascent_plan.get("elapsed", 0.0)), "stage_events": ascent_plan.get("stage_events", [])},
+			{"type": "COAST_TO_APOAPSIS", "start_time": ascent_end_time, "duration": coast_to_apoapsis},
+			{"type": "ORBITAL_INSERTION", "start_time": insertion_time, "duration": float(insertion_plan.get("duration", 0.0))},
+			{"type": "TRANSFER", "start_time": insertion_end_time, "duration": float(transfer_plan.get("transfer_time", 0.0)), "departure_delta_v": float(transfer_plan.get("departure_delta_v", 0.0)), "arrival_delta_v": float(transfer_plan.get("capture_delta_v", 0.0))}
+		]
+	}
+
+
+static func _sum_fuel(values: Variant) -> float:
+	var total := 0.0
+	if values is Array:
+		for value in values:
+			total += maxf(0.0, float(value))
+	return total
+
+
