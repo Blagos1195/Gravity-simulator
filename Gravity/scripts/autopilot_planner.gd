@@ -157,6 +157,10 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 	var final_pitches := [0.0, 8.0]
 	var best_score := INF
 	var best_plan: Dictionary = {}
+	var evaluated_candidates := 0
+	var collision_candidates := 0
+	var unbound_candidates := 0
+	var capture_reserve_rejections := 0
 	var direction_sign := 1.0
 	if position.cross(velocity) < 0.0:
 		direction_sign = -1.0
@@ -166,6 +170,7 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 				continue
 			for exponent in turn_exponents:
 				for final_pitch in final_pitches:
+					evaluated_candidates += 1
 					var candidate_position := position
 					var candidate_velocity := velocity
 					var candidate_mass := initial_mass
@@ -277,9 +282,11 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 						if elapsed > maximum_burn_time:
 							break
 					if collided:
+						collision_candidates += 1
 						continue
 					var final_orbit := FlightComputer.orbital_state(candidate_position, candidate_velocity, mu)
 					if not bool(final_orbit.get("bound", false)):
+						unbound_candidates += 1
 						continue
 					var apoapsis := float(final_orbit.get("apoapsis", 0.0))
 					var periapsis := float(final_orbit.get("periapsis", 0.0))
@@ -307,6 +314,7 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 						if final_stage_index < stage_profile.size() - 1:
 							final_capture_mass = maxf(1.0, final_capture_mass - maxf(0.0, float(final_stage_data.get("dry_mass", 0.0))))
 					if available_capture_delta_v < capture_delta_v * 1.15:
+						capture_reserve_rejections += 1
 						continue
 					var score := apoapsis_error + periapsis_penalty + capture_delta_v * 100.0 + elapsed * 2.0
 					if score < best_score:
@@ -333,7 +341,7 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 							"search_score": score
 						}
 	if best_plan.is_empty():
-		return {"valid": false, "reason": "No candidate ascent produced a bound orbit with the available stages and propellant."}
+		return {"valid": false, "reason": "No feasible ascent candidate. evaluated=%d collision=%d unbound=%d capture_reserve=%d." % [evaluated_candidates, collision_candidates, unbound_candidates, capture_reserve_rejections]}
 	return best_plan
 
 
