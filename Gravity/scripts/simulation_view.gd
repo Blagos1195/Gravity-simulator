@@ -119,6 +119,8 @@ var autopilot_safety_margin := 0.10
 var autopilot_transfer_direction := 1.0
 var autopilot_arrival_burn_vector := Vector2.ZERO
 var autopilot_burn_direction := Vector2.ZERO
+var autopilot_finite_burn_time_remaining := 0.0
+var autopilot_finite_burn_direction_sign := 1.0
 var autopilot_route_nodes: Array[Dictionary] = []
 var autopilot_route_node_index := 0
 var manual_burn_tracking_enabled := false
@@ -1409,20 +1411,21 @@ func _physics_step(dt: float) -> void:
 	engine_impulse = engine_impulse.rotated(average_rotation_angle)
 	if manual_burn_tracking_enabled and not autopilot_enabled and thrust_delta_v > 0.0:
 		manual_burn_accumulated_vector += engine_impulse
-	if autopilot_enabled and autopilot_phase in ["CIRCULARISE_BURN", "TRANSFER_BURN", "ARRIVAL_CAPTURE_BURN", "MANEUVER_BURN", "ROUTE_BURN"] and thrust_delta_v > 0.0:
+	if autopilot_enabled and autopilot_phase == "CIRCULARISE_BURN" and thrust_delta_v > 0.0:
+		autopilot_finite_burn_time_remaining = maxf(0.0, autopilot_finite_burn_time_remaining - dt)
+		if autopilot_finite_burn_time_remaining <= 0.0001:
+			thrust_key_down = false
+			var apsis_body := _nearest_body_state(rocket_position, rocket_position_precise)
+			autopilot_apsis_correction_armed = false
+			autopilot_apsis_correction_angle = apsis_body.relative_position.angle()
+			autopilot_phase = "COAST_TO_TARGET"
+			status_message = "AUTOPILOT  •  FINITE CIRCULARISATION BURN COMPLETE"
+	if autopilot_enabled and autopilot_phase in ["TRANSFER_BURN", "ARRIVAL_CAPTURE_BURN", "MANEUVER_BURN", "ROUTE_BURN"] and thrust_delta_v > 0.0:
 		var delivered_delta_v := thrust_delta_v
-		if autopilot_phase == "CIRCULARISE_BURN" and engine_impulse.length_squared() > 0.000001:
-			delivered_delta_v *= maxf(0.0, engine_impulse.normalized().dot(autopilot_burn_direction))
 		autopilot_burn_remaining = maxf(0.0, autopilot_burn_remaining - delivered_delta_v)
 		if autopilot_burn_remaining <= FlightComputer.BURN_COMPLETION_TOLERANCE:
 			thrust_key_down = false
-			if autopilot_phase == "CIRCULARISE_BURN":
-				var apsis_body := _nearest_body_state(rocket_position, rocket_position_precise)
-				autopilot_apsis_correction_armed = false
-				autopilot_apsis_correction_angle = apsis_body.relative_position.angle()
-				autopilot_phase = "COAST_TO_TARGET"
-				status_message = "AUTOPILOT  •  COASTING TO TARGET ORBIT"
-			elif autopilot_phase == "TRANSFER_BURN":
+			if autopilot_phase == "TRANSFER_BURN":
 				autopilot_transfer_start_time = sim_time
 				autopilot_phase = "TRANSFER_COAST"
 			elif autopilot_phase == "ARRIVAL_CAPTURE_BURN":
@@ -2608,25 +2611,13 @@ func _update_guidance(dt: float) -> void:
 				else:
 					_fail_autopilot("TARGET PERIAPSIS IS BELOW THE BODY")
 			"CIRCULARISE_BURN":
-				var correction_plan: Dictionary = FlightComputer.target_radius_burn(guidance_position, guidance_velocity, target_radius, G * float(guidance_body.mass))
-				if not bool(correction_plan.get("valid", false)):
-					thrust_key_down = false
-					_fail_autopilot("ORBIT RECOVERY BECAME UNSTABLE")
-				else:
-					var correction_vector: Vector2 = correction_plan.get("burn_vector", Vector2.ZERO)
-					var correction_delta_v := correction_vector.length()
-					if correction_delta_v <= FlightComputer.BURN_COMPLETION_TOLERANCE:
-						thrust_key_down = false
-						autopilot_burn_remaining = 0.0
-						autopilot_apsis_correction_armed = false
-						autopilot_apsis_correction_angle = guidance_position.angle()
-						autopilot_phase = "COAST_TO_TARGET"
-					else:
-						autopilot_burn_direction = correction_vector.normalized()
-						status_message = "AUTOPILOT  •  CIRCULARISING  %.0f M/S" % autopilot_burn_remaining
-						thrust_key_down = propellant_available and autopilot_burn_remaining > FlightComputer.BURN_COMPLETION_TOLERANCE
-						if not propellant_available and stage_index >= rocket_stages.size() - 1:
-							_fail_autopilot("OUT OF PROPELLANT DURING CIRCULARISATION")
+				var burn_radial := guidance_position.normalized()
+				var burn_tangent := Vector2(-burn_radial.y, burn_radial.x) * autopilot_finite_burn_direction_sign
+				autopilot_burn_direction = burn_tangent
+				status_message = "AUTOPILOT  •  FINITE CIRCULARISATION BURN  •  %.1f S" % autopilot_finite_burn_time_remaining
+				thrust_key_down = propellant_available and autopilot_finite_burn_time_remaining > 0.0001
+				if not propellant_available and stage_index >= rocket_stages.size() - 1:
+					_fail_autopilot("OUT OF PROPELLANT DURING CIRCULARISATION")
 			"CIRCULARISE":
 				status_message = "AUTOPILOT  •  ORBITAL CIRCULARISATION"
 				var target_orbit_plan: Dictionary = FlightComputer.target_radius_burn(guidance_position, guidance_velocity, target_radius, G * float(guidance_body.mass))
@@ -2650,15 +2641,29 @@ func _update_guidance(dt: float) -> void:
 						autopilot_phase = "COMPLETE"
 						autopilot_complete = true
 				else:
-					autopilot_burn_direction = target_burn_vector.normalized()
-					autopilot_burn_remaining = target_burn_delta_v
-					if target_burn_delta_v <= FlightComputer.BURN_COMPLETION_TOLERANCE:
+					var active_stage_data := _active_stage_data()
+					var active_flow := float(active_stage_data.get("flow", 0.0)) * float(active_stage_data.get("engine_count", 1))
+					var available_burn_propellant := fuel if not infinite_weightless_fuel else maxf(fuel, float(active_stage_data.get("fuel_capacity", 0.0)))
+					var finite_burn_plan := FlightComputer.finite_burn_circularization_plan(
+						guidance_position,
+						guidance_velocity,
+						G * float(guidance_body.mass),
+						target_radius,
+						_engine_thrust(altitude),
+						_current_vehicle_mass(),
+						active_flow,
+						available_burn_propellant,
+						1.0 if target_burn_vector.dot(tangent) >= 0.0 else -1.0
+					)
+					if not bool(finite_burn_plan.get("valid", false)) or float(finite_burn_plan.get("duration", 0.0)) <= 0.0001:
 						thrust_key_down = false
-						autopilot_apsis_correction_armed = false
-						autopilot_apsis_correction_angle = guidance_position.angle()
-						autopilot_phase = "COAST_TO_TARGET"
+						_fail_autopilot("NO FEASIBLE FINITE CIRCULARISATION BURN  •  " + str(finite_burn_plan.get("reason", "The available engine cannot complete the planned orbit correction.")))
 					else:
+						autopilot_finite_burn_time_remaining = float(finite_burn_plan.get("duration", 0.0))
+						autopilot_finite_burn_direction_sign = 1.0 if target_burn_vector.dot(tangent) >= 0.0 else -1.0
+						autopilot_burn_direction = tangent * autopilot_finite_burn_direction_sign
 						autopilot_phase = "CIRCULARISE_BURN"
+						status_message = "AUTOPILOT  •  FINITE BURN PLANNED  •  %.1F S  •  %.0F M/S" % [autopilot_finite_burn_time_remaining, float(finite_burn_plan.get("delta_v", 0.0))]
 
 			"PLAN_TRANSFER":
 				thrust_key_down = false
