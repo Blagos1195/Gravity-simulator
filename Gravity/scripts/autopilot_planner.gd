@@ -708,6 +708,14 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 		"gimballed_engine_available": has_gimballed_engine,
 		"maximum_gimbal_angle_deg": maximum_gimbal_angle
 	}
+	var mission_steps: Array[Dictionary] = [
+		{"type": "ASCENT", "start_time": start_time, "duration": float(ascent_plan.get("elapsed", 0.0)), "stage_events": ascent_plan.get("stage_events", [])},
+		{"type": "COAST_TO_APOAPSIS", "start_time": ascent_end_time, "duration": coast_to_apoapsis},
+		{"type": "ORBITAL_INSERTION", "start_time": insertion_time, "duration": float(insertion_plan.get("duration", 0.0))}
+	]
+	if destination_index != -2:
+		mission_steps.append({"type": "TRANSFER", "start_time": insertion_end_time, "duration": float(transfer_plan.get("transfer_time", 0.0)), "departure_delta_v": float(transfer_plan.get("departure_delta_v", 0.0)), "arrival_delta_v": float(transfer_plan.get("capture_delta_v", 0.0))})
+		mission_steps.append({"type": "MIDCOURSE_CORRECTION_CHECK", "start_time": insertion_end_time + float(transfer_plan.get("transfer_time", 0.0)) * 0.5, "delta_v_reserve": correction_reserve_delta_v})
 	return {
 		"valid": true,
 		"body_name": body_name,
@@ -721,13 +729,7 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 		"insertion_time": insertion_time,
 		"insertion_end_time": insertion_end_time,
 		"resource_summary": resource_summary,
-		"steps": [
-			{"type": "ASCENT", "start_time": start_time, "duration": float(ascent_plan.get("elapsed", 0.0)), "stage_events": ascent_plan.get("stage_events", [])},
-			{"type": "COAST_TO_APOAPSIS", "start_time": ascent_end_time, "duration": coast_to_apoapsis},
-			{"type": "ORBITAL_INSERTION", "start_time": insertion_time, "duration": float(insertion_plan.get("duration", 0.0))},
-			{"type": "TRANSFER", "start_time": insertion_end_time, "duration": float(transfer_plan.get("transfer_time", 0.0)), "departure_delta_v": float(transfer_plan.get("departure_delta_v", 0.0)), "arrival_delta_v": float(transfer_plan.get("capture_delta_v", 0.0))},
-			{"type": "MIDCOURSE_CORRECTION_CHECK", "start_time": insertion_end_time + float(transfer_plan.get("transfer_time", 0.0)) * 0.5, "delta_v_reserve": correction_reserve_delta_v}
-		]
+"steps": mission_steps
 	}
 
 
