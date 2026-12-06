@@ -19,14 +19,16 @@ static func _initial_resource_state(stage_profile: Array[Dictionary]) -> Array:
 	return result
 
 
-static func _active_stage_engine_state(stage: Dictionary, remaining_resources: Array) -> Dictionary:
+static func _active_stage_engine_state(stage: Dictionary, remaining_resources: Array, pressure_ratio: float = 0.0) -> Dictionary:
 	var groups: Array = stage.get("engine_groups", [])
 	if groups.is_empty():
 		var fuel := float(remaining_resources[0]) if not remaining_resources.is_empty() else maxf(0.0, float(stage.get("fuel", 0.0)))
 		var flow := maxf(0.0, float(stage.get("flow", 0.0)))
-		var thrust := maxf(0.0, float(stage.get("vacuum_thrust", stage.get("thrust", 0.0))))
-		return {"thrust": thrust if fuel > 0.000001 else 0.0, "flow": flow if fuel > 0.000001 else 0.0, "time_to_empty": fuel / flow if fuel > 0.000001 and flow > 0.0 else INF}
-	var total_thrust := 0.0
+		var vacuum_thrust := maxf(0.0, float(stage.get("vacuum_thrust", stage.get("thrust", 0.0))))
+		var sea_level_thrust := maxf(0.0, float(stage.get("sea_level_thrust", vacuum_thrust)))
+		return {"thrust": lerpf(vacuum_thrust, sea_level_thrust, clampf(pressure_ratio, 0.0, 1.0)) if fuel > 0.000001 else 0.0, "vacuum_thrust": vacuum_thrust if fuel > 0.000001 else 0.0, "sea_level_thrust": sea_level_thrust if fuel > 0.000001 else 0.0, "flow": flow if fuel > 0.000001 else 0.0, "time_to_empty": fuel / flow if fuel > 0.000001 and flow > 0.0 else INF}
+	var total_vacuum_thrust := 0.0
+	var total_sea_level_thrust := 0.0
 	var total_flow := 0.0
 	var time_to_empty := INF
 	for group_index in range(groups.size()):
@@ -35,10 +37,11 @@ static func _active_stage_engine_state(stage: Dictionary, remaining_resources: A
 		var flow := maxf(0.0, float(group.get("flow", 0.0)))
 		if fuel <= 0.000001 or flow <= 0.0:
 			continue
-		total_thrust += maxf(0.0, float(group.get("vacuum_thrust", group.get("thrust", 0.0))))
+		total_vacuum_thrust += maxf(0.0, float(group.get("vacuum_thrust", group.get("thrust", 0.0))))
+		total_sea_level_thrust += maxf(0.0, float(group.get("sea_level_thrust", group.get("vacuum_thrust", group.get("thrust", 0.0))))
 		total_flow += flow
 		time_to_empty = minf(time_to_empty, fuel / flow)
-	return {"thrust": total_thrust, "flow": total_flow, "time_to_empty": time_to_empty}
+	return {"thrust": lerpf(total_vacuum_thrust, total_sea_level_thrust, clampf(pressure_ratio, 0.0, 1.0)), "vacuum_thrust": total_vacuum_thrust, "sea_level_thrust": total_sea_level_thrust, "flow": total_flow, "time_to_empty": time_to_empty}
 
 
 static func _consume_stage_resources(stage: Dictionary, remaining_resources: Array, elapsed: float) -> Array:
