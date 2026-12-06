@@ -454,6 +454,8 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 						}
 	if best_plan.is_empty():
 		return {"valid": false, "reason": "No feasible ascent candidate. evaluated=%d collision=%d unbound=%d capture_reserve=%d best_apoapsis=%.0f best_periapsis=%.0f capture=%.1f available=%.1f." % [evaluated_candidates, collision_candidates, unbound_candidates, capture_reserve_rejections, best_capture_apoapsis, best_capture_periapsis, best_capture_required, best_capture_available]}
+	best_plan["initial_position"] = position
+	best_plan["initial_velocity"] = velocity
 	return best_plan
 
 
@@ -527,10 +529,25 @@ static func _remaining_profile(stage_profile: Array[Dictionary], remaining_fuel:
 	return result
 
 
-static func plan_mission(local_position: Vector2, local_velocity: Vector2, world_position: PackedFloat64Array, world_velocity: Vector2, start_time: float, body_name: String, body_radius: float, mu: float, rotation_rate: float, target_altitude: float, stage_profile: Array[Dictionary], initial_mass: float, minimum_safe_altitude: float, destination_index: int, destination_altitude: float, speed_priority: float, safety_margin: float, rcs_available: float, rcs_capacity: float, rcs_rotation_flow: float, initial_rotation_angle: float, initial_angular_velocity: float) -> Dictionary:
+static func plan_mission(local_position: Vector2, local_velocity: Vector2, world_position: PackedFloat64Array, world_velocity: Vector2, start_time: float, body_name: String, body_radius: float, mu: float, rotation_rate: float, target_altitude: float, stage_profile: Array[Dictionary], initial_mass: float, minimum_safe_altitude: float, destination_index: int, destination_altitude: float, speed_priority: float, safety_margin: float, rcs_available: float, rcs_capacity: float, rcs_rotation_flow: float, initial_rotation_angle: float, initial_angular_velocity: float, existing_ascent_plan: Dictionary = {}) -> Dictionary:
 	if world_position.size() < 2 or body_name.is_empty():
 		return {"valid": false, "reason": "The launch state is incomplete."}
-	var ascent_plan := plan_ascent_trajectory(local_position, local_velocity, body_radius, mu, target_altitude, rotation_rate, body_name, stage_profile, initial_mass, minimum_safe_altitude)
+	var ascent_plan: Dictionary
+	if bool(existing_ascent_plan.get("valid", false)):
+		ascent_plan = existing_ascent_plan.duplicate(true)
+		var original_position: Vector2 = ascent_plan.get("initial_position", Vector2.ZERO)
+		var original_velocity: Vector2 = ascent_plan.get("initial_velocity", Vector2.ZERO)
+		if original_position.length_squared() <= 1.0:
+			return {"valid": false, "reason": "The stored ascent plan has no initial reference state."}
+		var rotation_delta := angle_difference(original_position.angle(), local_position.angle())
+		if original_velocity.rotated(rotation_delta).distance_to(local_velocity) > 100.0:
+			return {"valid": false, "reason": "The vehicle's launch velocity changed beyond the stored ascent plan's rebase tolerance."}
+		ascent_plan["predicted_position"] = Vector2(ascent_plan.get("predicted_position", Vector2.ZERO)).rotated(rotation_delta)
+		ascent_plan["predicted_velocity"] = Vector2(ascent_plan.get("predicted_velocity", Vector2.ZERO)).rotated(rotation_delta)
+		ascent_plan["initial_position"] = local_position
+		ascent_plan["initial_velocity"] = local_velocity
+	else:
+		ascent_plan = plan_ascent_trajectory(local_position, local_velocity, body_radius, mu, target_altitude, rotation_rate, body_name, stage_profile, initial_mass, minimum_safe_altitude)
 	if not bool(ascent_plan.get("valid", false)):
 		return {"valid": false, "reason": str(ascent_plan.get("reason", "No feasible ascent.")), "ascent": ascent_plan}
 	var ascent_end_time := start_time + float(ascent_plan.get("elapsed", ascent_plan.get("burnout_time", 0.0)))
