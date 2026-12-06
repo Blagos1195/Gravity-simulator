@@ -139,6 +139,7 @@ var autopilot_finite_burn_time_remaining := 0.0
 var autopilot_finite_burn_direction_sign := 1.0
 var autopilot_ascent_plan: Dictionary = {}
 var autopilot_mission_plan: Dictionary = {}
+var autopilot_resource_warning_dialog: ConfirmationDialog
 var autopilot_insertion_plan_loaded := false
 var autopilot_ascent_max_altitude := 0.0
 var autopilot_ascent_thread: Thread
@@ -2617,6 +2618,45 @@ func _poll_autopilot_ascent_search() -> void:
 	var resources: Dictionary = plan.get("resource_summary", {})
 	var rcs_status := "RCS %.0f%% AVAILABLE" % (100.0 * float(resources.get("rcs_available", 0.0)) / maxf(1.0, _remaining_rcs_propellant_capacity()))
 	status_message = "AUTOPILOT  •  FULL MISSION PLAN READY  •  APOAPSIS %.0f KM  •  INSERTION %.0f M/S  •  %s" % [float(autopilot_ascent_plan.get("predicted_apoapsis", 0.0)) / 1000.0, float(autopilot_ascent_plan.get("predicted_circularisation_delta_v", 0.0)), rcs_status]
+	if not bool(resources.get("rcs_sufficient", true)):
+		_show_autopilot_resource_warning(resources)
+		return
+
+func _show_autopilot_resource_warning(resources: Dictionary) -> void:
+	if autopilot_resource_warning_dialog != null and is_instance_valid(autopilot_resource_warning_dialog):
+		return
+	var available := float(resources.get("rcs_available", 0.0))
+	var required := float(resources.get("rcs_required_estimate", 0.0))
+	var reserve := float(resources.get("rcs_reserve", 0.0))
+	autopilot_resource_warning_dialog = ConfirmationDialog.new()
+	autopilot_resource_warning_dialog.title = "AUTOPILOT RCS RESERVE WARNING"
+	autopilot_resource_warning_dialog.dialog_text = "The planned route may use more RCS propellant than is available above the conservative reserve.\n\nEstimated route use: %.1f kg\nRequired reserve: %.1f kg\nAvailable: %.1f kg\n\nProceeding may leave insufficient RCS for later attitude control or docking." % [required, reserve, available]
+	autopilot_resource_warning_dialog.get_ok_button().text = "Proceed anyway"
+	autopilot_resource_warning_dialog.get_cancel_button().text = "Cancel autopilot"
+	autopilot_resource_warning_dialog.exclusive = false
+	autopilot_resource_warning_dialog.confirmed.connect(_confirm_autopilot_resource_override)
+	autopilot_resource_warning_dialog.canceled.connect(_cancel_autopilot_resource_warning)
+	add_child(autopilot_resource_warning_dialog)
+	autopilot_phase = "RESOURCE_CONFIRMATION"
+	status_message = "AUTOPILOT  •  WAITING FOR RCS RESERVE CONFIRMATION"
+	autopilot_resource_warning_dialog.popup_centered()
+
+
+func _confirm_autopilot_resource_override() -> void:
+	if autopilot_resource_warning_dialog != null and is_instance_valid(autopilot_resource_warning_dialog):
+		autopilot_resource_warning_dialog.queue_free()
+	autopilot_resource_warning_dialog = null
+	if autopilot_phase == "RESOURCE_CONFIRMATION":
+		autopilot_phase = "ASCENT"
+		status_message = "AUTOPILOT  •  RCS RESERVE OVERRIDE ACCEPTED"
+
+
+func _cancel_autopilot_resource_warning() -> void:
+	if autopilot_resource_warning_dialog != null and is_instance_valid(autopilot_resource_warning_dialog):
+		autopilot_resource_warning_dialog.queue_free()
+	autopilot_resource_warning_dialog = null
+	_fail_autopilot("MISSION CANCELLED BY USER AFTER RCS RESERVE WARNING")
+
 
 func _start_autopilot_circularisation_search(position_snapshot: Vector2, velocity_snapshot: Vector2, mu_snapshot: float, target_radius_snapshot: float, stage_profile_snapshot: Array[Dictionary], mass_snapshot: float, direction_sign_snapshot: float) -> void:
 	if autopilot_circularisation_thread != null and autopilot_circularisation_thread.is_started():
@@ -2956,6 +2996,9 @@ func _update_guidance(dt: float) -> void:
 						1.0 if target_burn_vector.dot(tangent) >= 0.0 else -1.0
 					)
 
+			"RESOURCE_CONFIRMATION":
+				thrust_key_down = false
+				status_message = "AUTOPILOT  •  WAITING FOR RCS RESERVE CONFIRMATION"
 			"PLANNING_ASCENT":
 				thrust_key_down = false
 				status_message = "AUTOPILOT  •  PLANNING MULTI-STAGE ASCENT"
