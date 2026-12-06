@@ -45,8 +45,8 @@ class TransferPlanWorker extends RefCounted:
 class CircularisationPlanWorker extends RefCounted:
 	const FlightComputer = preload("res://scripts/flight_computer.gd")
 
-	func calculate(request_id: int, position_snapshot: Vector2, velocity_snapshot: Vector2, mu_snapshot: float, target_radius_snapshot: float, thrust_snapshot: float, mass_snapshot: float, flow_snapshot: float, propellant_snapshot: float, direction_sign_snapshot: float) -> Dictionary:
-		var plan := FlightComputer.finite_burn_circularization_plan(position_snapshot, velocity_snapshot, mu_snapshot, target_radius_snapshot, thrust_snapshot, mass_snapshot, flow_snapshot, propellant_snapshot, direction_sign_snapshot)
+	func calculate(request_id: int, position_snapshot: Vector2, velocity_snapshot: Vector2, mu_snapshot: float, target_radius_snapshot: float, stage_profile_snapshot: Array[Dictionary], mass_snapshot: float, direction_sign_snapshot: float) -> Dictionary:
+		var plan := FlightComputer.finite_burn_circularization_plan_staged(position_snapshot, velocity_snapshot, mu_snapshot, target_radius_snapshot, stage_profile_snapshot, mass_snapshot, direction_sign_snapshot)
 		return {"request_id": request_id, "plan": plan}
 
 
@@ -2426,7 +2426,7 @@ func _exit_tree() -> void:
 	if autopilot_circularisation_thread != null and autopilot_circularisation_thread.is_started():
 		autopilot_circularisation_thread.wait_to_finish()
 
-func _start_autopilot_circularisation_search(position_snapshot: Vector2, velocity_snapshot: Vector2, mu_snapshot: float, target_radius_snapshot: float, thrust_snapshot: float, mass_snapshot: float, flow_snapshot: float, propellant_snapshot: float, direction_sign_snapshot: float) -> void:
+func _start_autopilot_circularisation_search(position_snapshot: Vector2, velocity_snapshot: Vector2, mu_snapshot: float, target_radius_snapshot: float, stage_profile_snapshot: Array[Dictionary], mass_snapshot: float, direction_sign_snapshot: float) -> void:
 	if autopilot_circularisation_thread != null and autopilot_circularisation_thread.is_started():
 		return
 	autopilot_circularisation_request_id += 1
@@ -2434,7 +2434,7 @@ func _start_autopilot_circularisation_search(position_snapshot: Vector2, velocit
 	autopilot_circularisation_context = {"request_id": request_id, "position": position_snapshot, "velocity": velocity_snapshot, "target_radius": target_radius_snapshot}
 	autopilot_circularisation_worker = CircularisationPlanWorker.new()
 	autopilot_circularisation_thread = Thread.new()
-	var start_error := autopilot_circularisation_thread.start(Callable(autopilot_circularisation_worker, "calculate").bind(request_id, position_snapshot, velocity_snapshot, mu_snapshot, target_radius_snapshot, thrust_snapshot, mass_snapshot, flow_snapshot, propellant_snapshot, direction_sign_snapshot))
+	var start_error := autopilot_circularisation_thread.start(Callable(autopilot_circularisation_worker, "calculate").bind(request_id, position_snapshot, velocity_snapshot, mu_snapshot, target_radius_snapshot, stage_profile_snapshot, mass_snapshot, direction_sign_snapshot))
 	if start_error != OK:
 		autopilot_circularisation_thread = null
 		autopilot_circularisation_worker = null
@@ -2708,18 +2708,26 @@ func _update_guidance(dt: float) -> void:
 						autopilot_phase = "COMPLETE"
 						autopilot_complete = true
 				else:
-					var active_stage_data := _active_stage_data()
-					var active_flow := float(active_stage_data.get("flow", 0.0)) * float(active_stage_data.get("engine_count", 1))
-					var available_burn_propellant := fuel if not infinite_weightless_fuel else maxf(fuel, float(active_stage_data.get("fuel_capacity", 0.0)))
+					var burn_stage_profiles: Array[Dictionary] = []
+					for burn_stage_index in range(stage_index, rocket_stages.size()):
+						var burn_stage: Dictionary = rocket_stages[burn_stage_index]
+						var engine_count := float(burn_stage.get("engine_count", 1))
+						var stage_thrust := _engine_thrust(altitude) if burn_stage_index == stage_index else float(burn_stage.get("vacuum_thrust", burn_stage.get("thrust", 0.0))) * engine_count
+						var stage_flow := float(burn_stage.get("flow", 0.0)) * engine_count
+						var stage_propellant := fuel if burn_stage_index == stage_index and not infinite_weightless_fuel else (infinite_fuel_stage_remaining if burn_stage_index == stage_index else (stage_fuel_remaining[burn_stage_index] if burn_stage_index < stage_fuel_remaining.size() else float(burn_stage.get("fuel_capacity", 0.0))))
+						burn_stage_profiles.append({
+							"thrust": stage_thrust,
+							"flow": stage_flow,
+							"fuel": stage_propellant,
+							"dry_mass": RocketDesign.stage_total_dry_mass(burn_stage)
+						})
 					_start_autopilot_circularisation_search(
 						guidance_position,
 						guidance_velocity,
 						G * float(guidance_body.mass),
 						target_radius,
-						_engine_thrust(altitude),
+						burn_stage_profiles,
 						_current_vehicle_mass(),
-						active_flow,
-						available_burn_propellant,
 						1.0 if target_burn_vector.dot(tangent) >= 0.0 else -1.0
 					)
 
