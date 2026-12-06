@@ -1487,7 +1487,7 @@ func _physics_step(dt: float) -> void:
 		var burn_orbit_error := absf(burn_periapsis - autopilot_circularisation_target_periapsis) + absf(burn_apoapsis - autopilot_circularisation_target_apoapsis)
 		var burn_orbit_tolerance := maxf(5000.0, autopilot_target_altitude * 0.001)
 		var burn_safe_altitude := FlightComputer.minimum_safe_orbit_altitude(str(burn_body.name), float(burn_body.radius))
-		var orbit_error_increased := burn_orbit_error > autopilot_circularisation_best_orbit_error + burn_orbit_tolerance
+		var orbit_error_increased := burn_orbit_error > autopilot_circularisation_best_orbit_error + 500.0
 		if burn_orbit_error < autopilot_circularisation_best_orbit_error:
 			autopilot_circularisation_best_orbit_error = burn_orbit_error
 		if bool(burn_orbit.get("bound", false)) and ((burn_periapsis > float(burn_body.radius) + burn_safe_altitude and burn_orbit_error <= burn_orbit_tolerance) or orbit_error_increased):
@@ -3009,7 +3009,7 @@ func _update_guidance(dt: float) -> void:
 				var burn_orbit_error := absf(burn_periapsis - autopilot_circularisation_target_periapsis) + absf(burn_apoapsis - autopilot_circularisation_target_apoapsis)
 				var burn_orbit_tolerance := maxf(5000.0, autopilot_target_altitude * 0.001)
 				var burn_safe_altitude := FlightComputer.minimum_safe_orbit_altitude(str(guidance_body.name), float(guidance_body.radius))
-				var burn_orbit_error_increased := burn_orbit_error > autopilot_circularisation_best_orbit_error + burn_orbit_tolerance
+				var burn_orbit_error_increased := burn_orbit_error > autopilot_circularisation_best_orbit_error + 500.0
 				if burn_orbit_error < autopilot_circularisation_best_orbit_error:
 					autopilot_circularisation_best_orbit_error = burn_orbit_error
 				if bool(burn_orbit.get("bound", false)) and ((burn_periapsis > float(guidance_body.radius) + burn_safe_altitude and burn_orbit_error <= burn_orbit_tolerance) or burn_orbit_error_increased):
