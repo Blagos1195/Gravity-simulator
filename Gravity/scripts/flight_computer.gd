@@ -302,6 +302,163 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 		"search_candidates": candidate_count + 1
 	}
 
+static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_radius: float, mu: float, target_altitude: float, rotation_rate: float, body_name: String, stage_profile: Array[Dictionary], initial_mass: float, minimum_safe_altitude: float) -> Dictionary:
+	if position.length_squared() <= 1.0 or body_radius <= 0.0 or mu <= 0.0 or target_altitude <= minimum_safe_altitude or initial_mass <= 0.0 or stage_profile.is_empty():
+		return {"valid": false, "reason": "Invalid launch state or vehicle data."}
+	var total_burn_time := 0.0
+	for stage in stage_profile:
+		var flow := float(stage.get("flow", 0.0))
+		var fuel := maxf(0.0, float(stage.get("fuel", 0.0)))
+		if flow > 0.0 and float(stage.get("vacuum_thrust", 0.0)) > 0.0:
+			total_burn_time += fuel / flow
+	var maximum_burn_time := minf(1200.0, total_burn_time)
+	if maximum_burn_time <= 1.0:
+		return {"valid": false, "reason": "The remaining stages do not contain enough powered flight time."}
+	var turn_starts := [1000.0, 3000.0, 6000.0, 10000.0]
+	var turn_ends := [30000.0, 50000.0, 80000.0, 120000.0]
+	var turn_exponents := [0.65, 1.0, 1.5]
+	var final_pitches := [0.0, 5.0, 10.0]
+	var best_score := INF
+	var best_plan: Dictionary = {}
+	var direction_sign := 1.0
+	var initial_tangent := Vector2(-position.normalized().y, position.normalized().x)
+	if position.cross(velocity) < 0.0:
+		direction_sign = -1.0
+	initial_tangent *= direction_sign
+	for turn_start in turn_starts:
+		for turn_end in turn_ends:
+			if float(turn_end) <= float(turn_start) + 1000.0:
+				continue
+			for exponent in turn_exponents:
+				for final_pitch in final_pitches:
+					var candidate_position := position
+					var candidate_velocity := velocity
+					var candidate_mass := initial_mass
+					var remaining_fuel: Array[float] = []
+					for stage in stage_profile:
+						remaining_fuel.append(maxf(0.0, float(stage.get("fuel", 0.0))))
+					var active_stage := 0
+					var elapsed := 0.0
+					var collided := false
+					var stage_events: Array[Dictionary] = []
+					while elapsed < maximum_burn_time - 0.000001 and active_stage < stage_profile.size():
+						var stage: Dictionary = stage_profile[active_stage]
+						var stage_flow := maxf(0.0, float(stage.get("flow", 0.0)))
+						var stage_vacuum_thrust := maxf(0.0, float(stage.get("vacuum_thrust", 0.0)))
+						if remaining_fuel[active_stage] <= 0.000001 or stage_flow <= 0.0 or stage_vacuum_thrust <= 0.0:
+							candidate_mass = maxf(1.0, candidate_mass - maxf(0.0, float(stage.get("dry_mass", 0.0))))
+							stage_events.append({"stage_index": active_stage, "time": elapsed, "altitude": candidate_position.length() - body_radius})
+							active_stage += 1
+							continue
+						var step_size := minf(1.0, maximum_burn_time - elapsed)
+						step_size = minf(step_size, remaining_fuel[active_stage] / stage_flow)
+						if step_size <= 0.000001:
+							remaining_fuel[active_stage] = 0.0
+							continue
+						var radius := maxf(1.0, candidate_position.length())
+						var altitude := radius - body_radius
+						var radial := candidate_position / radius
+						var tangent := Vector2(-radial.y, radial.x) * direction_sign
+						var pitch_fraction := clampf((altitude - float(turn_start)) / (float(turn_end) - float(turn_start)), 0.0, 1.0)
+						var pitch := lerpf(90.0, float(final_pitch), pow(pitch_fraction, float(exponent)))
+						var thrust_direction := radial * sin(deg_to_rad(pitch)) + tangent * cos(deg_to_rad(pitch))
+						var density := PlanetarySystem.atmospheric_density(altitude) if body_name == "Earth" else PlanetarySystem.planetary_atmosphere_density(body_name, altitude)
+						var temperature := PlanetarySystem.atmospheric_temperature(altitude) if body_name == "Earth" else PlanetarySystem.planetary_atmosphere_temperature(body_name)
+						var gas_constant := PlanetarySystem.earth_atmosphere_gas_constant() if body_name == "Earth" else PlanetarySystem.planetary_atmosphere_gas_constant(body_name)
+						var pressure_ratio := clampf(density * gas_constant * temperature / 101325.0, 0.0, 1.0)
+						var thrust := lerpf(stage_vacuum_thrust, float(stage.get("sea_level_thrust", stage_vacuum_thrust)), pressure_ratio)
+						var propellant_step := stage_flow * step_size
+						var midpoint_mass := maxf(1.0, candidate_mass - propellant_step * 0.5)
+						var atmosphere_velocity := tangent * rotation_rate * radius
+						var relative_velocity := candidate_velocity - atmosphere_velocity
+						var relative_speed := relative_velocity.length()
+						var drag_acceleration := Vector2.ZERO
+						if density > 0.0 and relative_speed > 0.01:
+							drag_acceleration = -relative_velocity / relative_speed * (0.5 * density * relative_speed * relative_speed * 0.35 * 0.45 / midpoint_mass)
+						var initial_gravity := -radial * mu / (radius * radius)
+						var thrust_acceleration := thrust_direction * (thrust / midpoint_mass)
+						var half_velocity := candidate_velocity + (initial_gravity + drag_acceleration + thrust_acceleration) * (step_size * 0.5)
+						var next_position := candidate_position + half_velocity * step_size
+						var next_radius := maxf(1.0, next_position.length())
+						var next_altitude := next_radius - body_radius
+						var next_radial := next_position / next_radius
+						var next_tangent := Vector2(-next_radial.y, next_radial.x) * direction_sign
+						var next_density := PlanetarySystem.atmospheric_density(next_altitude) if body_name == "Earth" else PlanetarySystem.planetary_atmosphere_density(body_name, next_altitude)
+						var next_temperature := PlanetarySystem.atmospheric_temperature(next_altitude) if body_name == "Earth" else PlanetarySystem.planetary_atmosphere_temperature(body_name)
+						var next_gas_constant := PlanetarySystem.earth_atmosphere_gas_constant() if body_name == "Earth" else PlanetarySystem.planetary_atmosphere_gas_constant(body_name)
+						var next_pressure_ratio := clampf(next_density * next_gas_constant * next_temperature / 101325.0, 0.0, 1.0)
+						var next_thrust := lerpf(stage_vacuum_thrust, float(stage.get("sea_level_thrust", stage_vacuum_thrust)), next_pressure_ratio)
+						var next_relative_velocity := half_velocity - next_tangent * rotation_rate * next_radius
+						var next_relative_speed := next_relative_velocity.length()
+						var next_drag_acceleration := Vector2.ZERO
+						if next_density > 0.0 and next_relative_speed > 0.01:
+							next_drag_acceleration = -next_relative_velocity / next_relative_speed * (0.5 * next_density * next_relative_speed * next_relative_speed * 0.35 * 0.45 / midpoint_mass)
+						var final_gravity := -next_radial * mu / (next_radius * next_radius)
+						var final_thrust_acceleration := thrust_direction * (next_thrust / midpoint_mass)
+						candidate_velocity = half_velocity + (final_gravity + next_drag_acceleration + final_thrust_acceleration) * (step_size * 0.5)
+						candidate_position = next_position
+						candidate_mass = maxf(1.0, candidate_mass - propellant_step)
+						remaining_fuel[active_stage] = maxf(0.0, remaining_fuel[active_stage] - propellant_step)
+						elapsed += step_size
+						if candidate_position.length() <= body_radius:
+							collided = true
+							break
+						if remaining_fuel[active_stage] <= 0.000001:
+							candidate_mass = maxf(1.0, candidate_mass - maxf(0.0, float(stage.get("dry_mass", 0.0))))
+							stage_events.append({"stage_index": active_stage, "time": elapsed, "altitude": candidate_position.length() - body_radius})
+							active_stage += 1
+					if candidate_position.length() - body_radius > target_altitude * 2.5:
+							break
+					if collided:
+						break
+					if thrust <= 0.0:
+						break
+					if candidate_velocity.dot(candidate_position.normalized()) < -100.0:
+						break
+					if candidate_velocity.length() > 50000.0:
+						break
+					if elapsed > maximum_burn_time:
+						break
+				if collided:
+					continue
+				var final_orbit := orbital_state(candidate_position, candidate_velocity, mu)
+				if not bool(final_orbit.get("bound", false)):
+					continue
+				var apoapsis := float(final_orbit.get("apoapsis", 0.0))
+				var periapsis := float(final_orbit.get("periapsis", 0.0))
+				if not is_finite(apoapsis) or not is_finite(periapsis):
+					continue
+				var target_radius := body_radius + target_altitude
+				var apoapsis_error := absf(apoapsis - target_radius)
+				var safe_periapsis := body_radius + minimum_safe_altitude
+				var periapsis_penalty := maxf(0.0, safe_periapsis - periapsis) * 2.0
+				var semi_major_axis := float(final_orbit.get("semi_major_axis", 0.0))
+				var angular_momentum := absf(candidate_position.cross(candidate_velocity))
+				var apoapsis_speed := angular_momentum / maxf(1.0, apoapsis)
+				var circular_speed := sqrt(mu / maxf(1.0, apoapsis))
+				var capture_delta_v := absf(circular_speed - apoapsis_speed)
+				var score := apoapsis_error + periapsis_penalty + capture_delta_v * 100.0 + elapsed * 2.0
+				if score < best_score:
+					best_score = score
+					best_plan = {
+						"valid": true,
+						"turn_start_altitude": float(turn_start),
+						"turn_end_altitude": float(turn_end),
+						"turn_exponent": float(exponent),
+						"final_pitch_deg": float(final_pitch),
+						"burnout_time": elapsed,
+						"predicted_apoapsis": apoapsis,
+						"predicted_periapsis": periapsis,
+						"predicted_circularisation_delta_v": capture_delta_v,
+						"stage_events": stage_events.duplicate(true),
+						"search_candidates": 144,
+						"search_score": score
+					}
+	if best_plan.is_empty():
+		return {"valid": false, "reason": "No candidate ascent produced a bound orbit with the available stages and propellant."}
+	return best_plan
+
+
 static func manoeuvre_burn_guidance(position: Vector2, velocity: Vector2, prograde_delta_v: float, radial_delta_v: float) -> Dictionary:
 	var radius := position.length()
 	if radius <= 0.0:
