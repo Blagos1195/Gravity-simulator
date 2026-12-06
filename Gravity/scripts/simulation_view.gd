@@ -1610,6 +1610,8 @@ func _adaptive_step_size() -> float:
 	var step_limit := minf(physics_limit, burnout_limit)
 	if autopilot_enabled and autopilot_phase in ["CIRCULARISE_BURN", "TRANSFER_BURN", "ARRIVAL_CAPTURE_BURN", "MANEUVER_BURN", "ROUTE_BURN"] and not thrust_key_down:
 		step_limit = minf(step_limit, 0.1)
+	if autopilot_enabled and autopilot_phase == "CIRCULARISE_BURN" and autopilot_finite_burn_time_remaining > 0.0:
+		step_limit = minf(step_limit, autopilot_finite_burn_time_remaining)
 	if autopilot_enabled and autopilot_phase in ["CIRCULARISE_BURN", "TRANSFER_BURN", "ARRIVAL_CAPTURE_BURN", "MANEUVER_BURN", "ROUTE_BURN"] and autopilot_burn_remaining > 0.0:
 		var current_mass := maxf(1.0, _current_vehicle_mass(effective_fuel))
 		var current_thrust := _engine_thrust(altitude)
@@ -4218,6 +4220,9 @@ func load_save_data(data: Dictionary) -> bool:
 	autopilot_phase = str(data.get("autopilot_phase", "IDLE"))
 	if autopilot_phase == "PLANNING_TRANSFER":
 		autopilot_phase = "PLAN_TRANSFER"
+	elif autopilot_phase in ["PLANNING_CIRCULARISATION", "CIRCULARISE_BURN"]:
+		autopilot_phase = "CIRCULARISE"
+	autopilot_finite_burn_time_remaining = 0.0
 	heat_shield_temperature = float(data.get("heat_shield_temperature", 290.0))
 	peak_heat_flux_mw = float(data.get("peak_heat_flux_mw", 0.0))
 	max_dynamic_pressure_pa = float(data.get("max_dynamic_pressure_pa", 0.0))
