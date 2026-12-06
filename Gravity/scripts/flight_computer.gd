@@ -461,7 +461,7 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 					var apoapsis_speed := angular_momentum / maxf(1.0, apoapsis)
 					var circular_speed := sqrt(mu / maxf(1.0, apoapsis))
 					var capture_delta_v := absf(circular_speed - apoapsis_speed)
-					var available_capture_delta_v := _remaining_stage_delta_v(stage_profile, remaining_fuel, active_stage, candidate_mass)
+					var available_capture_delta_v := FlightComputer._remaining_stage_delta_v(stage_profile, remaining_fuel, active_stage, candidate_mass)
 					if available_capture_delta_v < capture_delta_v * 1.15:
 						continue
 					var score := apoapsis_error + periapsis_penalty + capture_delta_v * 100.0 + elapsed * 2.0
