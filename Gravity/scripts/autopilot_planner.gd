@@ -26,7 +26,7 @@ static func _active_stage_engine_state(stage: Dictionary, remaining_resources: A
 		var legacy_flow := maxf(0.0, float(stage.get("flow", 0.0)))
 		var vacuum_thrust := maxf(0.0, float(stage.get("vacuum_thrust", stage.get("thrust", 0.0))))
 		var sea_level_thrust := maxf(0.0, float(stage.get("sea_level_thrust", vacuum_thrust)))
-		return {"thrust": lerpf(vacuum_thrust, sea_level_thrust, clampf(pressure_ratio, 0.0, 1.0)) if fuel > 0.000001 else 0.0, "vacuum_thrust": vacuum_thrust if fuel > 0.000001 else 0.0, "sea_level_thrust": sea_level_thrust if fuel > 0.000001 else 0.0, "flow": legacy_flow if fuel > 0.000001 else 0.0, "time_to_empty": fuel / flow if fuel > 0.000001 and flow > 0.0 else INF}
+		return {"thrust": lerpf(vacuum_thrust, sea_level_thrust, clampf(pressure_ratio, 0.0, 1.0)) if fuel > 0.000001 else 0.0, "vacuum_thrust": vacuum_thrust if fuel > 0.000001 else 0.0, "sea_level_thrust": sea_level_thrust if fuel > 0.000001 else 0.0, "flow": legacy_flow if fuel > 0.000001 else 0.0, "time_to_empty": fuel / legacy_flow if fuel > 0.000001 and legacy_flow > 0.0 else INF}
 	var total_vacuum_thrust := 0.0
 	var total_sea_level_thrust := 0.0
 	var total_flow := 0.0
