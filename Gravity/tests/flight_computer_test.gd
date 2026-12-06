@@ -78,6 +78,21 @@ func _initialize() -> void:
 	var target_orbit := FlightComputer.orbital_state(high_position, high_velocity + target_burn_vector)
 	assert(bool(target_orbit.get("bound", false)))
 	assert(absf(float(target_orbit.get("periapsis", 0.0)) - target_radius) < 5000.0)
+	var finite_burn_test := FlightComputer.finite_burn_circularization_plan(
+		Vector2(target_radius, 0.0),
+		Vector2(0.0, circular_speed * 0.9),
+		FlightComputer.EARTH_MU,
+		target_radius,
+		1500000.0,
+		100000.0,
+		500.0,
+		30000.0,
+		1.0
+	)
+	assert(bool(finite_burn_test.get("valid", false)), "Finite-burn circularisation planner failed: %s" % str(finite_burn_test))
+	assert(float(finite_burn_test.get("duration", 0.0)) > 0.0)
+	assert(absf(float(finite_burn_test.get("predicted_periapsis", 0.0)) - target_radius) < 100000.0)
+	assert(absf(float(finite_burn_test.get("predicted_apoapsis", 0.0)) - target_radius) < 100000.0)
 	var recovery_position := Vector2(target_radius, 0.0)
 	var recovery_velocity := Vector2(0.0, FlightComputer.circular_orbit_speed(target_radius) * 1.5)
 	assert(not bool(FlightComputer.orbital_state(recovery_position, recovery_velocity).get("bound", true)))
