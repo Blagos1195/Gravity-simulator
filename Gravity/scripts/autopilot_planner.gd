@@ -461,7 +461,7 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 	var estimated_rcs_required := estimated_attitude_seconds * maxf(0.0, rcs_rotation_flow) * 1.5
 	var rcs_reserve := maxf(rcs_capacity * 0.5, estimated_rcs_required)
 	var resource_summary := {
-		"ascent_fuel_used": maxf(0.0, _sum_fuel(stage_profile) - _sum_fuel(ascent_plan.get("remaining_fuel", []))),
+		"ascent_fuel_used": maxf(0.0, _sum_profile_fuel(stage_profile) - _sum_fuel(ascent_plan.get("remaining_fuel", []))),
 		"insertion_fuel_used": maxf(0.0, _sum_fuel(ascent_plan.get("remaining_fuel", [])) - _sum_fuel(insertion_plan.get("remaining_fuel", []))),
 		"transfer_delta_v_available": transfer_budget,
 		"transfer_delta_v_required": float(transfer_plan.get("total_delta_v", 0.0)),
@@ -491,6 +491,13 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 			{"type": "TRANSFER", "start_time": insertion_end_time, "duration": float(transfer_plan.get("transfer_time", 0.0)), "departure_delta_v": float(transfer_plan.get("departure_delta_v", 0.0)), "arrival_delta_v": float(transfer_plan.get("capture_delta_v", 0.0))}
 		]
 	}
+
+
+static func _sum_profile_fuel(profile: Array[Dictionary]) -> float:
+	var total := 0.0
+	for stage in profile:
+		total += maxf(0.0, float(stage.get("fuel", 0.0)))
+	return total
 
 
 static func _sum_fuel(values: Variant) -> float:
