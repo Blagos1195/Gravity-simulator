@@ -409,14 +409,13 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 							stage_events.append({"stage_index": active_stage, "time": elapsed, "altitude": candidate_position.length() - body_radius})
 							active_stage += 1
 						var live_orbit := orbital_state(candidate_position, candidate_velocity, mu)
-						if bool(live_orbit.get("bound", false)) and float(live_orbit.get("apoapsis", 0.0)) >= body_radius + target_altitude - maxf(1000.0, target_altitude * 0.002) and float(live_orbit.get("radial_speed", 0.0)) > 0.0:
+						if bool(live_orbit.get("bound", false)) and float(live_orbit.get("apoapsis", 0.0)) >= body_radius + target_altitude - maxf(1000.0, target_altitude * 0.002) and float(live_orbit.get("periapsis", 0.0)) > body_radius + minimum_safe_altitude and float(live_orbit.get("radial_speed", 0.0)) > 0.0:
 							break
 						if candidate_position.length() - body_radius > target_altitude * 2.5:
 							break
 						if collided:
 							break
-						if candidate_velocity.dot(candidate_position.normalized()) < -100.0:
-							break
+
 						if candidate_velocity.length() > 50000.0:
 							break
 						if elapsed > maximum_burn_time:
@@ -433,6 +432,8 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 					var target_radius := body_radius + target_altitude
 					var apoapsis_error := absf(apoapsis - target_radius)
 					var safe_periapsis := body_radius + minimum_safe_altitude
+					if periapsis <= safe_periapsis:
+						continue
 					var periapsis_penalty := maxf(0.0, safe_periapsis - periapsis) * 2.0
 					var angular_momentum := absf(candidate_position.cross(candidate_velocity))
 					var apoapsis_speed := angular_momentum / maxf(1.0, apoapsis)
