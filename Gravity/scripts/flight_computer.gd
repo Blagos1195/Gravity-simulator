@@ -201,7 +201,7 @@ static func finite_burn_circularization_plan(position: Vector2, velocity: Vector
 		"fuel": available_propellant,
 		"dry_mass": 0.0
 	}]
-	return finite_burn_circularization_plan_staged(position, velocity, mu, target_radius, stage_profile, mass, prograde_sign)
+	return FlightComputer.finite_burn_circularization_plan_staged(position, velocity, mu, target_radius, stage_profile, mass, prograde_sign)
 
 
 static func finite_burn_circularization_plan_staged(position: Vector2, velocity: Vector2, mu: float, target_radius: float, stage_profile: Array[Dictionary], mass: float, prograde_sign: float = 1.0) -> Dictionary:
@@ -275,7 +275,7 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 			if remaining_fuel[active_stage] <= 0.000001:
 				candidate_mass = maxf(1.0, candidate_mass - maxf(0.0, float(active_stage_data.get("dry_mass", 0.0))))
 				active_stage += 1
-		var candidate_orbit := orbital_state(candidate_position, candidate_velocity, mu)
+		var candidate_orbit := FlightComputer.orbital_state(candidate_position, candidate_velocity, mu)
 		if not bool(candidate_orbit.get("bound", false)):
 			continue
 		var periapsis := float(candidate_orbit.get("periapsis", 0.0))
@@ -432,7 +432,7 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 						if bool(live_orbit.get("bound", false)) and live_apoapsis >= body_radius + target_altitude - maxf(1000.0, target_altitude * 0.002) and float(live_orbit.get("radial_speed", 0.0)) > 0.0:
 							var live_angular_momentum := absf(candidate_position.cross(candidate_velocity))
 							var live_capture_delta_v := absf(sqrt(mu / maxf(1.0, live_apoapsis)) - live_angular_momentum / maxf(1.0, live_apoapsis))
-							var live_available_delta_v := _remaining_stage_delta_v(stage_profile, remaining_fuel, active_stage, candidate_mass)
+							var live_available_delta_v := FlightComputer._remaining_stage_delta_v(stage_profile, remaining_fuel, active_stage, candidate_mass)
 							if live_available_delta_v >= live_capture_delta_v * 1.15:
 								break
 						if candidate_position.length() - body_radius > target_altitude * 2.5:
