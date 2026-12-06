@@ -749,6 +749,87 @@ static func simulated_transfer_search_precise(start_position_components: PackedF
 
 
 
+
+static func _gravity_assist_encounters(trajectory: PackedVector2Array, departure_time: float, transfer_time: float, target_index: int) -> Array[Dictionary]:
+	var encounters: Array[Dictionary] = []
+	if trajectory.size() < 4 or transfer_time <= 0.0:
+		return encounters
+	var step_time := transfer_time / float(trajectory.size() - 1)
+	var target_name := target_body_name(target_index)
+	var initial_states: Dictionary = PlanetarySystem.gravity_body_states(departure_time)
+	var departure_body_name := ""
+	for body_variant in initial_states.get("surface_bodies", []):
+		var body: Dictionary = body_variant
+		var body_position: Vector2 = body.get("position", Vector2.ZERO)
+		var body_components: PackedFloat64Array = body.get("position_components", PackedFloat64Array([body_position.x, body_position.y]))
+		var dx := trajectory[0].x - body_components[0]
+		var dy := trajectory[0].y - body_components[1]
+		if sqrt(dx * dx + dy * dy) <= float(body.get("soi", 0.0)):
+			departure_body_name = str(body.get("name", ""))
+			break
+	var closest_by_body: Dictionary = {}
+	for sample_index in range(1, trajectory.size() - 1):
+		var sample_states: Dictionary = PlanetarySystem.gravity_body_states(departure_time + float(sample_index) * step_time)
+		for body_variant in sample_states.get("surface_bodies", []):
+			var body: Dictionary = body_variant
+			var body_name := str(body.get("name", ""))
+			if body_name.is_empty() or body_name == target_name or body_name == departure_body_name:
+				continue
+			var body_position: Vector2 = body.get("position", Vector2.ZERO)
+			var body_components: PackedFloat64Array = body.get("position_components", PackedFloat64Array([body_position.x, body_position.y]))
+			var dx := trajectory[sample_index].x - body_components[0]
+			var dy := trajectory[sample_index].y - body_components[1]
+			var distance := sqrt(dx * dx + dy * dy)
+			var previous: Dictionary = closest_by_body.get(body_name, {})
+			if previous.is_empty() or distance < float(previous.get("distance", INF)):
+				closest_by_body[body_name] = {"distance": distance, "index": sample_index, "body": body.duplicate(true)}
+	for body_name in closest_by_body:
+		var encounter: Dictionary = closest_by_body[body_name]
+		var closest_index := int(encounter.get("index", 0))
+		var body: Dictionary = encounter.get("body", {})
+		var body_radius := float(body.get("radius", 0.0))
+		var altitude := float(encounter.get("distance", INF)) - body_radius
+		var safe_altitude := minimum_safe_orbit_altitude(str(body_name), body_radius)
+		var soi := float(body.get("soi", 0.0))
+		if altitude <= safe_altitude or float(encounter.get("distance", INF)) >= soi * 0.95:
+			continue
+		var before_states: Dictionary = PlanetarySystem.gravity_body_states(departure_time + float(closest_index - 1) * step_time)
+		var after_states: Dictionary = PlanetarySystem.gravity_body_states(departure_time + float(closest_index + 1) * step_time)
+		var before_body: Dictionary = {}
+		var after_body: Dictionary = {}
+		for body_variant in before_states.get("surface_bodies", []):
+			var candidate: Dictionary = body_variant
+			if str(candidate.get("name", "")) == str(body_name):
+				before_body = candidate
+				break
+		for body_variant in after_states.get("surface_bodies", []):
+			var candidate: Dictionary = body_variant
+			if str(candidate.get("name", "")) == str(body_name):
+				after_body = candidate
+				break
+		if before_body.is_empty() or after_body.is_empty():
+			continue
+		var incoming_velocity := (trajectory[closest_index] - trajectory[closest_index - 1]) / step_time - Vector2(before_body.get("velocity", Vector2.ZERO))
+		var outgoing_velocity := (trajectory[closest_index + 1] - trajectory[closest_index]) / step_time - Vector2(after_body.get("velocity", Vector2.ZERO))
+		if incoming_velocity.length_squared() <= 0.0 or outgoing_velocity.length_squared() <= 0.0:
+			continue
+		var turn_angle := absf(rad_to_deg(incoming_velocity.angle_to(outgoing_velocity)))
+		if turn_angle < 0.5:
+			continue
+		encounters.append({
+			"body_name": str(body_name),
+			"closest_altitude": altitude,
+			"turn_angle_deg": turn_angle,
+			"incoming_speed": incoming_velocity.length(),
+			"outgoing_speed": outgoing_velocity.length(),
+			"relative_speed_change": outgoing_velocity.length() - incoming_velocity.length(),
+			"trajectory_index": closest_index
+		})
+	encounters.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a.get("closest_altitude", INF)) < float(b.get("closest_altitude", INF))
+	)
+	return encounters
+
 static func advanced_transfer_search_precise(start_position_components: PackedFloat64Array, start_velocity: Vector2, start_time: float, target_index: int, maximum_delta_v: float, speed_priority: float = 0.0, target_orbit_altitude: float = 100000.0, scan_days: int = 540, interval_days: int = 30, refinement_limit: int = 4) -> Dictionary:
 	if start_position_components.size() < 2 or not _is_valid_target_index(target_index) or maximum_delta_v <= 0.0:
 		return {"valid": false, "reason": "Invalid target, position or manoeuvre capability."}
@@ -826,6 +907,8 @@ static func advanced_transfer_search_precise(start_position_components: PackedFl
 	best_plan["refined_candidates"] = refined_count
 	best_plan["dates_checked"] = int(window_search.get("dates_checked", 0))
 	best_plan["gravity_model"] = "FULL_N_BODY"
+	best_plan["gravity_assists"] = _gravity_assist_encounters(best_plan.get("trajectory", PackedVector2Array()), float(best_plan.get("departure_time_seconds", start_time)), float(best_plan.get("transfer_time", 0.0)), target_index)
+	best_plan["route_type"] = "GRAVITY_ASSIST" if not best_plan.gravity_assists.is_empty() else "DIRECT"
 	return best_plan
 
 static func _propagate_wait_state(start_position_components: PackedFloat64Array, start_velocity: Vector2, start_time: float, wait_seconds: float) -> Dictionary:
