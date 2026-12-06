@@ -206,18 +206,38 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 		"search_candidates": candidate_count + 1
 	}
 
-static func _remaining_stage_delta_v(stage_profile: Array[Dictionary], remaining_fuel: Array[float], start_stage: int, initial_mass: float) -> float:
+static func _remaining_stage_delta_v(stage_profile: Array[Dictionary], remaining_fuel: Array[float], start_stage: int, initial_mass: float, remaining_resources: Array = []) -> float:
 	var current_mass := initial_mass
 	var available_delta_v := 0.0
 	for stage_index in range(start_stage, stage_profile.size()):
 		var stage_data: Dictionary = stage_profile[stage_index]
-		var stage_fuel := maxf(0.0, remaining_fuel[stage_index])
-		var stage_flow := maxf(0.0, float(stage_data.get("flow", 0.0)))
-		var stage_thrust := maxf(0.0, float(stage_data.get("vacuum_thrust", stage_data.get("thrust", 0.0))))
-		if stage_fuel > 0.0 and stage_flow > 0.0 and stage_thrust > 0.0:
-			var final_mass := maxf(1.0, current_mass - stage_fuel)
+		var stage_resources: Array = []
+		if stage_index < remaining_resources.size():
+			stage_resources = (remaining_resources[stage_index] as Array).duplicate()
+		elif stage_data.get("engine_groups", []).is_empty():
+			stage_resources = [maxf(0.0, remaining_fuel[stage_index])]
+		else:
+			var groups: Array = stage_data.get("engine_groups", [])
+			var total_group_fuel := 0.0
+			for group_variant in groups:
+				total_group_fuel += maxf(0.0, float((group_variant as Dictionary).get("fuel", 0.0)))
+			for group_variant in groups:
+				var group: Dictionary = group_variant
+				var ratio := maxf(0.0, float(group.get("fuel", 0.0))) / maxf(0.000001, total_group_fuel)
+				stage_resources.append(maxf(0.0, remaining_fuel[stage_index]) * ratio)
+		while true:
+			var engine_state := _active_stage_engine_state(stage_data, stage_resources)
+			var stage_flow := maxf(0.0, float(engine_state.get("flow", 0.0)))
+			var stage_thrust := maxf(0.0, float(engine_state.get("thrust", 0.0)))
+			if stage_flow <= 0.0 or stage_thrust <= 0.0:
+				break
+			var burn_time := float(engine_state.get("time_to_empty", INF))
+			if not is_finite(burn_time) or burn_time <= 0.0:
+				break
+			var final_mass := maxf(1.0, current_mass - stage_flow * burn_time)
 			available_delta_v += stage_thrust / stage_flow * log(current_mass / final_mass)
 			current_mass = final_mass
+			stage_resources = _consume_stage_resources(stage_data, stage_resources, burn_time)
 		if stage_index < stage_profile.size() - 1:
 			current_mass = maxf(1.0, current_mass - maxf(0.0, float(stage_data.get("dry_mass", 0.0))))
 	return available_delta_v
