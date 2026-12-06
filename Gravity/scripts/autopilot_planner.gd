@@ -112,9 +112,20 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 	var best_stage_index := 0
 	var best_mass := mass
 	var best_candidate_elapsed := 0.0
-	var candidate_count := 72
-	for candidate_index in range(candidate_count + 1):
-		var duration := maximum_duration * float(candidate_index) / float(candidate_count)
+	var candidate_durations: Array[float] = []
+	for candidate_index in range(73):
+		candidate_durations.append(maximum_duration * float(candidate_index) / 72.0)
+	var estimate_resources := _initial_resource_state(stage_profile)
+	var estimate_engine_state := _active_stage_engine_state(stage_profile[0], estimate_resources[0])
+	var estimate_thrust := maxf(0.0, float(estimate_engine_state.get("thrust", 0.0)))
+	var estimate_acceleration := estimate_thrust / maxf(1.0, mass)
+	var estimate_burn := FlightComputer.target_radius_burn(position, velocity, target_radius, mu)
+	if bool(estimate_burn.get("valid", false)) and estimate_acceleration > 0.0:
+		var estimated_duration := float(estimate_burn.get("delta_v", 0.0)) / estimate_acceleration
+		for duration_factor in [0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5]:
+			candidate_durations.append(clampf(estimated_duration * float(duration_factor), 0.0, maximum_duration))
+	for duration_value in candidate_durations:
+		var duration: float = float(duration_value)
 		var candidate_position := position
 		var candidate_velocity := velocity
 		var candidate_mass := mass
@@ -208,7 +219,7 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 		"remaining_mass": best_mass,
 		"elapsed": best_candidate_elapsed,
 		"orbit_error": best_score,
-		"search_candidates": candidate_count + 1
+		"search_candidates": candidate_durations.size()
 	}
 
 static func _remaining_stage_delta_v(stage_profile: Array[Dictionary], remaining_fuel: Array[float], start_stage: int, initial_mass: float, remaining_resources: Array = []) -> float:
