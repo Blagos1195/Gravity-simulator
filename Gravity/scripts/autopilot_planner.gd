@@ -577,6 +577,7 @@ static func _remaining_profile(stage_profile: Array[Dictionary], remaining_fuel:
 static func plan_mission(local_position: Vector2, local_velocity: Vector2, world_position: PackedFloat64Array, world_velocity: Vector2, start_time: float, body_name: String, body_radius: float, mu: float, rotation_rate: float, target_altitude: float, stage_profile: Array[Dictionary], initial_mass: float, minimum_safe_altitude: float, destination_index: int, destination_altitude: float, speed_priority: float, safety_margin: float, rcs_available: float, rcs_capacity: float, rcs_rotation_flow: float, initial_rotation_angle: float, initial_angular_velocity: float, existing_ascent_plan: Dictionary = {}) -> Dictionary:
 	if world_position.size() < 2 or body_name.is_empty():
 		return {"valid": false, "reason": "The launch state is incomplete."}
+	var destination_is_local := destination_index == -2 or FlightComputer.target_body_name(destination_index) == body_name
 	var ascent_plan: Dictionary
 	if bool(existing_ascent_plan.get("valid", false)):
 		ascent_plan = existing_ascent_plan.duplicate(true)
@@ -637,7 +638,7 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 		transfer_fuel.append(float(stage.get("fuel", 0.0)))
 	var raw_transfer_delta_v := _remaining_stage_delta_v(transfer_profile, transfer_fuel, 0, float(insertion_plan.get("remaining_mass", insertion_mass)))
 	var transfer_capability_after_margin := raw_transfer_delta_v * (1.0 - clampf(safety_margin, 0.0, 0.4))
-	if destination_index != -2:
+	if not destination_is_local:
 		correction_reserve_delta_v = minf(transfer_capability_after_margin * 0.1, maxf(20.0, transfer_capability_after_margin * 0.05))
 	transfer_budget = maxf(0.0, transfer_capability_after_margin - correction_reserve_delta_v)
 	if destination_index != -2:
@@ -664,7 +665,7 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 			transfer_plan["planned_velocity"] = insertion_end_world.velocity
 		if not transfer_plan.has("departure_time_seconds"):
 			transfer_plan["departure_time_seconds"] = insertion_end_time
-	var planned_burn_count := 2 if destination_index == -2 else 4
+	var planned_burn_count := 2 if destination_is_local else 4
 	var has_gimballed_engine := false
 	var maximum_gimbal_angle := 0.0
 	for stage in stage_profile:
@@ -720,6 +721,7 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 		"valid": true,
 		"body_name": body_name,
 		"destination_index": destination_index,
+		"destination_is_local": destination_is_local,
 		"target_altitude": target_altitude,
 		"planned_at_time": start_time,
 		"ascent": ascent_plan,
