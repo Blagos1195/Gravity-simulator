@@ -554,7 +554,17 @@ static func simulated_transfer_search_precise(start_position_components: PackedF
 	var rough_speed := maxf(1500.0, minf(18000.0, start_velocity.length() + 5000.0))
 	var nominal_time := clampf(maxf(initial_distance / rough_speed, 3.0 * 86400.0 if target_index == -1 else 0.0), 3600.0, 30.0 * 365.25 * 86400.0)
 	var durations := [nominal_time * 0.75, nominal_time * 1.25, nominal_time * 2.5]
-	if target_index == -1 and not coarse_search:
+	if target_index >= 0 and target_index < PLANET_TARGETS.size():
+		var start_radius := sqrt(start_position_components[0] * start_position_components[0] + start_position_components[1] * start_position_components[1])
+		var target_radius := sqrt(initial_target_components[0] * initial_target_components[0] + initial_target_components[1] * initial_target_components[1])
+		var transfer_semimajor_axis := (start_radius + target_radius) * 0.5
+		if transfer_semimajor_axis > 0.0 and SUN_MU > 0.0:
+			var hohmann_time := PI * sqrt(pow(transfer_semimajor_axis, 3.0) / SUN_MU)
+			if coarse_search:
+				durations = [hohmann_time * 0.75, hohmann_time, hohmann_time * 1.3]
+			else:
+				durations = [hohmann_time * 0.65, hohmann_time * 0.85, hohmann_time, hohmann_time * 1.25, hohmann_time * 1.6]
+	elif target_index == -1 and not coarse_search:
 		durations = [nominal_time * 0.75, nominal_time * 1.25, nominal_time * 1.65, nominal_time * 2.5]
 	var magnitudes := [0.0, maximum_delta_v * 0.25, maximum_delta_v * 0.5, maximum_delta_v * 0.75, maximum_delta_v] if coarse_search else [0.0, maximum_delta_v * 0.1, maximum_delta_v * 0.2, maximum_delta_v * 0.2133, maximum_delta_v * 0.25, maximum_delta_v * 0.3, maximum_delta_v * 0.35, maximum_delta_v * 0.4, maximum_delta_v * 0.5, maximum_delta_v * 0.65, maximum_delta_v * 0.8, maximum_delta_v]
 	var direction_count := 12 if coarse_search else 24
@@ -830,10 +840,47 @@ static func _gravity_assist_encounters(trajectory: PackedVector2Array, departure
 	)
 	return encounters
 
+
+static func _recommended_departure_scan_days(start_position_components: PackedFloat64Array, start_time: float, target_index: int, requested_days: int) -> int:
+	if target_index < 0 or target_index >= PLANET_TARGETS.size() or start_position_components.size() < 2:
+		return requested_days
+	var states: Dictionary = PlanetarySystem.gravity_body_states(start_time)
+	var source_name := ""
+	var nearest_distance := INF
+	for body_variant in states.get("surface_bodies", []):
+		var body: Dictionary = body_variant
+		var body_position: Vector2 = body.get("position", Vector2.ZERO)
+		var body_components: PackedFloat64Array = body.get("position_components", PackedFloat64Array([body_position.x, body_position.y]))
+		var dx := start_position_components[0] - body_components[0]
+		var dy := start_position_components[1] - body_components[1]
+		var distance := sqrt(dx * dx + dy * dy)
+		if distance <= float(body.get("soi", 0.0)) and distance < nearest_distance:
+			nearest_distance = distance
+			source_name = str(body.get("name", ""))
+	var target_name := target_body_name(target_index)
+	var source_period := 0.0
+	var target_period := 0.0
+	for planet_variant in PlanetarySystem.PLANETS:
+		var planet: Dictionary = planet_variant
+		var planet_name := str(planet.get("name", ""))
+		var period := maxf(0.0, float(planet.get("orbital_period", 0.0)))
+		if planet_name == source_name:
+			source_period = period
+		if planet_name == target_name:
+			target_period = period
+	if source_period <= 0.0 or target_period <= 0.0:
+		return requested_days
+	var frequency_difference := absf(1.0 / source_period - 1.0 / target_period)
+	if frequency_difference <= 0.000001:
+		return requested_days
+	var synodic_days := 1.0 / frequency_difference
+	return maxi(requested_days, mini(1200, int(ceil(synodic_days * 1.25))))
+
 static func advanced_transfer_search_precise(start_position_components: PackedFloat64Array, start_velocity: Vector2, start_time: float, target_index: int, maximum_delta_v: float, speed_priority: float = 0.0, target_orbit_altitude: float = 100000.0, scan_days: int = 540, interval_days: int = 30, refinement_limit: int = 4) -> Dictionary:
 	if start_position_components.size() < 2 or not _is_valid_target_index(target_index) or maximum_delta_v <= 0.0:
 		return {"valid": false, "reason": "Invalid target, position or manoeuvre capability."}
 	var candidates: Array[Dictionary] = []
+	var effective_scan_days := _recommended_departure_scan_days(start_position_components, start_time, target_index, scan_days)
 	var direct := simulated_transfer_search_precise(start_position_components, start_velocity, start_time, target_index, maximum_delta_v, speed_priority, true, target_orbit_altitude)
 	if bool(direct.get("valid", false)):
 		direct["departure_wait_days"] = 0.0
@@ -844,7 +891,7 @@ static func advanced_transfer_search_precise(start_position_components: PackedFl
 		direct["planned_velocity"] = start_velocity
 		direct["route_source"] = "DIRECT"
 		candidates.append(direct)
-	var window_search := scan_launch_windows(Vector2(start_position_components[0], start_position_components[1]), start_velocity, start_time, target_index, maximum_delta_v, speed_priority, scan_days, interval_days, target_orbit_altitude, start_position_components)
+	var window_search := scan_launch_windows(Vector2(start_position_components[0], start_position_components[1]), start_velocity, start_time, target_index, maximum_delta_v, speed_priority, effective_scan_days, interval_days, target_orbit_altitude, start_position_components)
 	if bool(window_search.get("valid", false)):
 		var window_candidates: Array = window_search.get("windows", [])
 		for candidate_variant in window_candidates:
@@ -906,6 +953,7 @@ static func advanced_transfer_search_precise(start_position_components: PackedFl
 	best_plan["coarse_candidates"] = candidates.size()
 	best_plan["refined_candidates"] = refined_count
 	best_plan["dates_checked"] = int(window_search.get("dates_checked", 0))
+	best_plan["departure_scan_days"] = effective_scan_days
 	best_plan["gravity_model"] = "FULL_N_BODY"
 	best_plan["gravity_assists"] = _gravity_assist_encounters(best_plan.get("trajectory", PackedVector2Array()), float(best_plan.get("departure_time_seconds", start_time)), float(best_plan.get("transfer_time", 0.0)), target_index)
 	best_plan["route_type"] = "GRAVITY_ASSIST" if not best_plan.gravity_assists.is_empty() else "DIRECT"
