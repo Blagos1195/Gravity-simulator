@@ -273,7 +273,7 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 			candidate_delta_v += stage_thrust / midpoint_mass * step_size
 			elapsed += step_size
 			if remaining_fuel[active_stage] <= 0.000001:
-				candidate_mass = maxf(1.0, candidate_mass - maxf(0.0, float(stage.get("dry_mass", 0.0))))
+				candidate_mass = maxf(1.0, candidate_mass - maxf(0.0, float(active_stage_data.get("dry_mass", 0.0))))
 				active_stage += 1
 		var candidate_orbit := orbital_state(candidate_position, candidate_velocity, mu)
 		if not bool(candidate_orbit.get("bound", false)):
@@ -321,10 +321,8 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 	var best_score := INF
 	var best_plan: Dictionary = {}
 	var direction_sign := 1.0
-	var initial_tangent := Vector2(-position.normalized().y, position.normalized().x)
 	if position.cross(velocity) < 0.0:
 		direction_sign = -1.0
-	initial_tangent *= direction_sign
 	for turn_start in turn_starts:
 		for turn_end in turn_ends:
 			if float(turn_end) <= float(turn_start) + 1000.0:
@@ -387,7 +385,7 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 						var next_temperature := PlanetarySystem.atmospheric_temperature(next_altitude) if body_name == "Earth" else PlanetarySystem.planetary_atmosphere_temperature(body_name)
 						var next_gas_constant := PlanetarySystem.earth_atmosphere_gas_constant() if body_name == "Earth" else PlanetarySystem.planetary_atmosphere_gas_constant(body_name)
 						var next_pressure_ratio := clampf(next_density * next_gas_constant * next_temperature / 101325.0, 0.0, 1.0)
-						var next_thrust := lerpf(stage_vacuum_thrust, float(stage.get("sea_level_thrust", stage_vacuum_thrust)), next_pressure_ratio)
+						var next_thrust := lerpf(stage_vacuum_thrust, float(active_stage_data.get("sea_level_thrust", stage_vacuum_thrust)), next_pressure_ratio)
 						var next_relative_velocity := half_velocity - next_tangent * rotation_rate * next_radius
 						var next_relative_speed := next_relative_velocity.length()
 						var next_drag_acceleration := Vector2.ZERO
@@ -411,7 +409,7 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 						if bool(live_orbit.get("bound", false)) and float(live_orbit.get("apoapsis", 0.0)) >= body_radius + target_altitude - maxf(1000.0, target_altitude * 0.002) and float(live_orbit.get("radial_speed", 0.0)) > 0.0:
 							break
 						if candidate_position.length() - body_radius > target_altitude * 2.5:
-								break
+							break
 						if collided:
 							break
 						if candidate_velocity.dot(candidate_position.normalized()) < -100.0:
