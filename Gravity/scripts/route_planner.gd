@@ -739,6 +739,8 @@ func _calculate_destination_plan() -> void:
 		else:
 			_start_destination_transfer_search(target_id, target_name, target_altitude, deep_space_start, available, PackedFloat64Array(simulation.get("rocket_position_precise")).duplicate(), Vector2(simulation.get("velocity")), float(simulation.get("sim_time")), float(simulation.get("autopilot_speed_priority")))
 			return
+	_finish_destination_plan(deep_space_start, target_id, target_name, target_altitude)
+
 func _start_destination_transfer_search(target_id: int, target_name: String, target_altitude: float, deep_space_start: bool, available: float, position_snapshot: PackedFloat64Array, velocity_snapshot: Vector2, time_snapshot: float, speed_priority_snapshot: float) -> void:
 	destination_transfer_request_id += 1
 	active_destination_transfer_request_id = destination_transfer_request_id
