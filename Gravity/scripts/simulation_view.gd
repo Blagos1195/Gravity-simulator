@@ -1490,7 +1490,7 @@ func _physics_step(dt: float) -> void:
 		var orbit_error_increased := burn_orbit_error > autopilot_circularisation_best_orbit_error + burn_orbit_tolerance
 		if burn_orbit_error < autopilot_circularisation_best_orbit_error:
 			autopilot_circularisation_best_orbit_error = burn_orbit_error
-		if bool(burn_orbit.get("bound", false)) and burn_periapsis > float(burn_body.radius) + burn_safe_altitude and (burn_orbit_error <= burn_orbit_tolerance or orbit_error_increased):
+		if bool(burn_orbit.get("bound", false)) and ((burn_periapsis > float(burn_body.radius) + burn_safe_altitude and burn_orbit_error <= burn_orbit_tolerance) or orbit_error_increased):
 			autopilot_finite_burn_time_remaining = 0.0
 		else:
 			autopilot_finite_burn_time_remaining = maxf(0.0, autopilot_finite_burn_time_remaining - dt)
