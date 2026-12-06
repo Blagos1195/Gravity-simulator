@@ -2900,7 +2900,7 @@ func _update_guidance(dt: float) -> void:
 						var current_body_direction := Vector2.UP.rotated(rotation_angle)
 						autopilot_ascent_pitch_command = rad_to_deg(atan2(current_body_direction.dot(radial), current_body_direction.dot(tangent)))
 						autopilot_ascent_pitch_initialized = true
-					var pitch_command_step := 0.45 * maxf(0.0, dt)
+					var pitch_command_step := 1.5 * maxf(0.0, dt)
 					autopilot_ascent_pitch_command = move_toward(autopilot_ascent_pitch_command, requested_ascent_pitch, pitch_command_step)
 					pitch_above_horizon = autopilot_ascent_pitch_command
 					status_message = "AUTOPILOT  •  PLANNED ASCENT  •  ALT %.0f KM  •  PITCH %.0f°" % [altitude / 1000.0, pitch_above_horizon]
