@@ -2757,6 +2757,10 @@ func _start_autopilot_transfer_search() -> void:
 		autopilot_transfer_thread = null
 	var vehicle_design := {"payload_mass": payload_mass, "stages": rocket_stages}
 	var available_delta_v := FlightComputer.INFINITE_FUEL_PLANNING_DELTA_V if infinite_weightless_fuel else FlightComputer.available_delta_v(vehicle_design, stage_index, fuel) * (1.0 - clampf(autopilot_safety_margin, 0.0, 0.4))
+	if not infinite_weightless_fuel:
+		var resource_summary: Dictionary = autopilot_mission_plan.get("resource_summary", {})
+		var correction_reserve := float(resource_summary.get("correction_reserve_delta_v", 0.0))
+		available_delta_v = maxf(0.0, available_delta_v - correction_reserve)
 	autopilot_transfer_request_id += 1
 	var request_id := autopilot_transfer_request_id
 	var position_snapshot := rocket_position_precise.duplicate()
