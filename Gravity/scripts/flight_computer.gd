@@ -748,6 +748,86 @@ static func simulated_transfer_search_precise(start_position_components: PackedF
 	return best_plan
 
 
+
+static func advanced_transfer_search_precise(start_position_components: PackedFloat64Array, start_velocity: Vector2, start_time: float, target_index: int, maximum_delta_v: float, speed_priority: float = 0.0, target_orbit_altitude: float = 100000.0, scan_days: int = 540, interval_days: int = 30, refinement_limit: int = 4) -> Dictionary:
+	if start_position_components.size() < 2 or not _is_valid_target_index(target_index) or maximum_delta_v <= 0.0:
+		return {"valid": false, "reason": "Invalid target, position or manoeuvre capability."}
+	var candidates: Array[Dictionary] = []
+	var direct := simulated_transfer_search_precise(start_position_components, start_velocity, start_time, target_index, maximum_delta_v, speed_priority, true, target_orbit_altitude)
+	if bool(direct.get("valid", false)):
+		direct["departure_wait_days"] = 0.0
+		direct["departure_time_seconds"] = start_time
+		direct["planned_at_time"] = start_time
+		direct["planned_position"] = Vector2(start_position_components[0], start_position_components[1])
+		direct["planned_position_precise"] = start_position_components.duplicate()
+		direct["planned_velocity"] = start_velocity
+		direct["route_source"] = "DIRECT"
+		candidates.append(direct)
+	var window_search := scan_launch_windows(Vector2(start_position_components[0], start_position_components[1]), start_velocity, start_time, target_index, maximum_delta_v, speed_priority, scan_days, interval_days, target_orbit_altitude, start_position_components)
+	if bool(window_search.get("valid", false)):
+		var window_candidates: Array = window_search.get("windows", [])
+		for candidate_variant in window_candidates:
+			if candidate_variant is Dictionary and bool(candidate_variant.get("valid", false)):
+				var candidate: Dictionary = candidate_variant.duplicate(true)
+				candidate["route_source"] = "DEPARTURE_WINDOW"
+				candidates.append(candidate)
+		var best_window: Dictionary = window_search.get("best", {})
+		if not best_window.is_empty():
+			var already_present := false
+			for candidate in candidates:
+				if absf(float(candidate.get("departure_wait_days", -1.0)) - float(best_window.get("departure_wait_days", -2.0))) < 0.01:
+					already_present = true
+					break
+			if not already_present:
+				var candidate := best_window.duplicate(true)
+				candidate["route_source"] = "DEPARTURE_WINDOW_REFINED"
+				candidates.append(candidate)
+	if candidates.is_empty():
+		return {"valid": false, "reason": "No feasible direct or departure-window route was found.", "dates_checked": int(window_search.get("dates_checked", 0))}
+	var fuel_weight := 1.0 - clampf(speed_priority, 0.0, 1.0)
+	var time_weight := 1.0 - fuel_weight
+	for candidate in candidates:
+		var wait_seconds := maxf(0.0, float(candidate.get("departure_wait_days", 0.0))) * 86400.0
+		candidate["hierarchical_score"] = float(candidate.get("total_delta_v", INF)) / maxf(1.0, maximum_delta_v) * fuel_weight + (wait_seconds + float(candidate.get("transfer_time", 0.0))) / (30.0 * 365.25 * 86400.0) * time_weight
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a.get("hierarchical_score", INF)) < float(b.get("hierarchical_score", INF))
+	)
+	var best_plan: Dictionary = {}
+	var best_score := INF
+	var refined_count := 0
+	for candidate_index in range(mini(maxi(1, refinement_limit), candidates.size())):
+		var seed: Dictionary = candidates[candidate_index]
+		var departure_position: PackedFloat64Array = seed.get("planned_position_precise", start_position_components)
+		var departure_velocity: Vector2 = seed.get("planned_velocity", start_velocity)
+		var departure_time := float(seed.get("departure_time_seconds", start_time))
+		if departure_position.size() < 2:
+			continue
+		var refined := simulated_transfer_search_precise(departure_position, departure_velocity, departure_time, target_index, maximum_delta_v, speed_priority, false, target_orbit_altitude, seed)
+		refined_count += 1
+		if not bool(refined.get("valid", false)):
+			continue
+		refined["departure_wait_days"] = maxf(0.0, (departure_time - start_time) / 86400.0)
+		refined["departure_time_seconds"] = departure_time
+		refined["planned_at_time"] = departure_time
+		refined["planned_position"] = Vector2(departure_position[0], departure_position[1])
+		refined["planned_position_precise"] = departure_position.duplicate()
+		refined["planned_velocity"] = departure_velocity
+		refined["route_source"] = str(seed.get("route_source", "DIRECT"))
+		var wait_seconds := float(refined["departure_wait_days"]) * 86400.0
+		var score := float(refined.get("total_delta_v", INF)) / maxf(1.0, maximum_delta_v) * fuel_weight + (wait_seconds + float(refined.get("transfer_time", 0.0))) / (30.0 * 365.25 * 86400.0) * time_weight
+		refined["hierarchical_score"] = score
+		if score < best_score:
+			best_score = score
+			best_plan = refined
+	if best_plan.is_empty():
+		return {"valid": false, "reason": "Coarse route candidates were found, but none survived trajectory refinement.", "coarse_candidates": candidates.size(), "refined_candidates": refined_count, "dates_checked": int(window_search.get("dates_checked", 0))}
+	best_plan["search_mode"] = "HIERARCHICAL_N_BODY"
+	best_plan["coarse_candidates"] = candidates.size()
+	best_plan["refined_candidates"] = refined_count
+	best_plan["dates_checked"] = int(window_search.get("dates_checked", 0))
+	best_plan["gravity_model"] = "FULL_N_BODY"
+	return best_plan
+
 static func _propagate_wait_state(start_position_components: PackedFloat64Array, start_velocity: Vector2, start_time: float, wait_seconds: float) -> Dictionary:
 	if start_position_components.size() < 2 or wait_seconds < 0.0:
 		return {"valid": false, "reason": "Invalid departure state or wait duration."}
