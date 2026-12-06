@@ -2644,8 +2644,9 @@ func _poll_autopilot_ascent_search() -> void:
 	autopilot_ascent_pitch_initialized = false
 	autopilot_phase = "ASCENT"
 	var resources: Dictionary = plan.get("resource_summary", {})
-	var rcs_status := "RCS %.0f%% AVAILABLE" % (100.0 * float(resources.get("rcs_available", 0.0)) / maxf(1.0, _remaining_rcs_propellant_capacity()))
-	status_message = "AUTOPILOT  •  FULL MISSION PLAN READY  •  APOAPSIS %.0f KM  •  INSERTION %.0f M/S  •  %s" % [float(autopilot_ascent_plan.get("predicted_apoapsis", 0.0)) / 1000.0, float(autopilot_ascent_plan.get("predicted_circularisation_delta_v", 0.0)), rcs_status]
+	var rcs_status := "RCS %.0f%% LEFT" % (100.0 * float(resources.get("rcs_available", 0.0)) / maxf(1.0, _remaining_rcs_propellant_capacity()))
+	var fuel_status := "FUEL %.0f%% LEFT" % float(resources.get("fuel_remaining_percent", 0.0))
+	status_message = "AUTOPILOT  •  FULL MISSION PLAN READY  •  APOAPSIS %.0f KM  •  INSERTION %.0f M/S  •  %s  •  %s" % [float(autopilot_ascent_plan.get("predicted_apoapsis", 0.0)) / 1000.0, float(autopilot_ascent_plan.get("predicted_circularisation_delta_v", 0.0)), fuel_status, rcs_status]
 	if not bool(resources.get("rcs_sufficient", true)):
 		_show_autopilot_resource_warning(resources)
 		return
