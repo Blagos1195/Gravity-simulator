@@ -411,8 +411,6 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 							break
 					if collided:
 						break
-					if thrust <= 0.0:
-						break
 					if candidate_velocity.dot(candidate_position.normalized()) < -100.0:
 						break
 					if candidate_velocity.length() > 50000.0:
@@ -432,7 +430,6 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 				var apoapsis_error := absf(apoapsis - target_radius)
 				var safe_periapsis := body_radius + minimum_safe_altitude
 				var periapsis_penalty := maxf(0.0, safe_periapsis - periapsis) * 2.0
-				var semi_major_axis := float(final_orbit.get("semi_major_axis", 0.0))
 				var angular_momentum := absf(candidate_position.cross(candidate_velocity))
 				var apoapsis_speed := angular_momentum / maxf(1.0, apoapsis)
 				var circular_speed := sqrt(mu / maxf(1.0, apoapsis))
