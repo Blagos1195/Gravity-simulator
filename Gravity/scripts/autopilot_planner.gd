@@ -630,11 +630,16 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 		return {"valid": false, "reason": "The post-insertion vehicle state could not be resolved."}
 	var transfer_plan: Dictionary = {}
 	var transfer_budget := 0.0
+	var correction_reserve_delta_v := 0.0
 	var transfer_profile := _remaining_profile(insertion_profile, insertion_plan.get("remaining_fuel", []), int(insertion_plan.get("next_stage_index", 0)), insertion_plan.get("remaining_resources", []))
 	var transfer_fuel: Array[float] = []
 	for stage in transfer_profile:
 		transfer_fuel.append(float(stage.get("fuel", 0.0)))
-	transfer_budget = _remaining_stage_delta_v(transfer_profile, transfer_fuel, 0, float(insertion_plan.get("remaining_mass", insertion_mass))) * (1.0 - clampf(safety_margin, 0.0, 0.4))
+	var raw_transfer_delta_v := _remaining_stage_delta_v(transfer_profile, transfer_fuel, 0, float(insertion_plan.get("remaining_mass", insertion_mass)))
+	var transfer_capability_after_margin := raw_transfer_delta_v * (1.0 - clampf(safety_margin, 0.0, 0.4))
+	if destination_index != -2:
+		correction_reserve_delta_v = minf(transfer_capability_after_margin * 0.1, maxf(20.0, transfer_capability_after_margin * 0.05))
+	transfer_budget = maxf(0.0, transfer_capability_after_margin - correction_reserve_delta_v)
 	if destination_index != -2:
 		if transfer_budget <= 0.0:
 			return {"valid": false, "reason": "No propellant remains for the destination transfer after reaching parking orbit.", "ascent": ascent_plan, "insertion": insertion_plan}
@@ -676,10 +681,22 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 	var estimated_attitude_seconds := initial_rotation_time + float(planned_burn_count - gimbal_assisted_burns) * 90.0
 	var estimated_rcs_required := estimated_attitude_seconds * maxf(0.0, rcs_rotation_flow) * 1.5
 	var rcs_reserve := maxf(rcs_capacity * 0.5, estimated_rcs_required)
+	var remaining_fuel_after_route: Array[float] = insertion_plan.get("remaining_fuel", [])
+	var transfer_resource_plan: Dictionary = {}
+	if destination_index != -2:
+		transfer_resource_plan = _consume_planned_delta_v(transfer_profile, float(transfer_plan.get("total_delta_v", 0.0)) + correction_reserve_delta_v, float(insertion_plan.get("remaining_mass", insertion_mass)))
+		if not bool(transfer_resource_plan.get("valid", false)):
+			return {"valid": false, "reason": "The planned transfer and correction reserve exceed the remaining staged propellant.", "ascent": ascent_plan, "insertion": insertion_plan, "transfer": transfer_plan}
+		remaining_fuel_after_route = transfer_resource_plan.get("remaining_fuel", [])
+	var initial_fuel_total := _sum_profile_fuel(stage_profile)
+	var fuel_remaining_percent := 100.0 * _sum_fuel(remaining_fuel_after_route) / maxf(1.0, initial_fuel_total)
 	var resource_summary := {
-		"ascent_fuel_used": maxf(0.0, _sum_profile_fuel(stage_profile) - _sum_fuel(ascent_plan.get("remaining_fuel", []))),
+		"ascent_fuel_used": maxf(0.0, initial_fuel_total - _sum_fuel(ascent_plan.get("remaining_fuel", []))),
 		"insertion_fuel_used": maxf(0.0, _sum_fuel(ascent_plan.get("remaining_fuel", [])) - _sum_fuel(insertion_plan.get("remaining_fuel", []))),
+		"fuel_remaining_percent": clampf(fuel_remaining_percent, 0.0, 100.0),
+		"fuel_used_percent": clampf(100.0 - fuel_remaining_percent, 0.0, 100.0),
 		"transfer_delta_v_available": transfer_budget,
+		"correction_reserve_delta_v": correction_reserve_delta_v,
 		"transfer_delta_v_required": float(transfer_plan.get("total_delta_v", 0.0)),
 		"transfer_delta_v_margin": maxf(0.0, transfer_budget - float(transfer_plan.get("total_delta_v", 0.0))),
 		"rcs_available": rcs_available,
@@ -708,7 +725,8 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 			{"type": "ASCENT", "start_time": start_time, "duration": float(ascent_plan.get("elapsed", 0.0)), "stage_events": ascent_plan.get("stage_events", [])},
 			{"type": "COAST_TO_APOAPSIS", "start_time": ascent_end_time, "duration": coast_to_apoapsis},
 			{"type": "ORBITAL_INSERTION", "start_time": insertion_time, "duration": float(insertion_plan.get("duration", 0.0))},
-			{"type": "TRANSFER", "start_time": insertion_end_time, "duration": float(transfer_plan.get("transfer_time", 0.0)), "departure_delta_v": float(transfer_plan.get("departure_delta_v", 0.0)), "arrival_delta_v": float(transfer_plan.get("capture_delta_v", 0.0))}
+			{"type": "TRANSFER", "start_time": insertion_end_time, "duration": float(transfer_plan.get("transfer_time", 0.0)), "departure_delta_v": float(transfer_plan.get("departure_delta_v", 0.0)), "arrival_delta_v": float(transfer_plan.get("capture_delta_v", 0.0))},
+			{"type": "MIDCOURSE_CORRECTION_CHECK", "start_time": insertion_end_time + float(transfer_plan.get("transfer_time", 0.0)) * 0.5, "delta_v_reserve": correction_reserve_delta_v}
 		]
 	}
 
