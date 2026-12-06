@@ -414,7 +414,7 @@ static func _remaining_profile(stage_profile: Array[Dictionary], remaining_fuel:
 	return result
 
 
-static func plan_mission(local_position: Vector2, local_velocity: Vector2, world_position: PackedFloat64Array, world_velocity: Vector2, start_time: float, body_name: String, body_radius: float, mu: float, rotation_rate: float, target_altitude: float, stage_profile: Array[Dictionary], initial_mass: float, minimum_safe_altitude: float, destination_index: int, destination_altitude: float, speed_priority: float, safety_margin: float, rcs_available: float, rcs_capacity: float, rcs_rotation_flow: float) -> Dictionary:
+static func plan_mission(local_position: Vector2, local_velocity: Vector2, world_position: PackedFloat64Array, world_velocity: Vector2, start_time: float, body_name: String, body_radius: float, mu: float, rotation_rate: float, target_altitude: float, stage_profile: Array[Dictionary], initial_mass: float, minimum_safe_altitude: float, destination_index: int, destination_altitude: float, speed_priority: float, safety_margin: float, rcs_available: float, rcs_capacity: float, rcs_rotation_flow: float, initial_rotation_angle: float, initial_angular_velocity: float) -> Dictionary:
 	if world_position.size() < 2 or body_name.is_empty():
 		return {"valid": false, "reason": "The launch state is incomplete."}
 	var ascent_plan := plan_ascent_trajectory(local_position, local_velocity, body_radius, mu, target_altitude, rotation_rate, body_name, stage_profile, initial_mass, minimum_safe_altitude)
@@ -477,7 +477,20 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 		transfer_plan["planned_velocity"] = insertion_end_world.velocity
 		transfer_plan["departure_time_seconds"] = insertion_end_time
 	var planned_burn_count := 2 if destination_index == -2 else 4
-	var estimated_attitude_seconds := float(planned_burn_count) * 90.0
+	var has_gimballed_engine := false
+	var maximum_gimbal_angle := 0.0
+	for stage in stage_profile:
+		if bool(stage.get("gimballed", false)):
+			has_gimballed_engine = true
+			maximum_gimbal_angle = maxf(maximum_gimbal_angle, float(stage.get("gimbal_limit_deg", 0.0)))
+	var expected_launch_rotation := local_position.angle() + PI * 0.5
+	var initial_alignment_error := absf(wrapf(expected_launch_rotation - initial_rotation_angle, -PI, PI))
+	var rotation_acceleration := deg_to_rad(0.5)
+	var rotation_rate := deg_to_rad(2.0)
+	var initial_rotation_time := absf(initial_angular_velocity) / rotation_acceleration
+	var initial_rotation_time += 2.0 * rotation_rate / rotation_acceleration + maxf(0.0, initial_alignment_error - rotation_rate * rotation_rate / rotation_acceleration) / rotation_rate
+	var gimbal_assisted_burns := 1 if has_gimballed_engine and maximum_gimbal_angle > 0.0 else 0
+	var estimated_attitude_seconds := initial_rotation_time + float(planned_burn_count - gimbal_assisted_burns) * 90.0
 	var estimated_rcs_required := estimated_attitude_seconds * maxf(0.0, rcs_rotation_flow) * 1.5
 	var rcs_reserve := maxf(rcs_capacity * 0.5, estimated_rcs_required)
 	var resource_summary := {
@@ -489,7 +502,11 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 		"rcs_available": rcs_available,
 		"rcs_required_estimate": estimated_rcs_required,
 		"rcs_reserve": rcs_reserve,
-		"rcs_sufficient": rcs_available >= rcs_reserve
+		"rcs_sufficient": rcs_available >= rcs_reserve,
+		"initial_alignment_error_deg": rad_to_deg(initial_alignment_error),
+		"estimated_attitude_seconds": estimated_attitude_seconds,
+		"gimballed_engine_available": has_gimballed_engine,
+		"maximum_gimbal_angle_deg": maximum_gimbal_angle
 	}
 	return {
 		"valid": true,
