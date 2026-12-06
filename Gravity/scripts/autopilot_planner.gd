@@ -98,6 +98,8 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 		return {"valid": false, "reason": "Insufficient powered burn time across the remaining stages."}
 	var radial := position.normalized()
 	var tangent := Vector2(-radial.y, radial.x) * (1.0 if prograde_sign >= 0.0 else -1.0)
+	var target_periapsis := minf(position.length(), target_radius)
+	var target_apoapsis := maxf(position.length(), target_radius)
 	var best_score := INF
 	var best_duration := 0.0
 	var best_delta_v := 0.0
@@ -173,7 +175,7 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 		var apoapsis := float(candidate_orbit.get("apoapsis", INF))
 		if not is_finite(periapsis) or not is_finite(apoapsis):
 			continue
-		var score := absf(periapsis - target_radius) + absf(apoapsis - target_radius)
+		var score := absf(periapsis - target_periapsis) + absf(apoapsis - target_apoapsis)
 		if score < best_score:
 			best_score = score
 			best_duration = duration
