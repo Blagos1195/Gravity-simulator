@@ -2506,26 +2506,43 @@ func _start_autopilot_ascent_search(guidance_body: Dictionary, position_snapshot
 		var vacuum_thrust := 0.0
 		var stage_flow := 0.0
 		var fuel_types: Dictionary = {}
+		var engine_groups_by_type: Dictionary = {}
 		var maximum_gimbal_angle := 0.0
 		var has_gimballed_engine := false
 		for engine in sea_level_engines:
 			var fuel_type := str(engine.get("fuel_type", "liquid_propellant"))
-			if float(engine.get("flow", 0.0)) <= 0.0:
+			var engine_flow := maxf(0.0, float(engine.get("flow", 0.0)))
+			if engine_flow <= 0.0:
 				continue
 			sea_level_thrust += float(engine.get("thrust", 0.0))
 			fuel_types[fuel_type] = true
+			if not engine_groups_by_type.has(fuel_type):
+				engine_groups_by_type[fuel_type] = {"fuel_type": fuel_type, "sea_level_thrust": 0.0, "vacuum_thrust": 0.0, "flow": 0.0, "fuel": 0.0, "gimballed": false, "gimbal_limit_deg": 0.0}
+			var sea_group: Dictionary = engine_groups_by_type[fuel_type]
+			sea_group["sea_level_thrust"] = float(sea_group.get("sea_level_thrust", 0.0)) + float(engine.get("thrust", 0.0))
+			engine_groups_by_type[fuel_type] = sea_group
 		for engine in vacuum_engines:
 			var fuel_type := str(engine.get("fuel_type", "liquid_propellant"))
-			if float(engine.get("flow", 0.0)) <= 0.0:
+			var engine_flow := maxf(0.0, float(engine.get("flow", 0.0)))
+			if engine_flow <= 0.0:
 				continue
 			vacuum_thrust += float(engine.get("thrust", 0.0))
-			stage_flow += float(engine.get("flow", 0.0))
+			stage_flow += engine_flow
 			fuel_types[fuel_type] = true
+			if not engine_groups_by_type.has(fuel_type):
+				engine_groups_by_type[fuel_type] = {"fuel_type": fuel_type, "sea_level_thrust": 0.0, "vacuum_thrust": 0.0, "flow": 0.0, "fuel": 0.0, "gimballed": false, "gimbal_limit_deg": 0.0}
+			var vacuum_group: Dictionary = engine_groups_by_type[fuel_type]
+			vacuum_group["vacuum_thrust"] = float(vacuum_group.get("vacuum_thrust", 0.0)) + float(engine.get("thrust", 0.0))
+			vacuum_group["flow"] = float(vacuum_group.get("flow", 0.0)) + engine_flow
 			if bool(engine.get("gimballed", false)):
+				vacuum_group["gimballed"] = true
+				vacuum_group["gimbal_limit_deg"] = maxf(float(vacuum_group.get("gimbal_limit_deg", 0.0)), float(engine.get("gimbal_limit_deg", 0.0)))
 				has_gimballed_engine = true
 				maximum_gimbal_angle = maxf(maximum_gimbal_angle, float(engine.get("gimbal_limit_deg", 0.0)))
+			engine_groups_by_type[fuel_type] = vacuum_group
 		var fuel_breakdown: Dictionary = {}
 		var stage_propellant := 0.0
+		var engine_groups: Array[Dictionary] = []
 		for fuel_type_variant in fuel_types.keys():
 			var fuel_type := str(fuel_type_variant)
 			var resource_amount := _planner_stage_resource_amount(profile_stage_index, fuel_type)
@@ -2533,6 +2550,10 @@ func _start_autopilot_ascent_search(guidance_body: Dictionary, position_snapshot
 				resource_amount = infinite_fuel_stage_remaining
 			fuel_breakdown[fuel_type] = resource_amount
 			stage_propellant += resource_amount
+			var group: Dictionary = engine_groups_by_type[fuel_type]
+			group["fuel"] = resource_amount
+			engine_groups.append(group)
+		
 		stage_profile.append({
 			"sea_level_thrust": sea_level_thrust,
 			"vacuum_thrust": vacuum_thrust,
@@ -2540,6 +2561,7 @@ func _start_autopilot_ascent_search(guidance_body: Dictionary, position_snapshot
 			"fuel": stage_propellant,
 			"fuel_breakdown": fuel_breakdown,
 			"fuel_types": fuel_types.keys(),
+			"engine_groups": engine_groups,
 			"gimballed": has_gimballed_engine,
 			"gimbal_limit_deg": maximum_gimbal_angle,
 			"dry_mass": RocketDesign.stage_total_dry_mass(profile_stage)
