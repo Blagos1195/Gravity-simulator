@@ -161,6 +161,11 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 	var collision_candidates := 0
 	var unbound_candidates := 0
 	var capture_reserve_rejections := 0
+	var best_capture_shortfall := INF
+	var best_capture_required := 0.0
+	var best_capture_available := 0.0
+	var best_capture_apoapsis := 0.0
+	var best_capture_periapsis := 0.0
 	var direction_sign := 1.0
 	if position.cross(velocity) < 0.0:
 		direction_sign = -1.0
@@ -315,6 +320,13 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 							final_capture_mass = maxf(1.0, final_capture_mass - maxf(0.0, float(final_stage_data.get("dry_mass", 0.0))))
 					if available_capture_delta_v < capture_delta_v * 1.15:
 						capture_reserve_rejections += 1
+						var capture_shortfall := capture_delta_v * 1.15 - available_capture_delta_v
+						if capture_shortfall < best_capture_shortfall:
+							best_capture_shortfall = capture_shortfall
+							best_capture_required = capture_delta_v
+							best_capture_available = available_capture_delta_v
+							best_capture_apoapsis = apoapsis
+							best_capture_periapsis = periapsis
 						continue
 					var score := apoapsis_error + periapsis_penalty + capture_delta_v * 100.0 + elapsed * 2.0
 					if score < best_score:
@@ -341,7 +353,7 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 							"search_score": score
 						}
 	if best_plan.is_empty():
-		return {"valid": false, "reason": "No feasible ascent candidate. evaluated=%d collision=%d unbound=%d capture_reserve=%d." % [evaluated_candidates, collision_candidates, unbound_candidates, capture_reserve_rejections]}
+		return {"valid": false, "reason": "No feasible ascent candidate. evaluated=%d collision=%d unbound=%d capture_reserve=%d best_apoapsis=%.0f best_periapsis=%.0f capture=%.1f available=%.1f." % [evaluated_candidates, collision_candidates, unbound_candidates, capture_reserve_rejections, best_capture_apoapsis, best_capture_periapsis, best_capture_required, best_capture_available]}
 	return best_plan
 
 
