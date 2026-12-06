@@ -332,6 +332,7 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 					var candidate_position := position
 					var candidate_velocity := velocity
 					var candidate_mass := initial_mass
+					var candidate_pitch := 90.0
 					var remaining_fuel: Array[float] = []
 					for stage_entry in stage_profile:
 						remaining_fuel.append(maxf(0.0, float(stage_entry.get("fuel", 0.0))))
@@ -358,7 +359,9 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 						var radial := candidate_position / radius
 						var tangent := Vector2(-radial.y, radial.x) * direction_sign
 						var pitch_fraction := clampf((altitude - float(turn_start)) / (float(turn_end) - float(turn_start)), 0.0, 1.0)
-						var pitch := lerpf(90.0, float(final_pitch), pow(pitch_fraction, float(exponent)))
+						var requested_pitch := lerpf(90.0, float(final_pitch), pow(pitch_fraction, float(exponent)))
+						candidate_pitch = move_toward(candidate_pitch, requested_pitch, 0.45 * step_size)
+						var pitch := candidate_pitch
 						var thrust_direction := radial * sin(deg_to_rad(pitch)) + tangent * cos(deg_to_rad(pitch))
 						var density := PlanetarySystem.atmospheric_density(altitude) if body_name == "Earth" else PlanetarySystem.planetary_atmosphere_density(body_name, altitude)
 						var temperature := PlanetarySystem.atmospheric_temperature(altitude) if body_name == "Earth" else PlanetarySystem.planetary_atmosphere_temperature(body_name)
