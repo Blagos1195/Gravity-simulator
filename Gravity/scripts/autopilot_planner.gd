@@ -76,10 +76,20 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 		return {"valid": false, "reason": "Invalid orbital state or vehicle data for finite-burn planning."}
 	var total_burn_time := 0.0
 	for stage_entry in stage_profile:
-		var flow := float(stage_entry.get("flow", 0.0))
-		var fuel := maxf(0.0, float(stage_entry.get("fuel", 0.0)))
-		if flow > 0.0 and float(stage_entry.get("thrust", 0.0)) > 0.0:
-			total_burn_time += fuel / flow
+		var stage_duration := 0.0
+		var groups: Array = stage_entry.get("engine_groups", [])
+		if groups.is_empty():
+			var flow := maxf(0.0, float(stage_entry.get("flow", 0.0)))
+			var fuel := maxf(0.0, float(stage_entry.get("fuel", 0.0)))
+			if flow > 0.0 and float(stage_entry.get("thrust", stage_entry.get("vacuum_thrust", 0.0))) > 0.0:
+				stage_duration = fuel / flow
+		else:
+			for group_variant in groups:
+				var group: Dictionary = group_variant
+				var flow := maxf(0.0, float(group.get("flow", 0.0)))
+				if flow > 0.0:
+					stage_duration = maxf(stage_duration, maxf(0.0, float(group.get("fuel", 0.0))) / flow)
+		total_burn_time += stage_duration
 	var maximum_duration := total_burn_time
 	if maximum_duration <= 0.05:
 		return {"valid": false, "reason": "Insufficient powered burn time across the remaining stages."}
@@ -93,6 +103,7 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 	var best_position := position
 	var best_velocity := velocity
 	var best_remaining_fuel: Array[float] = []
+	var best_remaining_resources: Array = []
 	var best_stage_index := 0
 	var best_mass := mass
 	var best_candidate_elapsed := 0.0
@@ -103,9 +114,8 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 		var candidate_velocity := velocity
 		var candidate_mass := mass
 		var candidate_delta_v := 0.0
-		var remaining_fuel: Array[float] = []
-		for stage_entry in stage_profile:
-			remaining_fuel.append(maxf(0.0, float(stage_entry.get("fuel", 0.0))))
+		var remaining_resources := _initial_resource_state(stage_profile)
+		var remaining_fuel := _remaining_fuel_by_stage(stage_profile, remaining_resources)
 		var active_stage := 0
 		var elapsed := 0.0
 		while elapsed < duration - 0.000001:
@@ -119,16 +129,19 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 				elapsed += coast_step
 				continue
 			var active_stage_data: Dictionary = stage_profile[active_stage]
-			var stage_thrust := maxf(0.0, float(active_stage_data.get("thrust", 0.0)))
-			var stage_flow := maxf(0.0, float(active_stage_data.get("flow", 0.0)))
-			if remaining_fuel[active_stage] <= 0.000001 or stage_thrust <= 0.0 or stage_flow <= 0.0:
+			var active_resources: Array = remaining_resources[active_stage]
+			var engine_state := _active_stage_engine_state(active_stage_data, active_resources)
+			var stage_thrust := maxf(0.0, float(engine_state.get("thrust", 0.0)))
+			var stage_flow := maxf(0.0, float(engine_state.get("flow", 0.0)))
+			if stage_thrust <= 0.0 or stage_flow <= 0.0:
 				candidate_mass = maxf(1.0, candidate_mass - maxf(0.0, float(active_stage_data.get("dry_mass", 0.0))))
 				active_stage += 1
 				continue
 			var step_size := minf(3.0, duration - elapsed)
-			step_size = minf(step_size, remaining_fuel[active_stage] / stage_flow)
+			step_size = minf(step_size, float(engine_state.get("time_to_empty", INF)))
 			if step_size <= 0.000001:
-				remaining_fuel[active_stage] = 0.0
+				remaining_resources[active_stage] = _consume_stage_resources(active_stage_data, active_resources, 0.000001)
+				remaining_fuel[active_stage] = _stage_remaining_fuel(active_stage_data, remaining_resources[active_stage])
 				continue
 			var propellant_step := stage_flow * step_size
 			var midpoint_mass := maxf(1.0, candidate_mass - propellant_step * 0.5)
@@ -142,10 +155,12 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 			candidate_velocity = half_velocity + (final_gravity + thrust_acceleration) * (step_size * 0.5)
 			candidate_position = next_position
 			candidate_mass = maxf(1.0, candidate_mass - propellant_step)
-			remaining_fuel[active_stage] = maxf(0.0, remaining_fuel[active_stage] - propellant_step)
+			remaining_resources[active_stage] = _consume_stage_resources(active_stage_data, active_resources, step_size)
+			remaining_fuel[active_stage] = _stage_remaining_fuel(active_stage_data, remaining_resources[active_stage])
 			candidate_delta_v += stage_thrust / midpoint_mass * step_size
 			elapsed += step_size
-			if remaining_fuel[active_stage] <= 0.000001:
+			var remaining_engine_state := _active_stage_engine_state(active_stage_data, remaining_resources[active_stage])
+			if float(remaining_engine_state.get("flow", 0.0)) <= 0.0:
 				candidate_mass = maxf(1.0, candidate_mass - maxf(0.0, float(active_stage_data.get("dry_mass", 0.0))))
 				active_stage += 1
 		var candidate_orbit := FlightComputer.orbital_state(candidate_position, candidate_velocity, mu)
@@ -166,6 +181,7 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 			best_velocity = candidate_velocity
 			best_remaining_fuel = remaining_fuel.duplicate()
 			best_stage_index = active_stage
+			best_remaining_resources = remaining_resources.duplicate(true)
 			best_mass = candidate_mass
 			best_candidate_elapsed = elapsed
 	if not is_finite(best_score):
@@ -182,6 +198,7 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 		"predicted_position": best_position,
 		"predicted_velocity": best_velocity,
 		"remaining_fuel": best_remaining_fuel,
+		"remaining_resources": best_remaining_resources,
 		"next_stage_index": best_stage_index,
 		"remaining_mass": best_mass,
 		"elapsed": best_candidate_elapsed,
