@@ -504,11 +504,24 @@ static func _time_to_next_apoapsis(position: Vector2, velocity: Vector2, mu: flo
 	return mean_anomaly_to_apoapsis / sqrt(mu / pow(semi_major_axis, 3.0))
 
 
-static func _remaining_profile(stage_profile: Array[Dictionary], remaining_fuel: Array[float], first_stage: int) -> Array[Dictionary]:
+static func _remaining_profile(stage_profile: Array[Dictionary], remaining_fuel: Array[float], first_stage: int, remaining_resources: Array = []) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for stage_index in range(first_stage, stage_profile.size()):
 		var stage := stage_profile[stage_index].duplicate(true)
-		stage["fuel"] = maxf(0.0, remaining_fuel[stage_index])
+		var groups: Array = stage.get("engine_groups", []).duplicate(true)
+		if not groups.is_empty() and stage_index < remaining_resources.size():
+			var group_fuel: Array = remaining_resources[stage_index]
+			var group_total := 0.0
+			for group_index in range(groups.size()):
+				var group: Dictionary = groups[group_index]
+				var amount := maxf(0.0, float(group_fuel[group_index])) if group_index < group_fuel.size() else 0.0
+				group["fuel"] = amount
+				groups[group_index] = group
+				group_total += amount
+			stage["engine_groups"] = groups
+			stage["fuel"] = group_total
+		else:
+			stage["fuel"] = maxf(0.0, remaining_fuel[stage_index])
 		stage["thrust"] = maxf(0.0, float(stage.get("vacuum_thrust", stage.get("thrust", 0.0))))
 		result.append(stage)
 	return result
@@ -541,7 +554,7 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 		return {"valid": false, "reason": "The parking body's state is unavailable at insertion."}
 	var insertion_local_position := Vector2(insertion_position_components[0] - insertion_body_components[0], insertion_position_components[1] - insertion_body_components[1])
 	var insertion_local_velocity: Vector2 = coast_state.velocity - Vector2(insertion_body_state.get("velocity", Vector2.ZERO))
-	var insertion_profile := _remaining_profile(stage_profile, ascent_plan.get("remaining_fuel", []), int(ascent_plan.get("next_stage_index", 0)))
+	var insertion_profile := _remaining_profile(stage_profile, ascent_plan.get("remaining_fuel", []), int(ascent_plan.get("next_stage_index", 0)), ascent_plan.get("remaining_resources", []))
 	if insertion_profile.is_empty():
 		return {"valid": false, "reason": "The ascent consumes every powered stage before orbital insertion."}
 	var insertion_mass := float(ascent_plan.get("remaining_mass", initial_mass))
@@ -555,7 +568,7 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 		return {"valid": false, "reason": "The post-insertion vehicle state could not be resolved."}
 	var transfer_plan: Dictionary = {}
 	var transfer_budget := 0.0
-	var transfer_profile := _remaining_profile(insertion_profile, insertion_plan.get("remaining_fuel", []), int(insertion_plan.get("next_stage_index", 0)))
+	var transfer_profile := _remaining_profile(insertion_profile, insertion_plan.get("remaining_fuel", []), int(insertion_plan.get("next_stage_index", 0)), insertion_plan.get("remaining_resources", []))
 	var transfer_fuel: Array[float] = []
 	for stage in transfer_profile:
 		transfer_fuel.append(float(stage.get("fuel", 0.0)))
