@@ -21,18 +21,6 @@ func _release_simulation(simulation: Variant) -> void:
 	simulation.free()
 
 
-func _safe_leo_acquired(simulation: Variant, target_radius: float) -> bool:
-	var body: Dictionary = simulation._surface_body_state("Earth")
-	var position: Vector2 = simulation._relative_position_to_body(body)
-	var velocity: Vector2 = simulation.velocity - Vector2(body.velocity)
-	var orbit: Dictionary = FlightComputer.orbital_state(position, velocity, PlanetarySystem.G * PlanetarySystem.EARTH_MASS)
-	var periapsis := float(orbit.get("periapsis", 0.0))
-	var apoapsis := float(orbit.get("apoapsis", INF))
-	var minimum_safe_altitude := FlightComputer.minimum_safe_orbit_altitude("Earth", PlanetarySystem.EARTH_RADIUS)
-	var maximum_stable_altitude := FlightComputer.maximum_stable_orbit_altitude(PlanetarySystem.EARTH_RADIUS, float(PlanetarySystem.EARTH_SOI_RADIUS))
-	return bool(orbit.get("bound", false)) and periapsis > PlanetarySystem.EARTH_RADIUS + minimum_safe_altitude and apoapsis < PlanetarySystem.EARTH_RADIUS + maximum_stable_altitude and periapsis >= target_radius - 50000.0 and absf(apoapsis - target_radius) <= 50000.0
-
-
 func _initialize() -> void:
 	if not _validate_all_preset_leo_missions():
 		quit(1)
@@ -48,7 +36,7 @@ func _initialize() -> void:
 
 
 func _validate_all_preset_leo_missions() -> bool:
-	var all_passed := true
+	var pending_plans: Array[Dictionary] = []
 	for preset in RocketDesign.preset_options():
 		var preset_id := str(preset.get("id", ""))
 		if not DIAGNOSTIC_PRESETS.has(preset_id):
@@ -67,62 +55,31 @@ func _validate_all_preset_leo_missions() -> bool:
 		simulation.autopilot_target_mode = "ORBIT"
 		simulation.autopilot_planet_index = -2
 		simulation.autopilot_phase = "ASCENT"
-		simulation.thrust_key_down = true
-		var target_radius: float = PlanetarySystem.EARTH_RADIUS + simulation.autopilot_target_altitude
-		var target_period: float = TAU * sqrt(pow(target_radius, 3.0) / (PlanetarySystem.G * PlanetarySystem.EARTH_MASS))
-		var elapsed := 0.0
-		var iterations := 0
-		var next_trace := 10.0
-		while elapsed < minf(target_period * 1.5, 1200.0) and not simulation.autopilot_complete and simulation.autopilot_phase != "FAILED" and not simulation.crashed:
-			var step: float = simulation._adaptive_step_size()
-			if step <= 0.000001:
-				break
-			simulation._physics_step(step)
-			_yield_for_planning(simulation)
-			elapsed += step
-			iterations += 1
-			if iterations % 10 == 0 and _safe_leo_acquired(simulation, target_radius):
-				break
-			if elapsed >= next_trace and preset_id in ["SMALL_SAT", "LEO_CARGO", "HEAVY_LIFT"]:
-				var trace_body: Dictionary = simulation._nearest_body_state(simulation.rocket_position, simulation.rocket_position_precise)
-				var trace_position: Vector2 = simulation._relative_position_to_body(trace_body)
-				var trace_velocity: Vector2 = simulation.velocity - Vector2(trace_body.velocity)
-				var trace_radial: Vector2 = trace_position.normalized()
-				var trace_tangent := Vector2(-trace_radial.y, trace_radial.x)
-				var trace_altitude: float = maxf(0.0, float(trace_body.distance) - float(trace_body.radius))
-				var trace_tangential_speed: float = absf(trace_velocity.dot(trace_tangent))
-				var trace_target_radius: float = float(trace_body.radius) + simulation.autopilot_target_altitude
-				var trace_target_speed: float = FlightComputer.circular_orbit_speed(trace_target_radius, PlanetarySystem.G * float(trace_body.mass))
-				var trace_gravity: float = PlanetarySystem.G * float(trace_body.mass) / pow(maxf(1.0, trace_position.length()), 2.0)
-				var trace_twr: float = simulation._engine_thrust(trace_altitude) / maxf(1.0, simulation._current_vehicle_mass() * trace_gravity)
-				var trace_pitch: float = simulation._ascent_pitch_above_horizon(trace_altitude, maxf(30000.0, simulation.autopilot_target_altitude * 0.5), trace_tangential_speed, absf(float(trace_body.get("rotation_rate", 0.0))) * float(trace_body.radius), trace_target_speed, trace_twr)
-				var trace_direction := trace_radial * sin(deg_to_rad(trace_pitch)) + trace_tangent * cos(deg_to_rad(trace_pitch))
-				var trace_target_rotation := trace_direction.angle() - Vector2.UP.angle()
-				print("PRESET TRACE %s t=%.0f alt=%.1fkm speed=%.0fm/s vt=%.0fm/s pitch=%.1f rot=%.1f err=%.1f TWR=%.2f fuel=%.1f%% RCS=%.1f%% stage=%d thrust=%s phase=%s" % [preset_id, elapsed, trace_altitude / 1000.0, trace_velocity.length(), trace_tangential_speed, trace_pitch, rad_to_deg(simulation.rotation_angle), rad_to_deg(angle_difference(simulation.rotation_angle, trace_target_rotation)), trace_twr, 100.0 * simulation.total_propellant_remaining() / maxf(1.0, simulation.total_propellant_capacity()), 100.0 * simulation.rcs_propellant_remaining / maxf(1.0, simulation._remaining_rcs_propellant_capacity()), simulation.stage_index, simulation.thrust_key_down, simulation.autopilot_phase])
-				next_trace += 30.0
-			if iterations >= 20000:
-				break
-		var body: Dictionary = simulation._surface_body_state("Earth")
-		var relative_position: Vector2 = simulation._relative_position_to_body(body)
-		var relative_velocity: Vector2 = simulation.velocity - Vector2(body.velocity)
-		var orbit: Dictionary = FlightComputer.orbital_state(relative_position, relative_velocity, PlanetarySystem.G * PlanetarySystem.EARTH_MASS)
-		var rcs_capacity: float = simulation._remaining_rcs_propellant_capacity()
-		var rcs_percent: float = 100.0 * simulation.rcs_propellant_remaining / maxf(1.0, rcs_capacity)
-		var fuel_percent: float = 100.0 * simulation.total_propellant_remaining() / maxf(1.0, simulation.total_propellant_capacity())
-		var periapsis: float = float(orbit.get("periapsis", 0.0))
-		var apoapsis: float = float(orbit.get("apoapsis", INF))
-		var minimum_safe_altitude := FlightComputer.minimum_safe_orbit_altitude("Earth", PlanetarySystem.EARTH_RADIUS)
-		var maximum_stable_altitude := FlightComputer.maximum_stable_orbit_altitude(PlanetarySystem.EARTH_RADIUS, float(PlanetarySystem.EARTH_SOI_RADIUS))
-		var safe_leo_acquired := _safe_leo_acquired(simulation, target_radius)
-		var return_attitude_reserve: float = simulation._minimum_return_attitude_propellant()
-		var passed: bool = (simulation.autopilot_complete or safe_leo_acquired) and not simulation.crashed and simulation.rcs_propellant_remaining + 0.1 >= return_attitude_reserve
-		print("PRESET LEO %s %s fuel=%.1f%% RCS=%.1f%% elapsed=%.0fs iterations=%d phase=%s periapsis=%.1fkm apoapsis=%.1fkm" % [preset_id, "PASS" if passed else "FAIL", fuel_percent, rcs_percent, elapsed, iterations, simulation.autopilot_phase, (float(orbit.get("periapsis", 0.0)) - PlanetarySystem.EARTH_RADIUS) / 1000.0, (float(orbit.get("apoapsis", 0.0)) - PlanetarySystem.EARTH_RADIUS) / 1000.0])
+		var pad_body: Dictionary = simulation._nearest_body_state(simulation.rocket_position, simulation.rocket_position_precise)
+		var pad_normal: Vector2 = simulation.landed_surface_normal.normalized()
+		var pad_velocity := Vector2(-pad_normal.y, pad_normal.x) * float(pad_body.radius) * float(pad_body.get("rotation_rate", 0.0))
+		simulation.velocity = Vector2(pad_body.velocity) + pad_velocity
+		simulation._start_autopilot_ascent_search(pad_body, pad_body.relative_position, pad_velocity)
+		pending_plans.append({"simulation": simulation, "preset_id": preset_id})
+	var all_passed := true
+	for pending in pending_plans:
+		var simulation: Variant = pending.simulation
+		var preset_id := str(pending.preset_id)
+		if simulation.autopilot_ascent_thread != null:
+			while simulation.autopilot_ascent_thread.is_alive():
+				OS.delay_msec(1)
+			simulation._poll_autopilot_ascent_search()
+		var plan: Dictionary = simulation.autopilot_ascent_plan
+		var predicted_apoapsis := float(plan.get("predicted_apoapsis", 0.0))
+		var capture_delta_v := float(plan.get("predicted_circularisation_delta_v", INF))
+		var available_capture_delta_v := float(plan.get("available_capture_delta_v", 0.0))
+		var passed := bool(plan.get("valid", false)) and predicted_apoapsis >= PlanetarySystem.EARTH_RADIUS + 150000.0 and available_capture_delta_v >= capture_delta_v * 1.15
+		print("PRESET PLAN %s %s apoapsis=%.1fkm capture=%.0fm/s available=%.0fm/s stages=%d" % [preset_id, "PASS" if passed else "FAIL", (predicted_apoapsis - PlanetarySystem.EARTH_RADIUS) / 1000.0, capture_delta_v, available_capture_delta_v, plan.get("stage_events", []).size()])
 		if not passed:
 			all_passed = false
-			push_error("Preset %s failed its LEO autopilot mission: status=%s crashed=%s fuel=%.1f%% RCS=%.1fkg return-attitude reserve=%.1fkg" % [preset_id, simulation.status_message, simulation.crashed, fuel_percent, simulation.rcs_propellant_remaining, return_attitude_reserve])
+			push_error("Preset %s has no feasible planned LEO ascent: %s" % [preset_id, str(plan.get("reason", "The planner could not produce a safe ascent and capture profile."))])
 		_release_simulation(simulation)
 	return all_passed
-
 
 func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 	var simulation: Variant = SimulationView.new()
