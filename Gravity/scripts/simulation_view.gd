@@ -142,6 +142,7 @@ var autopilot_mission_plan: Dictionary = {}
 var autopilot_resource_warning_dialog: ConfirmationDialog
 var autopilot_insertion_plan_loaded := false
 var autopilot_planning_started_usec := 0
+var autopilot_ascent_started_at := 0.0
 var autopilot_ascent_max_altitude := 0.0
 var autopilot_ascent_thread: Thread
 var autopilot_ascent_worker: AscentPlanWorker
@@ -234,6 +235,7 @@ func set_rocket_design(design: Dictionary) -> void:
 	autopilot_ascent_plan.clear()
 	autopilot_mission_plan.clear()
 	autopilot_insertion_plan_loaded = false
+	autopilot_ascent_started_at = 0.0
 	autopilot_ascent_max_altitude = 0.0
 	autopilot_finite_burn_time_remaining = 0.0
 	autopilot_ascent_pitch_initialized = false
@@ -2642,6 +2644,7 @@ func _poll_autopilot_ascent_search() -> void:
 	else:
 		autopilot_precomputed_transfer_plan.clear()
 	autopilot_ascent_pitch_initialized = false
+	autopilot_ascent_started_at = sim_time
 	autopilot_phase = "ASCENT"
 	var resources: Dictionary = plan.get("resource_summary", {})
 	var rcs_status := "RCS %.0f%% LEFT" % (100.0 * float(resources.get("rcs_available", 0.0)) / maxf(1.0, _remaining_rcs_propellant_capacity()))
@@ -2676,8 +2679,12 @@ func _confirm_autopilot_resource_override() -> void:
 		autopilot_resource_warning_dialog.queue_free()
 	autopilot_resource_warning_dialog = null
 	if autopilot_phase == "RESOURCE_CONFIRMATION":
-		autopilot_phase = "ASCENT"
-		status_message = "AUTOPILOT  •  RCS RESERVE OVERRIDE ACCEPTED"
+		var current_body := _nearest_body_state(rocket_position, rocket_position_precise)
+		var current_position: Vector2 = current_body.relative_position
+		var current_velocity: Vector2 = velocity - Vector2(current_body.velocity)
+		var existing_ascent: Dictionary = autopilot_mission_plan.get("ascent", {})
+		_start_autopilot_ascent_search(current_body, current_position, current_velocity, existing_ascent)
+		status_message = "AUTOPILOT  •  RCS RESERVE OVERRIDE ACCEPTED  •  UPDATING LAUNCH STATE"
 
 
 func _cancel_autopilot_resource_warning() -> void:
@@ -2885,6 +2892,10 @@ func _update_guidance(dt: float) -> void:
 				elif already_in_stable_orbit:
 					thrust_key_down = false
 					autopilot_phase = "CIRCULARISE"
+				elif sim_time - autopilot_ascent_started_at >= float(autopilot_ascent_plan.get("elapsed", INF)) and bool(orbit.get("bound", false)) and ascent_signed_radial_speed >= -ascent_radial_speed_tolerance:
+					thrust_key_down = false
+					autopilot_phase = "COAST"
+					status_message = "AUTOPILOT  •  STORED ASCENT BURN COMPLETE  •  COASTING TO APOAPSIS"
 				elif target_apoapsis_reached and ascent_capture_feasible and ascent_signed_radial_speed >= -ascent_radial_speed_tolerance and altitude > minimum_safe_altitude:
 					thrust_key_down = false
 					autopilot_phase = "COAST"
