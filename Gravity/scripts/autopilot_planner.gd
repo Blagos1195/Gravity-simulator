@@ -23,6 +23,12 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 	var best_delta_v := 0.0
 	var best_periapsis := 0.0
 	var best_apoapsis := INF
+	var best_position := position
+	var best_velocity := velocity
+	var best_remaining_fuel: Array[float] = []
+	var best_stage_index := 0
+	var best_mass := mass
+	var best_candidate_elapsed := 0.0
 	var candidate_count := 72
 	for candidate_index in range(candidate_count + 1):
 		var duration := maximum_duration * float(candidate_index) / float(candidate_count)
@@ -89,6 +95,12 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 			best_delta_v = candidate_delta_v
 			best_periapsis = periapsis
 			best_apoapsis = apoapsis
+			best_position = candidate_position
+			best_velocity = candidate_velocity
+			best_remaining_fuel = remaining_fuel.duplicate()
+			best_stage_index = active_stage
+			best_mass = candidate_mass
+			best_candidate_elapsed = elapsed
 	if not is_finite(best_score):
 		return {"valid": false, "reason": "No bound post-burn trajectory was found within the remaining stages and propellant."}
 	return {
@@ -98,6 +110,12 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 		"direction": tangent,
 		"predicted_periapsis": best_periapsis,
 		"predicted_apoapsis": best_apoapsis,
+		"predicted_position": best_position,
+		"predicted_velocity": best_velocity,
+		"remaining_fuel": best_remaining_fuel,
+		"next_stage_index": best_stage_index,
+		"remaining_mass": best_mass,
+		"elapsed": best_candidate_elapsed,
 		"orbit_error": best_score,
 		"search_candidates": candidate_count + 1
 	}
