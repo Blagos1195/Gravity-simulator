@@ -2992,20 +2992,25 @@ func _update_guidance(dt: float) -> void:
 				if not autopilot_insertion_plan_loaded and bool(stored_insertion.get("valid", false)):
 					var stored_start_position: Vector2 = stored_insertion.get("start_position", Vector2.ZERO)
 					var stored_start_velocity: Vector2 = stored_insertion.get("start_velocity", Vector2.ZERO)
-					if guidance_position.distance_to(stored_start_position) <= 25000.0 and guidance_velocity.distance_to(stored_start_velocity) <= 40.0:
+					var stored_state_matches := guidance_position.distance_to(stored_start_position) <= 25000.0 and guidance_velocity.distance_to(stored_start_velocity) <= 40.0
+					var stored_predicted_position: Vector2 = stored_insertion.get("predicted_position", Vector2.ZERO)
+					var stored_predicted_velocity: Vector2 = stored_insertion.get("predicted_velocity", Vector2.ZERO)
+					var stored_predicted_orbit := FlightComputer.orbital_state(stored_predicted_position, stored_predicted_velocity, G * float(guidance_body.mass))
+					var stored_orbit_safe := bool(stored_predicted_orbit.get("bound", false)) and float(stored_predicted_orbit.get("periapsis", 0.0)) > float(guidance_body.radius) + minimum_safe_altitude and absf(float(stored_predicted_orbit.get("periapsis", 0.0)) - target_radius) <= orbit_target_tolerance and absf(float(stored_predicted_orbit.get("apoapsis", INF)) - target_radius) <= orbit_target_tolerance
+					if stored_state_matches and stored_orbit_safe:
 						var planned_direction: Vector2 = stored_insertion.get("direction", tangent)
 						autopilot_finite_burn_direction_sign = 1.0 if planned_direction.dot(tangent) >= 0.0 else -1.0
-					autopilot_burn_direction = tangent * autopilot_finite_burn_direction_sign
-					autopilot_finite_burn_time_remaining = float(stored_insertion.get("duration", 0.0))
-					autopilot_burn_remaining = float(stored_insertion.get("delta_v", 0.0))
-					autopilot_insertion_plan_loaded = true
-					if autopilot_finite_burn_time_remaining > 0.0001:
-						autopilot_phase = "CIRCULARISE_BURN"
-						status_message = "AUTOPILOT  •  EXECUTING STORED ORBIT INSERTION"
-						return
-					else:
+						autopilot_burn_direction = tangent * autopilot_finite_burn_direction_sign
+						autopilot_finite_burn_time_remaining = float(stored_insertion.get("duration", 0.0))
+						autopilot_burn_remaining = float(stored_insertion.get("delta_v", 0.0))
+						autopilot_insertion_plan_loaded = true
+						if autopilot_finite_burn_time_remaining > 0.0001:
+							autopilot_phase = "CIRCULARISE_BURN"
+							status_message = "AUTOPILOT  •  EXECUTING STORED ORBIT INSERTION"
+							return
 						_fail_autopilot("STORED ORBIT INSERTION HAS NO VALID BURN DURATION")
 						return
+					status_message = "AUTOPILOT  •  ASCENT STATE DEVIATED  •  REPLANNING INSERTION"
 				status_message = "AUTOPILOT  •  ORBITAL CIRCULARISATION"
 				var target_orbit_plan: Dictionary = FlightComputer.target_radius_burn(guidance_position, guidance_velocity, target_radius, G * float(guidance_body.mass))
 				var target_burn_vector: Vector2 = target_orbit_plan.get("burn_vector", Vector2.ZERO)
