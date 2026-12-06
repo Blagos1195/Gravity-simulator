@@ -2557,7 +2557,7 @@ func _poll_autopilot_ascent_search() -> void:
 	autopilot_ascent_plan["body_name"] = str(current_body.get("name", ""))
 	autopilot_ascent_pitch_initialized = false
 	autopilot_phase = "ASCENT"
-	status_message = "AUTOPILOT  •  ASCENT PROFILE READY  •  APOAPSIS %.0F KM  •  CAPTURE %.0F M/S" % [float(plan.get("predicted_apoapsis", 0.0)) / 1000.0, float(plan.get("predicted_circularisation_delta_v", 0.0))]
+	status_message = "AUTOPILOT  •  ASCENT PROFILE READY  •  APOAPSIS %.0f KM  •  CAPTURE %.0f M/S" % [float(plan.get("predicted_apoapsis", 0.0)) / 1000.0, float(plan.get("predicted_circularisation_delta_v", 0.0))]
 
 func _start_autopilot_circularisation_search(position_snapshot: Vector2, velocity_snapshot: Vector2, mu_snapshot: float, target_radius_snapshot: float, stage_profile_snapshot: Array[Dictionary], mass_snapshot: float, direction_sign_snapshot: float) -> void:
 	if autopilot_circularisation_thread != null and autopilot_circularisation_thread.is_started():
@@ -2612,7 +2612,7 @@ func _poll_autopilot_circularisation_search() -> void:
 	autopilot_finite_burn_direction_sign = 1.0 if Vector2(target_burn.get("burn_vector", tangent)).dot(tangent) >= 0.0 else -1.0
 	autopilot_burn_direction = tangent * autopilot_finite_burn_direction_sign
 	autopilot_phase = "CIRCULARISE_BURN"
-	status_message = "AUTOPILOT  •  FINITE BURN READY  •  %.1F S  •  %.0F M/S" % [autopilot_finite_burn_time_remaining, autopilot_burn_remaining]
+	status_message = "AUTOPILOT  •  FINITE BURN READY  •  %.1f S  •  %.0f M/S" % [autopilot_finite_burn_time_remaining, autopilot_burn_remaining]
 
 func _start_autopilot_transfer_search() -> void:
 	if autopilot_transfer_in_progress:
