@@ -3040,9 +3040,10 @@ func _update_guidance(dt: float) -> void:
 				thrust_key_down = false
 				if not autopilot_precomputed_transfer_plan.is_empty():
 					var stored_plan := autopilot_precomputed_transfer_plan.duplicate(true)
+					var departure_time := float(stored_plan.get("departure_time_seconds", sim_time))
 					var planned_position: Vector2 = stored_plan.get("planned_position", rocket_position)
 					var planned_velocity: Vector2 = stored_plan.get("planned_velocity", velocity)
-					var state_matches := rocket_position.distance_to(planned_position) <= 50000.0 and velocity.distance_to(planned_velocity) <= 75.0
+					var state_matches := departure_time > sim_time + 2.0 or (rocket_position.distance_to(planned_position) <= 50000.0 and velocity.distance_to(planned_velocity) <= 75.0)
 					if state_matches and int(stored_plan.get("target_id", -999)) == autopilot_planet_index and is_equal_approx(float(stored_plan.get("target_altitude", -1.0)), autopilot_target_altitude):
 						_accept_autopilot_transfer_plan(stored_plan)
 					else:
@@ -3066,7 +3067,14 @@ func _update_guidance(dt: float) -> void:
 					var remaining_window := departure_time - sim_time
 					status_message = "AUTOPILOT  •  WAITING FOR DEPARTURE WINDOW  •  %.1f DAYS" % (maxf(0.0, remaining_window) / 86400.0)
 					if remaining_window <= 0.0:
-						_begin_autopilot_transfer(waiting_plan.duplicate(true))
+						var planned_position: Vector2 = waiting_plan.get("planned_position", rocket_position)
+						var planned_velocity: Vector2 = waiting_plan.get("planned_velocity", velocity)
+						if rocket_position.distance_to(planned_position) <= 50000.0 and velocity.distance_to(planned_velocity) <= 75.0:
+							_begin_autopilot_transfer(waiting_plan.duplicate(true))
+						else:
+							autopilot_precomputed_transfer_plan.clear()
+							autopilot_phase = "PLAN_TRANSFER"
+							status_message = "AUTOPILOT  •  DEPARTURE WINDOW MISSED  •  REPLANNING"
 			"ALIGN_DEPARTURE":
 				status_message = "AUTOPILOT  •  ALIGNING DEPARTURE ORBIT"
 				thrust_key_down = false
