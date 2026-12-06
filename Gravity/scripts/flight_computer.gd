@@ -402,7 +402,7 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 							collided = true
 							break
 						if remaining_fuel[active_stage] <= 0.000001:
-							candidate_mass = maxf(1.0, candidate_mass - maxf(0.0, float(stage.get("dry_mass", 0.0))))
+							candidate_mass = maxf(1.0, candidate_mass - maxf(0.0, float(active_stage_data.get("dry_mass", 0.0))))
 							stage_events.append({"stage_index": active_stage, "time": elapsed, "altitude": candidate_position.length() - body_radius})
 							active_stage += 1
 						var live_orbit := orbital_state(candidate_position, candidate_velocity, mu)
