@@ -43,10 +43,10 @@ class TransferPlanWorker extends RefCounted:
 		return {"request_id": request_id, "plan": transfer_plan}
 
 class CircularisationPlanWorker extends RefCounted:
-	const FlightComputer = preload("res://scripts/flight_computer.gd")
+	const AutopilotPlanner = preload("res://scripts/autopilot_planner.gd")
 
 	func calculate(request_id: int, position_snapshot: Vector2, velocity_snapshot: Vector2, mu_snapshot: float, target_radius_snapshot: float, stage_profile_snapshot: Array[Dictionary], mass_snapshot: float, direction_sign_snapshot: float) -> Dictionary:
-		var plan := FlightComputer.finite_burn_circularization_plan_staged(position_snapshot, velocity_snapshot, mu_snapshot, target_radius_snapshot, stage_profile_snapshot, mass_snapshot, direction_sign_snapshot)
+		var plan := AutopilotPlanner.finite_burn_circularization_plan_staged(position_snapshot, velocity_snapshot, mu_snapshot, target_radius_snapshot, stage_profile_snapshot, mass_snapshot, direction_sign_snapshot)
 		return {"request_id": request_id, "plan": plan}
 
 
