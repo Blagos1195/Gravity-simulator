@@ -1044,13 +1044,8 @@ func _autopilot_attitude_control(target_rotation: float, dt: float, burn_expecte
 	var pressure_ratio := 0.0
 	var expected_throttle := autopilot_throttle if autopilot_phase == "LANDING_DESCENT" else 1.0
 	var potential_engine_torque := 0.0
-	var initial_target_rotation := target_rotation
-	var initial_angle_error := angle_difference(rotation_angle, initial_target_rotation)
 	var maximum_angular_acceleration := deg_to_rad(0.5)
 	var maximum_angular_rate := deg_to_rad(2.0)
-	var desired_rate := signf(initial_angle_error) * minf(maximum_angular_rate, sqrt(2.0 * maximum_angular_acceleration * absf(initial_angle_error)))
-	var desired_acceleration := clampf((desired_rate - angular_velocity) / maxf(dt, 0.05), -maximum_angular_acceleration, maximum_angular_acceleration)
-	var desired_torque := inertia * desired_acceleration
 	var has_gimballed_engine := false
 	var maximum_gimbal_angle := deg_to_rad(8.0)
 	if burn_expected:
@@ -1080,8 +1075,13 @@ func _autopilot_attitude_control(target_rotation: float, dt: float, burn_expecte
 			var best_torque_error := INF
 			for candidate_gimbal in gimbal_candidates:
 				gimbal_angle = candidate_gimbal
+				var candidate_body_target := target_rotation - candidate_gimbal
+				var candidate_angle_error := angle_difference(rotation_angle, candidate_body_target)
+				var candidate_desired_rate := signf(candidate_angle_error) * minf(maximum_angular_rate, sqrt(2.0 * maximum_angular_acceleration * absf(candidate_angle_error)))
+				var candidate_desired_acceleration := clampf((candidate_desired_rate - angular_velocity) / maxf(dt, 0.05), -maximum_angular_acceleration, maximum_angular_acceleration)
+				var candidate_desired_torque := inertia * candidate_desired_acceleration
 				var candidate_torque := float(_engine_force_profile(center_of_mass, pressure_ratio, expected_throttle).get("torque", 0.0))
-				var torque_error := absf(candidate_torque - desired_torque)
+				var torque_error := absf(candidate_torque - candidate_desired_torque)
 				if torque_error < best_torque_error:
 					best_torque_error = torque_error
 					best_gimbal = candidate_gimbal
@@ -1092,11 +1092,14 @@ func _autopilot_attitude_control(target_rotation: float, dt: float, burn_expecte
 			potential_engine_torque = float(_engine_force_profile(center_of_mass, pressure_ratio, expected_throttle).get("torque", 0.0))
 	else:
 		gimbal_angle = 0.0
-	var body_target_rotation := target_rotation
+	var body_target_rotation := target_rotation - gimbal_angle
 	var angle_error := angle_difference(rotation_angle, body_target_rotation)
+	var desired_rate := signf(angle_error) * minf(maximum_angular_rate, sqrt(2.0 * maximum_angular_acceleration * absf(angle_error)))
+	var desired_acceleration := clampf((desired_rate - angular_velocity) / maxf(dt, 0.05), -maximum_angular_acceleration, maximum_angular_acceleration)
+	var desired_torque := inertia * desired_acceleration
 	var aligned := absf(angle_error) <= deg_to_rad(1.0) and absf(angular_velocity) <= deg_to_rad(0.5)
-	var gimbal_alignment_tolerance := maximum_gimbal_angle + deg_to_rad(12.0)
-	var ascent_alignment_tolerance := gimbal_alignment_tolerance if has_gimballed_engine else deg_to_rad(12.0)
+	var gimbal_alignment_tolerance := deg_to_rad(2.0)
+	var ascent_alignment_tolerance := deg_to_rad(4.0)
 	var ascent_burn_ready := autopilot_phase == "ASCENT" and absf(angle_error) <= ascent_alignment_tolerance and absf(angular_velocity) <= deg_to_rad(2.0)
 	var gimbal_assisted_burn_ready := burn_expected and has_gimballed_engine and absf(angle_error) <= gimbal_alignment_tolerance and absf(angular_velocity) <= deg_to_rad(2.0)
 	var burn_ready := aligned or ascent_burn_ready or gimbal_assisted_burn_ready
