@@ -2474,6 +2474,20 @@ func _exit_tree() -> void:
 	if autopilot_ascent_thread != null and autopilot_ascent_thread.is_started():
 		autopilot_ascent_thread.wait_to_finish()
 
+func _planner_stage_resource_amount(profile_stage_index: int, resource_type: String) -> float:
+	if resource_type == "liquid_propellant":
+		if profile_stage_index == stage_index:
+			return maxf(0.0, fuel)
+		if profile_stage_index < stage_fuel_remaining.size():
+			return maxf(0.0, stage_fuel_remaining[profile_stage_index])
+	var total := 0.0
+	for tank in resource_tanks:
+		if int(tank.get("stage_index", -1)) != profile_stage_index or str(tank.get("module_id", vehicle_name)) != vehicle_name:
+			continue
+		total += maxf(0.0, float(tank.get("resources", {}).get(resource_type, 0.0)))
+	return total
+
+
 func _start_autopilot_ascent_search(guidance_body: Dictionary, position_snapshot: Vector2, velocity_snapshot: Vector2) -> void:
 	autopilot_ascent_max_altitude = maxf(0.0, position_snapshot.length() - float(guidance_body.get("radius", 0.0)))
 	if autopilot_ascent_thread != null and autopilot_ascent_thread.is_started():
@@ -2490,19 +2504,43 @@ func _start_autopilot_ascent_search(guidance_body: Dictionary, position_snapshot
 		var sea_level_thrust := 0.0
 		var vacuum_thrust := 0.0
 		var stage_flow := 0.0
+		var fuel_types: Dictionary = {}
+		var maximum_gimbal_angle := 0.0
+		var has_gimballed_engine := false
 		for engine in sea_level_engines:
-			if str(engine.get("fuel_type", "liquid_propellant")) == "liquid_propellant":
-				sea_level_thrust += float(engine.get("thrust", 0.0))
+			var fuel_type := str(engine.get("fuel_type", "liquid_propellant"))
+			if float(engine.get("flow", 0.0)) <= 0.0:
+				continue
+			sea_level_thrust += float(engine.get("thrust", 0.0))
+			fuel_types[fuel_type] = true
 		for engine in vacuum_engines:
-			if str(engine.get("fuel_type", "liquid_propellant")) == "liquid_propellant":
-				vacuum_thrust += float(engine.get("thrust", 0.0))
-				stage_flow += float(engine.get("flow", 0.0))
-		var stage_propellant := fuel if profile_stage_index == stage_index and not infinite_weightless_fuel else (infinite_fuel_stage_remaining if profile_stage_index == stage_index else (stage_fuel_remaining[profile_stage_index] if profile_stage_index < stage_fuel_remaining.size() else float(profile_stage.get("fuel_capacity", 0.0))))
+			var fuel_type := str(engine.get("fuel_type", "liquid_propellant"))
+			if float(engine.get("flow", 0.0)) <= 0.0:
+				continue
+			vacuum_thrust += float(engine.get("thrust", 0.0))
+			stage_flow += float(engine.get("flow", 0.0))
+			fuel_types[fuel_type] = true
+			if bool(engine.get("gimballed", false)):
+				has_gimballed_engine = true
+				maximum_gimbal_angle = maxf(maximum_gimbal_angle, float(engine.get("gimbal_limit_deg", 0.0)))
+		var fuel_breakdown: Dictionary = {}
+		var stage_propellant := 0.0
+		for fuel_type_variant in fuel_types.keys():
+			var fuel_type := str(fuel_type_variant)
+			var resource_amount := _planner_stage_resource_amount(profile_stage_index, fuel_type)
+			if profile_stage_index == stage_index and infinite_weightless_fuel and fuel_type == "liquid_propellant":
+				resource_amount = infinite_fuel_stage_remaining
+			fuel_breakdown[fuel_type] = resource_amount
+			stage_propellant += resource_amount
 		stage_profile.append({
 			"sea_level_thrust": sea_level_thrust,
 			"vacuum_thrust": vacuum_thrust,
 			"flow": stage_flow,
 			"fuel": stage_propellant,
+			"fuel_breakdown": fuel_breakdown,
+			"fuel_types": fuel_types.keys(),
+			"gimballed": has_gimballed_engine,
+			"gimbal_limit_deg": maximum_gimbal_angle,
 			"dry_mass": RocketDesign.stage_total_dry_mass(profile_stage)
 		})
 	if stage_profile.is_empty():
