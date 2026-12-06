@@ -2998,6 +2998,9 @@ func _update_guidance(dt: float) -> void:
 				if bool(burn_orbit.get("bound", false)) and ((burn_periapsis > float(guidance_body.radius) + burn_safe_altitude and burn_orbit_error <= burn_orbit_tolerance) or burn_orbit_error_increased):
 					thrust_key_down = false
 					autopilot_finite_burn_time_remaining = 0.0
+					var completed_apsis_body := _nearest_body_state(rocket_position, rocket_position_precise)
+					autopilot_apsis_correction_armed = false
+					autopilot_apsis_correction_angle = completed_apsis_body.relative_position.angle()
 					autopilot_phase = "COAST_TO_TARGET"
 					status_message = "AUTOPILOT  •  CIRCULARISATION BURN CUT OFF AT TARGET ORBIT"
 					return
@@ -3006,6 +3009,9 @@ func _update_guidance(dt: float) -> void:
 						autopilot_finite_burn_time_remaining = 0.5
 					else:
 						thrust_key_down = false
+						var completed_apsis_body := _nearest_body_state(rocket_position, rocket_position_precise)
+						autopilot_apsis_correction_armed = false
+						autopilot_apsis_correction_angle = completed_apsis_body.relative_position.angle()
 						autopilot_phase = "COAST_TO_TARGET"
 						status_message = "AUTOPILOT  •  FINITE BURN LIMIT REACHED  •  RECHECKING AT APSIS"
 						return
