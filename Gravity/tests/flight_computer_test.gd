@@ -1,6 +1,7 @@
 extends SceneTree
 
 const FlightComputer = preload("res://scripts/flight_computer.gd")
+const AutopilotPlanner = preload("res://scripts/autopilot_planner.gd")
 const PlanetarySystem = preload("res://scripts/planetary_system.gd")
 const SimulationView = preload("res://scripts/simulation_view.gd")
 const RocketDesign = preload("res://scripts/rocket_design.gd")
@@ -78,15 +79,19 @@ func _initialize() -> void:
 	var target_orbit := FlightComputer.orbital_state(high_position, high_velocity + target_burn_vector)
 	assert(bool(target_orbit.get("bound", false)))
 	assert(absf(float(target_orbit.get("periapsis", 0.0)) - target_radius) < 5000.0)
-	var finite_burn_test := FlightComputer.finite_burn_circularization_plan(
+	var finite_burn_profile: Array[Dictionary] = [{
+		"thrust": 1500000.0,
+		"flow": 500.0,
+		"fuel": 30000.0,
+		"dry_mass": 0.0
+	}]
+	var finite_burn_test := AutopilotPlanner.finite_burn_circularization_plan_staged(
 		Vector2(target_radius, 0.0),
 		Vector2(0.0, circular_speed * 0.9),
 		FlightComputer.EARTH_MU,
 		target_radius,
-		1500000.0,
+		finite_burn_profile,
 		100000.0,
-		500.0,
-		30000.0,
 		1.0
 	)
 	assert(bool(finite_burn_test.get("valid", false)), "Finite-burn circularisation planner failed: %s" % str(finite_burn_test))
@@ -100,7 +105,7 @@ func _initialize() -> void:
 		"fuel": 20000.0,
 		"dry_mass": 15000.0
 	}]
-	var lunar_ascent := FlightComputer.plan_ascent_trajectory(
+	var lunar_ascent := AutopilotPlanner.plan_ascent_trajectory(
 		Vector2(FlightComputer.MOON_RADIUS + 0.5, 0.0),
 		Vector2.ZERO,
 		FlightComputer.MOON_RADIUS,
