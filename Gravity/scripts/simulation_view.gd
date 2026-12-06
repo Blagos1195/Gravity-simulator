@@ -1338,7 +1338,7 @@ func _physics_step(dt: float) -> void:
 			_set_rocket_position_relative_to_body(planning_surface_state, landed_surface_normal * (float(planning_surface_state.radius) + 0.5))
 			velocity = planning_surface_state.velocity + Vector2(-landed_surface_normal.y, landed_surface_normal.x) * float(planning_surface_state.radius) * float(planning_surface_state.rotation_rate)
 			_poll_autopilot_ascent_search()
-			thrust_key_down = autopilot_phase == "ASCENT"
+			thrust_key_down = autopilot_phase == "ASCENT" and not autopilot_ascent_plan.is_empty()
 			throttle = 0.0
 			return
 		if thrust_key_down and (infinite_weightless_fuel or fuel > 0.0):
