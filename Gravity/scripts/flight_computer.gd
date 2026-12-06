@@ -194,6 +194,72 @@ static func target_radius_burn(position: Vector2, velocity: Vector2, target_radi
 		"safe_periapsis": safe_periapsis
 	}
 
+static func finite_burn_circularization_plan(position: Vector2, velocity: Vector2, mu: float, target_radius: float, thrust: float, mass: float, mass_flow: float, available_propellant: float, prograde_sign: float = 1.0) -> Dictionary:
+	if position.length_squared() <= 1.0 or velocity.length_squared() <= 0.0 or mu <= 0.0 or target_radius <= 0.0 or thrust <= 0.0 or mass <= 0.0 or mass_flow <= 0.0 or available_propellant <= 0.0:
+		return {"valid": false, "reason": "Insufficient engine or propellant data for finite-burn planning."}
+	var maximum_duration := minf(900.0, available_propellant / mass_flow)
+	if maximum_duration <= 0.05:
+		return {"valid": false, "reason": "Insufficient propellant for a finite circularisation burn."}
+	var radial := position.normalized()
+	var tangent := Vector2(-radial.y, radial.x) * (1.0 if prograde_sign >= 0.0 else -1.0)
+	var best_score := INF
+	var best_duration := 0.0
+	var best_delta_v := 0.0
+	var best_periapsis := 0.0
+	var best_apoapsis := INF
+	var candidate_count := 24
+	for candidate_index in range(candidate_count + 1):
+		var duration := maximum_duration * float(candidate_index) / float(candidate_count)
+		var candidate_position := position
+		var candidate_velocity := velocity
+		var candidate_mass := mass
+		var candidate_delta_v := 0.0
+		var steps := maxi(1, int(ceil(duration / 3.0)))
+		var step_size := duration / float(steps) if steps > 0 else 0.0
+		for _step in range(steps):
+			var current_radial := candidate_position.normalized()
+			var current_tangent := Vector2(-current_radial.y, current_radial.x) * (1.0 if prograde_sign >= 0.0 else -1.0)
+			var propellant_step := minf(available_propellant - (mass - candidate_mass), mass_flow * step_size)
+			if propellant_step <= 0.0:
+				break
+			var midpoint_mass := maxf(1.0, candidate_mass - propellant_step * 0.5)
+			var initial_gravity := -candidate_position.normalized() * mu / pow(maxf(1.0, candidate_position.length()), 2.0)
+			var thrust_acceleration := current_tangent * (thrust / midpoint_mass)
+			var half_velocity := candidate_velocity + (initial_gravity + thrust_acceleration) * (step_size * 0.5)
+			var next_position := candidate_position + half_velocity * step_size
+			var final_gravity := -next_position.normalized() * mu / pow(maxf(1.0, next_position.length()), 2.0)
+			candidate_velocity = half_velocity + (final_gravity + thrust_acceleration) * (step_size * 0.5)
+			candidate_position = next_position
+			candidate_mass = maxf(1.0, candidate_mass - propellant_step)
+			candidate_delta_v += thrust / midpoint_mass * step_size
+		var candidate_orbit := orbital_state(candidate_position, candidate_velocity, mu)
+		if not bool(candidate_orbit.get("bound", false)):
+			continue
+		var periapsis := float(candidate_orbit.get("periapsis", 0.0))
+		var apoapsis := float(candidate_orbit.get("apoapsis", INF))
+		if not is_finite(periapsis) or not is_finite(apoapsis):
+			continue
+		var score := absf(periapsis - target_radius) + absf(apoapsis - target_radius)
+		if score < best_score:
+			best_score = score
+			best_duration = duration
+			best_delta_v = candidate_delta_v
+			best_periapsis = periapsis
+			best_apoapsis = apoapsis
+	if not is_finite(best_score):
+		return {"valid": false, "reason": "No bound post-burn trajectory was found within the available propellant."}
+	return {
+		"valid": true,
+		"duration": best_duration,
+		"delta_v": best_delta_v,
+		"direction": tangent,
+		"predicted_periapsis": best_periapsis,
+		"predicted_apoapsis": best_apoapsis,
+		"orbit_error": best_score,
+		"search_candidates": candidate_count + 1
+	}
+
+
 static func manoeuvre_burn_guidance(position: Vector2, velocity: Vector2, prograde_delta_v: float, radial_delta_v: float) -> Dictionary:
 	var radius := position.length()
 	if radius <= 0.0:
