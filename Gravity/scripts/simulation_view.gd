@@ -2477,7 +2477,7 @@ func _start_autopilot_ascent_search(guidance_body: Dictionary, position_snapshot
 	var mu := G * float(guidance_body.get("mass", 0.0))
 	var rotation_rate := float(guidance_body.get("rotation_rate", 0.0))
 	var minimum_safe_altitude := FlightComputer.minimum_safe_orbit_altitude(body_name, body_radius)
-	autopilot_ascent_context = {"request_id": request_id, "position": position_snapshot, "velocity": velocity_snapshot, "body_name": body_name}
+	autopilot_ascent_context = {"request_id": request_id, "position": position_snapshot, "velocity": velocity_snapshot, "body_name": body_name, "target_altitude": autopilot_target_altitude}
 	autopilot_ascent_worker = AscentPlanWorker.new()
 	autopilot_ascent_thread = Thread.new()
 	var start_error := autopilot_ascent_thread.start(Callable(autopilot_ascent_worker, "calculate").bind(request_id, position_snapshot, velocity_snapshot, body_radius, mu, autopilot_target_altitude, rotation_rate, body_name, stage_profile, _current_vehicle_mass(), minimum_safe_altitude))
@@ -2500,6 +2500,9 @@ func _poll_autopilot_ascent_search() -> void:
 		return
 	var context := autopilot_ascent_context.duplicate(true)
 	autopilot_ascent_context.clear()
+	if not is_equal_approx(float(context.get("target_altitude", -1.0)), autopilot_target_altitude):
+		autopilot_phase = "ASCENT"
+		return
 	var current_body := _nearest_body_state(rocket_position, rocket_position_precise)
 	if str(current_body.get("name", "")) != str(context.get("body_name", "")):
 		autopilot_phase = "ASCENT"
@@ -2516,6 +2519,8 @@ func _poll_autopilot_ascent_search() -> void:
 		_fail_autopilot("ASCENT PLANNING FAILED  •  " + str(plan.get("reason", "NO FEASIBLE MULTI-STAGE PROFILE")))
 		return
 	autopilot_ascent_plan = plan.duplicate(true)
+	autopilot_ascent_plan["target_altitude"] = autopilot_target_altitude
+	autopilot_ascent_plan["body_name"] = str(current_body.get("name", ""))
 	autopilot_ascent_pitch_initialized = false
 	autopilot_phase = "ASCENT"
 	status_message = "AUTOPILOT  •  ASCENT PROFILE READY  •  APOAPSIS %.0F KM  •  CAPTURE %.0F M/S" % [float(plan.get("predicted_apoapsis", 0.0)) / 1000.0, float(plan.get("predicted_circularisation_delta_v", 0.0))]
