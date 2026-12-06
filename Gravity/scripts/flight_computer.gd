@@ -195,11 +195,27 @@ static func target_radius_burn(position: Vector2, velocity: Vector2, target_radi
 	}
 
 static func finite_burn_circularization_plan(position: Vector2, velocity: Vector2, mu: float, target_radius: float, thrust: float, mass: float, mass_flow: float, available_propellant: float, prograde_sign: float = 1.0) -> Dictionary:
-	if position.length_squared() <= 1.0 or velocity.length_squared() <= 0.0 or mu <= 0.0 or target_radius <= 0.0 or thrust <= 0.0 or mass <= 0.0 or mass_flow <= 0.0 or available_propellant <= 0.0:
-		return {"valid": false, "reason": "Insufficient engine or propellant data for finite-burn planning."}
-	var maximum_duration := minf(900.0, available_propellant / mass_flow)
+	var stage_profile: Array[Dictionary] = [{
+		"thrust": thrust,
+		"flow": mass_flow,
+		"fuel": available_propellant,
+		"dry_mass": 0.0
+	}]
+	return finite_burn_circularization_plan_staged(position, velocity, mu, target_radius, stage_profile, mass, prograde_sign)
+
+
+static func finite_burn_circularization_plan_staged(position: Vector2, velocity: Vector2, mu: float, target_radius: float, stage_profile: Array[Dictionary], mass: float, prograde_sign: float = 1.0) -> Dictionary:
+	if position.length_squared() <= 1.0 or velocity.length_squared() <= 0.0 or mu <= 0.0 or target_radius <= 0.0 or mass <= 0.0 or stage_profile.is_empty():
+		return {"valid": false, "reason": "Invalid orbital state or vehicle data for finite-burn planning."}
+	var total_burn_time := 0.0
+	for stage in stage_profile:
+		var flow := float(stage.get("flow", 0.0))
+		var fuel := maxf(0.0, float(stage.get("fuel", 0.0)))
+		if flow > 0.0 and float(stage.get("thrust", 0.0)) > 0.0:
+			total_burn_time += fuel / flow
+	var maximum_duration := minf(1800.0, total_burn_time)
 	if maximum_duration <= 0.05:
-		return {"valid": false, "reason": "Insufficient propellant for a finite circularisation burn."}
+		return {"valid": false, "reason": "Insufficient powered burn time across the remaining stages."}
 	var radial := position.normalized()
 	var tangent := Vector2(-radial.y, radial.x) * (1.0 if prograde_sign >= 0.0 else -1.0)
 	var best_score := INF
@@ -207,31 +223,58 @@ static func finite_burn_circularization_plan(position: Vector2, velocity: Vector
 	var best_delta_v := 0.0
 	var best_periapsis := 0.0
 	var best_apoapsis := INF
-	var candidate_count := 24
+	var candidate_count := 72
 	for candidate_index in range(candidate_count + 1):
 		var duration := maximum_duration * float(candidate_index) / float(candidate_count)
 		var candidate_position := position
 		var candidate_velocity := velocity
 		var candidate_mass := mass
 		var candidate_delta_v := 0.0
-		var steps := maxi(1, int(ceil(duration / 3.0)))
-		var step_size := duration / float(steps) if steps > 0 else 0.0
-		for _step in range(steps):
+		var remaining_fuel: Array[float] = []
+		for stage in stage_profile:
+			remaining_fuel.append(maxf(0.0, float(stage.get("fuel", 0.0))))
+		var active_stage := 0
+		var elapsed := 0.0
+		while elapsed < duration - 0.000001:
+			if active_stage >= stage_profile.size():
+				var coast_step := minf(3.0, duration - elapsed)
+				var coast_gravity := -candidate_position.normalized() * mu / pow(maxf(1.0, candidate_position.length()), 2.0)
+				var coast_half_velocity := candidate_velocity + coast_gravity * coast_step * 0.5
+				candidate_position += coast_half_velocity * coast_step
+				var coast_final_gravity := -candidate_position.normalized() * mu / pow(maxf(1.0, candidate_position.length()), 2.0)
+				candidate_velocity = coast_half_velocity + coast_final_gravity * coast_step * 0.5
+				elapsed += coast_step
+				continue
+			var stage: Dictionary = stage_profile[active_stage]
+			var stage_thrust := maxf(0.0, float(stage.get("thrust", 0.0)))
+			var stage_flow := maxf(0.0, float(stage.get("flow", 0.0)))
+			if remaining_fuel[active_stage] <= 0.000001 or stage_thrust <= 0.0 or stage_flow <= 0.0:
+				candidate_mass = maxf(1.0, candidate_mass - maxf(0.0, float(stage.get("dry_mass", 0.0))))
+				active_stage += 1
+				continue
+			var step_size := minf(3.0, duration - elapsed)
+			step_size = minf(step_size, remaining_fuel[active_stage] / stage_flow)
+			if step_size <= 0.000001:
+				remaining_fuel[active_stage] = 0.0
+				continue
+			var propellant_step := stage_flow * step_size
+			var midpoint_mass := maxf(1.0, candidate_mass - propellant_step * 0.5)
 			var current_radial := candidate_position.normalized()
 			var current_tangent := Vector2(-current_radial.y, current_radial.x) * (1.0 if prograde_sign >= 0.0 else -1.0)
-			var propellant_step := minf(available_propellant - (mass - candidate_mass), mass_flow * step_size)
-			if propellant_step <= 0.0:
-				break
-			var midpoint_mass := maxf(1.0, candidate_mass - propellant_step * 0.5)
-			var initial_gravity := -candidate_position.normalized() * mu / pow(maxf(1.0, candidate_position.length()), 2.0)
-			var thrust_acceleration := current_tangent * (thrust / midpoint_mass)
+			var initial_gravity := -current_radial * mu / pow(maxf(1.0, candidate_position.length()), 2.0)
+			var thrust_acceleration := current_tangent * (stage_thrust / midpoint_mass)
 			var half_velocity := candidate_velocity + (initial_gravity + thrust_acceleration) * (step_size * 0.5)
 			var next_position := candidate_position + half_velocity * step_size
 			var final_gravity := -next_position.normalized() * mu / pow(maxf(1.0, next_position.length()), 2.0)
 			candidate_velocity = half_velocity + (final_gravity + thrust_acceleration) * (step_size * 0.5)
 			candidate_position = next_position
 			candidate_mass = maxf(1.0, candidate_mass - propellant_step)
-			candidate_delta_v += thrust / midpoint_mass * step_size
+			remaining_fuel[active_stage] = maxf(0.0, remaining_fuel[active_stage] - propellant_step)
+			candidate_delta_v += stage_thrust / midpoint_mass * step_size
+			elapsed += step_size
+			if remaining_fuel[active_stage] <= 0.000001:
+				candidate_mass = maxf(1.0, candidate_mass - maxf(0.0, float(stage.get("dry_mass", 0.0))))
+				active_stage += 1
 		var candidate_orbit := orbital_state(candidate_position, candidate_velocity, mu)
 		if not bool(candidate_orbit.get("bound", false)):
 			continue
@@ -247,7 +290,7 @@ static func finite_burn_circularization_plan(position: Vector2, velocity: Vector
 			best_periapsis = periapsis
 			best_apoapsis = apoapsis
 	if not is_finite(best_score):
-		return {"valid": false, "reason": "No bound post-burn trajectory was found within the available propellant."}
+		return {"valid": false, "reason": "No bound post-burn trajectory was found within the remaining stages and propellant."}
 	return {
 		"valid": true,
 		"duration": best_duration,
@@ -258,7 +301,6 @@ static func finite_burn_circularization_plan(position: Vector2, velocity: Vector
 		"orbit_error": best_score,
 		"search_candidates": candidate_count + 1
 	}
-
 
 static func manoeuvre_burn_guidance(position: Vector2, velocity: Vector2, prograde_delta_v: float, radial_delta_v: float) -> Dictionary:
 	var radius := position.length()
