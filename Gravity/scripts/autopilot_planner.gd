@@ -488,7 +488,7 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 	var rotation_acceleration := deg_to_rad(0.5)
 	var rotation_rate := deg_to_rad(2.0)
 	var initial_rotation_time := absf(initial_angular_velocity) / rotation_acceleration
-	var initial_rotation_time += 2.0 * rotation_rate / rotation_acceleration + maxf(0.0, initial_alignment_error - rotation_rate * rotation_rate / rotation_acceleration) / rotation_rate
+	initial_rotation_time += 2.0 * rotation_rate / rotation_acceleration + maxf(0.0, initial_alignment_error - rotation_rate * rotation_rate / rotation_acceleration) / rotation_rate
 	var gimbal_assisted_burns := 1 if has_gimballed_engine and maximum_gimbal_angle > 0.0 else 0
 	var estimated_attitude_seconds := initial_rotation_time + float(planned_burn_count - gimbal_assisted_burns) * 90.0
 	var estimated_rcs_required := estimated_attitude_seconds * maxf(0.0, rcs_rotation_flow) * 1.5
