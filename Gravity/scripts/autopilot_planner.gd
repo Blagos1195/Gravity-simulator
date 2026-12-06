@@ -108,6 +108,8 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 		"duration": best_duration,
 		"delta_v": best_delta_v,
 		"direction": tangent,
+		"start_position": position,
+		"start_velocity": velocity,
 		"predicted_periapsis": best_periapsis,
 		"predicted_apoapsis": best_apoapsis,
 		"predicted_position": best_position,
