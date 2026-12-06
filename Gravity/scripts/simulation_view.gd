@@ -3003,6 +3003,21 @@ func _update_guidance(dt: float) -> void:
 				else:
 					_fail_autopilot("TARGET PERIAPSIS IS BELOW THE BODY")
 			"CIRCULARISE_BURN":
+				var burn_orbit := FlightComputer.orbital_state(guidance_position, guidance_velocity, G * float(guidance_body.mass))
+				var burn_periapsis := float(burn_orbit.get("periapsis", 0.0))
+				var burn_apoapsis := float(burn_orbit.get("apoapsis", INF))
+				var burn_orbit_error := absf(burn_periapsis - autopilot_circularisation_target_periapsis) + absf(burn_apoapsis - autopilot_circularisation_target_apoapsis)
+				var burn_orbit_tolerance := maxf(5000.0, autopilot_target_altitude * 0.001)
+				var burn_safe_altitude := FlightComputer.minimum_safe_orbit_altitude(str(guidance_body.name), float(guidance_body.radius))
+				var burn_orbit_error_increased := burn_orbit_error > autopilot_circularisation_best_orbit_error + burn_orbit_tolerance
+				if burn_orbit_error < autopilot_circularisation_best_orbit_error:
+					autopilot_circularisation_best_orbit_error = burn_orbit_error
+				if bool(burn_orbit.get("bound", false)) and ((burn_periapsis > float(guidance_body.radius) + burn_safe_altitude and burn_orbit_error <= burn_orbit_tolerance) or burn_orbit_error_increased):
+					thrust_key_down = false
+					autopilot_finite_burn_time_remaining = 0.0
+					autopilot_phase = "COAST_TO_TARGET"
+					status_message = "AUTOPILOT  •  CIRCULARISATION BURN CUT OFF AT TARGET ORBIT"
+					return
 				var burn_radial := guidance_position.normalized()
 				var burn_tangent := Vector2(-burn_radial.y, burn_radial.x) * autopilot_finite_burn_direction_sign
 				autopilot_burn_direction = burn_tangent
