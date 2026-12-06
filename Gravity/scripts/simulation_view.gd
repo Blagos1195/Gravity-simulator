@@ -1338,7 +1338,9 @@ func _physics_step(dt: float) -> void:
 	var end_time := sim_time + dt
 	if landed and autopilot_enabled and guidance_enabled and autopilot_phase == "ASCENT" and autopilot_ascent_plan.is_empty():
 		var pad_body := _nearest_body_state(rocket_position, rocket_position_precise)
-		_start_autopilot_ascent_search(pad_body, pad_body.relative_position, velocity - Vector2(pad_body.velocity))
+		var pad_normal := landed_surface_normal.normalized()
+		var pad_velocity := Vector2(-pad_normal.y, pad_normal.x) * float(pad_body.radius) * float(pad_body.get("rotation_rate", 0.0))
+		_start_autopilot_ascent_search(pad_body, pad_body.relative_position, pad_velocity)
 	if landed:
 		if autopilot_phase == "PLANNING_ASCENT":
 			sim_time = end_time
