@@ -42,6 +42,14 @@ class TransferPlanWorker extends RefCounted:
 			transfer_plan["planned_velocity"] = velocity_snapshot
 		return {"request_id": request_id, "plan": transfer_plan}
 
+class CircularisationPlanWorker extends RefCounted:
+	const FlightComputer = preload("res://scripts/flight_computer.gd")
+
+	func calculate(request_id: int, position_snapshot: Vector2, velocity_snapshot: Vector2, mu_snapshot: float, target_radius_snapshot: float, thrust_snapshot: float, mass_snapshot: float, flow_snapshot: float, propellant_snapshot: float, direction_sign_snapshot: float) -> Dictionary:
+		var plan := FlightComputer.finite_burn_circularization_plan(position_snapshot, velocity_snapshot, mu_snapshot, target_radius_snapshot, thrust_snapshot, mass_snapshot, flow_snapshot, propellant_snapshot, direction_sign_snapshot)
+		return {"request_id": request_id, "plan": plan}
+
+
 var rocket_stages: Array = []
 var stage_fuel_remaining: Array[float] = []
 var payload_mass := 500.0
@@ -121,6 +129,10 @@ var autopilot_arrival_burn_vector := Vector2.ZERO
 var autopilot_burn_direction := Vector2.ZERO
 var autopilot_finite_burn_time_remaining := 0.0
 var autopilot_finite_burn_direction_sign := 1.0
+var autopilot_circularisation_thread: Thread
+var autopilot_circularisation_worker: CircularisationPlanWorker
+var autopilot_circularisation_request_id := 0
+var autopilot_circularisation_context: Dictionary = {}
 var autopilot_route_nodes: Array[Dictionary] = []
 var autopilot_route_node_index := 0
 var manual_burn_tracking_enabled := false
@@ -1325,7 +1337,7 @@ func _physics_step(dt: float) -> void:
 	var altitude := maxf(0.0, float(local_body.get("distance", EARTH_RADIUS)) - float(local_body.get("radius", EARTH_RADIUS)))
 	if not crashed and guidance_enabled:
 		_update_guidance(dt)
-	if not crashed and autopilot_enabled and autopilot_phase in ["COAST", "COAST_TO_TARGET", "PLANNING_TRANSFER", "WAIT_WINDOW", "ALIGN_DEPARTURE", "TRANSFER_COAST", "ARRIVAL_APPROACH", "ARRIVAL_PENDING", "ROUTE_COAST", "COMPLETE", "FAILED"]:
+	if not crashed and autopilot_enabled and autopilot_phase in ["COAST", "COAST_TO_TARGET", "PLANNING_TRANSFER", "PLANNING_CIRCULARISATION", "WAIT_WINDOW", "ALIGN_DEPARTURE", "TRANSFER_COAST", "ARRIVAL_APPROACH", "ARRIVAL_PENDING", "ROUTE_COAST", "COMPLETE", "FAILED"]:
 		thrust_key_down = false
 	var active := _active_stage_data()
 	var total_flow := float(active.get("flow", 0.0)) * float(active.get("engine_count", 1))
@@ -2409,6 +2421,59 @@ func _ascent_pitch_above_horizon(altitude: float, pitch_reference_altitude: floa
 func _exit_tree() -> void:
 	if autopilot_transfer_thread != null and autopilot_transfer_thread.is_started():
 		autopilot_transfer_thread.wait_to_finish()
+	if autopilot_circularisation_thread != null and autopilot_circularisation_thread.is_started():
+		autopilot_circularisation_thread.wait_to_finish()
+
+func _start_autopilot_circularisation_search(position_snapshot: Vector2, velocity_snapshot: Vector2, mu_snapshot: float, target_radius_snapshot: float, thrust_snapshot: float, mass_snapshot: float, flow_snapshot: float, propellant_snapshot: float, direction_sign_snapshot: float) -> void:
+	if autopilot_circularisation_thread != null and autopilot_circularisation_thread.is_started():
+		return
+	autopilot_circularisation_request_id += 1
+	var request_id := autopilot_circularisation_request_id
+	autopilot_circularisation_context = {"request_id": request_id, "position": position_snapshot, "velocity": velocity_snapshot, "target_radius": target_radius_snapshot}
+	autopilot_circularisation_worker = CircularisationPlanWorker.new()
+	autopilot_circularisation_thread = Thread.new()
+	var start_error := autopilot_circularisation_thread.start(Callable(autopilot_circularisation_worker, "calculate").bind(request_id, position_snapshot, velocity_snapshot, mu_snapshot, target_radius_snapshot, thrust_snapshot, mass_snapshot, flow_snapshot, propellant_snapshot, direction_sign_snapshot))
+	if start_error != OK:
+		autopilot_circularisation_thread = null
+		autopilot_circularisation_worker = null
+		_fail_autopilot("FINITE-BURN PLANNER COULD NOT START")
+		return
+	autopilot_phase = "PLANNING_CIRCULARISATION"
+	thrust_key_down = false
+	status_message = "AUTOPILOT  •  PLANNING FINITE CIRCULARISATION BURN"
+
+func _poll_autopilot_circularisation_search() -> void:
+	if autopilot_circularisation_thread == null or autopilot_circularisation_thread.is_alive():
+		return
+	var result: Dictionary = autopilot_circularisation_thread.wait_to_finish()
+	autopilot_circularisation_thread = null
+	autopilot_circularisation_worker = null
+	if int(result.get("request_id", -1)) != autopilot_circularisation_request_id:
+		return
+	var context := autopilot_circularisation_context.duplicate(true)
+	autopilot_circularisation_context.clear()
+	var current_body := _nearest_body_state(rocket_position, rocket_position_precise)
+	var current_position: Vector2 = current_body.relative_position
+	var current_velocity: Vector2 = velocity - Vector2(current_body.velocity)
+	var planned_position: Vector2 = context.get("position", Vector2.ZERO)
+	var planned_velocity: Vector2 = context.get("velocity", Vector2.ZERO)
+	var position_tolerance := maxf(10000.0, float(context.get("target_radius", 1.0)) * 0.001)
+	if current_position.distance_to(planned_position) > position_tolerance or current_velocity.distance_to(planned_velocity) > 25.0:
+		autopilot_phase = "CIRCULARISE"
+		return
+	var plan: Dictionary = result.get("plan", {})
+	if not bool(plan.get("valid", false)) or float(plan.get("duration", 0.0)) <= 0.0001:
+		_fail_autopilot("NO FEASIBLE FINITE CIRCULARISATION BURN  •  " + str(plan.get("reason", "The available engine cannot complete the planned orbit correction.")))
+		return
+	autopilot_finite_burn_time_remaining = float(plan.get("duration", 0.0))
+	autopilot_burn_remaining = float(plan.get("delta_v", 0.0))
+	var radial := current_position.normalized()
+	var tangent := Vector2(-radial.y, radial.x)
+	var target_burn := FlightComputer.target_radius_burn(current_position, current_velocity, float(context.get("target_radius", 0.0)), G * float(current_body.mass))
+	autopilot_finite_burn_direction_sign = 1.0 if Vector2(target_burn.get("burn_vector", tangent)).dot(tangent) >= 0.0 else -1.0
+	autopilot_burn_direction = tangent * autopilot_finite_burn_direction_sign
+	autopilot_phase = "CIRCULARISE_BURN"
+	status_message = "AUTOPILOT  •  FINITE BURN READY  •  %.1F S  •  %.0F M/S" % [autopilot_finite_burn_time_remaining, autopilot_burn_remaining]
 
 func _start_autopilot_transfer_search() -> void:
 	if autopilot_transfer_in_progress:
@@ -2644,7 +2709,7 @@ func _update_guidance(dt: float) -> void:
 					var active_stage_data := _active_stage_data()
 					var active_flow := float(active_stage_data.get("flow", 0.0)) * float(active_stage_data.get("engine_count", 1))
 					var available_burn_propellant := fuel if not infinite_weightless_fuel else maxf(fuel, float(active_stage_data.get("fuel_capacity", 0.0)))
-					var finite_burn_plan := FlightComputer.finite_burn_circularization_plan(
+					_start_autopilot_circularisation_search(
 						guidance_position,
 						guidance_velocity,
 						G * float(guidance_body.mass),
@@ -2655,16 +2720,11 @@ func _update_guidance(dt: float) -> void:
 						available_burn_propellant,
 						1.0 if target_burn_vector.dot(tangent) >= 0.0 else -1.0
 					)
-					if not bool(finite_burn_plan.get("valid", false)) or float(finite_burn_plan.get("duration", 0.0)) <= 0.0001:
-						thrust_key_down = false
-						_fail_autopilot("NO FEASIBLE FINITE CIRCULARISATION BURN  •  " + str(finite_burn_plan.get("reason", "The available engine cannot complete the planned orbit correction.")))
-					else:
-						autopilot_finite_burn_time_remaining = float(finite_burn_plan.get("duration", 0.0))
-						autopilot_finite_burn_direction_sign = 1.0 if target_burn_vector.dot(tangent) >= 0.0 else -1.0
-						autopilot_burn_direction = tangent * autopilot_finite_burn_direction_sign
-						autopilot_phase = "CIRCULARISE_BURN"
-						status_message = "AUTOPILOT  •  FINITE BURN PLANNED  •  %.1F S  •  %.0F M/S" % [autopilot_finite_burn_time_remaining, float(finite_burn_plan.get("delta_v", 0.0))]
 
+			"PLANNING_CIRCULARISATION":
+				thrust_key_down = false
+				status_message = "AUTOPILOT  •  PLANNING FINITE CIRCULARISATION BURN"
+				_poll_autopilot_circularisation_search()
 			"PLAN_TRANSFER":
 				thrust_key_down = false
 				if not autopilot_precomputed_transfer_plan.is_empty():
@@ -2830,7 +2890,7 @@ func _update_guidance(dt: float) -> void:
 			rcs_rotation_input = 0.0
 			rcs_rotation_scale = 0.0
 			return
-		if autopilot_phase == "PLANNING_TRANSFER":
+		if autopilot_phase in ["PLANNING_TRANSFER", "PLANNING_CIRCULARISATION"]:
 			rcs_rotation_input = 0.0
 			rcs_rotation_scale = 0.0
 			return
