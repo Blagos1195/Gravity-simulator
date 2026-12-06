@@ -2649,8 +2649,8 @@ func _poll_autopilot_ascent_search() -> void:
 	var resources: Dictionary = plan.get("resource_summary", {})
 	var rcs_status := "RCS %.0f%% LEFT" % (100.0 * float(resources.get("rcs_available", 0.0)) / maxf(1.0, _remaining_rcs_propellant_capacity()))
 	var fuel_status := "FUEL %.0f%% LEFT" % float(resources.get("fuel_remaining_percent", 0.0))
-	status_message = "AUTOPILOT  •  FULL MISSION PLAN READY  •  APOAPSIS %.0f KM  •  INSERTION %.0f M/S  •  %s  •  %s" % [float(autopilot_ascent_plan.get("predicted_apoapsis", 0.0)) / 1000.0, float(autopilot_ascent_plan.get("predicted_circularisation_delta_v", 0.0)), fuel_status, rcs_status]
-	if not bool(resources.get("rcs_sufficient", true)):
+	status_message = "AUTOPILOT  •  FULL MISSION PLAN READY  •  APOAPSIS %.0f KM  •  INSERTION %.0f M/S  •  %s  •  %s" % [maxf(0.0, float(autopilot_ascent_plan.get("predicted_apoapsis", 0.0)) - float(current_body.get("radius", 0.0))) / 1000.0, float(autopilot_ascent_plan.get("predicted_circularisation_delta_v", 0.0)), fuel_status, rcs_status]
+	if not bool(resources.get("rcs_sufficient", true)) or not bool(resources.get("fuel_sufficient", true)):
 		_show_autopilot_resource_warning(resources)
 		return
 
@@ -2660,9 +2660,11 @@ func _show_autopilot_resource_warning(resources: Dictionary) -> void:
 	var available := float(resources.get("rcs_available", 0.0))
 	var required := float(resources.get("rcs_required_estimate", 0.0))
 	var reserve := float(resources.get("rcs_reserve", 0.0))
+	var fuel_remaining := float(resources.get("fuel_remaining_percent", 0.0))
+	var fuel_reserve := float(resources.get("fuel_reserve_percent", 0.0))
 	autopilot_resource_warning_dialog = ConfirmationDialog.new()
-	autopilot_resource_warning_dialog.title = "AUTOPILOT RCS RESERVE WARNING"
-	autopilot_resource_warning_dialog.dialog_text = "The planned route may use more RCS propellant than is available above the conservative reserve.\n\nEstimated route use: %.1f kg\nRequired reserve: %.1f kg\nAvailable: %.1f kg\n\nProceeding may leave insufficient RCS for later attitude control or docking." % [required, reserve, available]
+	autopilot_resource_warning_dialog.title = "AUTOPILOT RESOURCE RESERVE WARNING"
+	autopilot_resource_warning_dialog.dialog_text = "The route is physically feasible, but it falls below one or more conservative propellant reserves.\n\nFuel remaining after the planned route: %.1f%%\nRecommended fuel reserve: %.1f%%\n\nEstimated RCS use: %.1f kg\nRequired RCS reserve: %.1f kg\nAvailable RCS propellant: %.1f kg\n\nProceeding may leave little propellant for later corrections or docking." % [fuel_remaining, fuel_reserve, required, reserve, available]
 	autopilot_resource_warning_dialog.get_ok_button().text = "Proceed anyway"
 	autopilot_resource_warning_dialog.get_cancel_button().text = "Cancel autopilot"
 	autopilot_resource_warning_dialog.exclusive = false
@@ -2670,7 +2672,7 @@ func _show_autopilot_resource_warning(resources: Dictionary) -> void:
 	autopilot_resource_warning_dialog.canceled.connect(_cancel_autopilot_resource_warning)
 	add_child(autopilot_resource_warning_dialog)
 	autopilot_phase = "RESOURCE_CONFIRMATION"
-	status_message = "AUTOPILOT  •  WAITING FOR RCS RESERVE CONFIRMATION"
+	status_message = "AUTOPILOT  •  WAITING FOR PROPELLANT RESERVE CONFIRMATION"
 	autopilot_resource_warning_dialog.popup_centered()
 
 
