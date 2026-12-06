@@ -328,6 +328,10 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 	var best_capture_available := 0.0
 	var best_capture_apoapsis := 0.0
 	var best_capture_periapsis := 0.0
+	var best_capture_turn_start := 0.0
+	var best_capture_turn_end := 0.0
+	var best_capture_exponent := 0.0
+	var best_capture_final_pitch := 0.0
 	var direction_sign := 1.0
 	if position.cross(velocity) < 0.0:
 		direction_sign = -1.0
@@ -433,7 +437,7 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 							var live_available_delta_v := _remaining_stage_delta_v(stage_profile, remaining_fuel, active_stage, candidate_mass, remaining_resources)
 							if live_available_delta_v >= live_capture_delta_v * 1.15:
 								break
-						if candidate_position.length() - body_radius > target_altitude * 2.5:
+						if candidate_position.length() - body_radius > target_altitude * 10.0:
 							break
 						if collided:
 							break
@@ -471,6 +475,10 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 							best_capture_available = available_capture_delta_v
 							best_capture_apoapsis = apoapsis
 							best_capture_periapsis = periapsis
+							best_capture_turn_start = float(turn_start)
+							best_capture_turn_end = float(turn_end)
+							best_capture_exponent = float(exponent)
+							best_capture_final_pitch = float(final_pitch)
 						continue
 					var score := apoapsis_error + periapsis_penalty + capture_delta_v * 100.0 + elapsed * 2.0
 					if score < best_score:
@@ -498,7 +506,7 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 							"search_score": score
 						}
 	if best_plan.is_empty():
-		return {"valid": false, "reason": "No feasible ascent candidate. evaluated=%d collision=%d unbound=%d capture_reserve=%d best_apoapsis=%.0f best_periapsis=%.0f capture=%.1f available=%.1f." % [evaluated_candidates, collision_candidates, unbound_candidates, capture_reserve_rejections, best_capture_apoapsis, best_capture_periapsis, best_capture_required, best_capture_available]}
+		return {"valid": false, "reason": "No feasible ascent candidate. evaluated=%d collision=%d unbound=%d capture_reserve=%d best_apoapsis=%.0f best_periapsis=%.0f capture=%.1f available=%.1f turn=%.0f..%.0f exp=%.2f pitch=%.1f." % [evaluated_candidates, collision_candidates, unbound_candidates, capture_reserve_rejections, best_capture_apoapsis, best_capture_periapsis, best_capture_required, best_capture_available, best_capture_turn_start, best_capture_turn_end, best_capture_exponent, best_capture_final_pitch]}
 	best_plan["initial_position"] = position
 	best_plan["initial_velocity"] = velocity
 	return best_plan
