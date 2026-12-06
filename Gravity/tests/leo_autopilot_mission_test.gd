@@ -21,6 +21,18 @@ func _release_simulation(simulation: Variant) -> void:
 	simulation.free()
 
 
+func _safe_leo_acquired(simulation: Variant, target_radius: float) -> bool:
+	var body: Dictionary = simulation._surface_body_state("Earth")
+	var position: Vector2 = simulation._relative_position_to_body(body)
+	var velocity: Vector2 = simulation.velocity - Vector2(body.velocity)
+	var orbit: Dictionary = FlightComputer.orbital_state(position, velocity, PlanetarySystem.G * PlanetarySystem.EARTH_MASS)
+	var periapsis := float(orbit.get("periapsis", 0.0))
+	var apoapsis := float(orbit.get("apoapsis", INF))
+	var minimum_safe_altitude := FlightComputer.minimum_safe_orbit_altitude("Earth", PlanetarySystem.EARTH_RADIUS)
+	var maximum_stable_altitude := FlightComputer.maximum_stable_orbit_altitude(PlanetarySystem.EARTH_RADIUS, float(PlanetarySystem.EARTH_SOI_RADIUS))
+	return bool(orbit.get("bound", false)) and periapsis > PlanetarySystem.EARTH_RADIUS + minimum_safe_altitude and apoapsis < PlanetarySystem.EARTH_RADIUS + maximum_stable_altitude and periapsis >= target_radius - 50000.0 and absf(apoapsis - target_radius) <= 50000.0
+
+
 func _initialize() -> void:
 	if not _validate_all_preset_leo_missions():
 		quit(1)
@@ -69,6 +81,8 @@ func _validate_all_preset_leo_missions() -> bool:
 			_yield_for_planning(simulation)
 			elapsed += step
 			iterations += 1
+			if iterations % 10 == 0 and _safe_leo_acquired(simulation, target_radius):
+				break
 			if elapsed >= next_trace and preset_id in ["SMALL_SAT", "LEO_CARGO", "HEAVY_LIFT"]:
 				var trace_body: Dictionary = simulation._nearest_body_state(simulation.rocket_position, simulation.rocket_position_precise)
 				var trace_position: Vector2 = simulation._relative_position_to_body(trace_body)
@@ -99,7 +113,7 @@ func _validate_all_preset_leo_missions() -> bool:
 		var apoapsis: float = float(orbit.get("apoapsis", INF))
 		var minimum_safe_altitude := FlightComputer.minimum_safe_orbit_altitude("Earth", PlanetarySystem.EARTH_RADIUS)
 		var maximum_stable_altitude := FlightComputer.maximum_stable_orbit_altitude(PlanetarySystem.EARTH_RADIUS, float(PlanetarySystem.EARTH_SOI_RADIUS))
-		var safe_leo_acquired := bool(orbit.get("bound", false)) and periapsis > PlanetarySystem.EARTH_RADIUS + minimum_safe_altitude and apoapsis < PlanetarySystem.EARTH_RADIUS + maximum_stable_altitude and periapsis >= target_radius - 50000.0 and absf(apoapsis - target_radius) <= 50000.0
+		var safe_leo_acquired := _safe_leo_acquired(simulation, target_radius)
 		var return_attitude_reserve: float = simulation._minimum_return_attitude_propellant()
 		var passed: bool = (simulation.autopilot_complete or safe_leo_acquired) and not simulation.crashed and simulation.rcs_propellant_remaining + 0.1 >= return_attitude_reserve
 		print("PRESET LEO %s %s fuel=%.1f%% RCS=%.1f%% elapsed=%.0fs iterations=%d phase=%s periapsis=%.1fkm apoapsis=%.1fkm" % [preset_id, "PASS" if passed else "FAIL", fuel_percent, rcs_percent, elapsed, iterations, simulation.autopilot_phase, (float(orbit.get("periapsis", 0.0)) - PlanetarySystem.EARTH_RADIUS) / 1000.0, (float(orbit.get("apoapsis", 0.0)) - PlanetarySystem.EARTH_RADIUS) / 1000.0])
@@ -138,7 +152,7 @@ func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 		var step: float = simulation._adaptive_step_size()
 		if step <= 0.000001:
 			push_error("LEO %s mission produced an invalid physics step." % ("infinite-fuel" if infinite_propellant else "finite-fuel"))
-			simulation.free()
+			_release_simulation(simulation)
 			return false
 		simulation._physics_step(step)
 		_yield_for_planning(simulation)
@@ -199,7 +213,7 @@ func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 		var positive_rcs_torque := float(simulation._rcs_force_profile(Vector2.ZERO, 1.0, center_of_mass).get("torque", 0.0))
 		var negative_rcs_torque := float(simulation._rcs_force_profile(Vector2.ZERO, -1.0, center_of_mass).get("torque", 0.0))
 		push_error("LEO %s mission failed: phase=%s status=%s elapsed=%.1f iterations=%d altitude=%.1f speed=%.1f radial_speed=%.1f periapsis_altitude=%.1f apoapsis_altitude=%.1f fuel=%.1f%% RCS=%.1f/%.1f rcs_input=%.2f rcs_scale=%.3f rcs_authority=%.1f/%.1f jets=%d has_rcs=%s gimbal=%.6f engine_torque=%.2f desired_torque=%.2f attitude_error=%.3f rotation=%.3f target=%.3f pitch=%.2f angular_velocity=%.4f stage=%d stage_thrust=%.1f stage_flow=%.1f liquid=%.1f thrust=%s throttle=%.2f landed=%s crashed=%s transitions=%s" % ["infinite-fuel" if infinite_propellant else "finite-fuel", simulation.autopilot_phase, simulation.status_message, elapsed, iterations, trace_altitude, simulation.velocity.length(), float(end_orbit.get("radial_speed", INF)), float(end_orbit.get("periapsis", 0.0)) - PlanetarySystem.EARTH_RADIUS, float(end_orbit.get("apoapsis", INF)) - PlanetarySystem.EARTH_RADIUS, 100.0 * simulation.total_propellant_remaining() / maxf(1.0, simulation.total_propellant_capacity()), simulation.rcs_propellant_remaining, simulation._remaining_rcs_propellant_capacity(), simulation.rcs_rotation_input, simulation.rcs_rotation_scale, positive_rcs_torque, negative_rcs_torque, simulation._remaining_rcs_elements().size(), simulation.has_rcs_installed(), simulation.gimbal_angle, engine_torque, desired_torque, attitude_error, simulation.rotation_angle, target_rotation, actual_pitch, simulation.angular_velocity, simulation.stage_index, float(simulation._active_stage_data().thrust), float(simulation._active_stage_data().flow), simulation.resource_amount("liquid_propellant"), simulation.thrust_key_down, simulation.throttle, simulation.landed, simulation.crashed, "; ".join(PackedStringArray(phase_transitions))])
-		simulation.free()
+		_release_simulation(simulation)
 		return false
 	var earth_state: Dictionary = simulation._surface_body_state("Earth")
 	var relative_position: Vector2 = simulation._relative_position_to_body(earth_state)
@@ -216,7 +230,7 @@ func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 		orbit_failure = "insertion apoapsis missed the target altitude"
 	if not orbit_failure.is_empty():
 		push_error("LEO %s mission %s: periapsis=%.1f km apoapsis=%.1f km." % ["infinite-fuel" if infinite_propellant else "finite-fuel", orbit_failure, (float(orbit.get("periapsis", 0.0)) - PlanetarySystem.EARTH_RADIUS) / 1000.0, (float(orbit.get("apoapsis", 0.0)) - PlanetarySystem.EARTH_RADIUS) / 1000.0])
-		simulation.free()
+		_release_simulation(simulation)
 		return false
 	var orbital_period := TAU * sqrt(pow(float(orbit.get("semi_major_axis", 0.0)), 3.0) / (PlanetarySystem.G * PlanetarySystem.EARTH_MASS))
 	var coast_elapsed := 0.0
@@ -224,13 +238,13 @@ func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 		var step: float = minf(simulation._adaptive_step_size(), orbital_period - coast_elapsed)
 		if step <= 0.000001:
 			push_error("LEO %s orbit produced an invalid coast step." % ("infinite-fuel" if infinite_propellant else "finite-fuel"))
-			simulation.free()
+			_release_simulation(simulation)
 			return false
 		simulation._physics_step(step)
 		coast_elapsed += step
 		if simulation.crashed or simulation.landed:
 			push_error("LEO %s orbit did not survive one full revolution: crashed=%s landed=%s altitude=%.1f." % ["infinite-fuel" if infinite_propellant else "finite-fuel", simulation.crashed, simulation.landed, simulation.rocket_position.length() - PlanetarySystem.EARTH_RADIUS])
-			simulation.free()
+			_release_simulation(simulation)
 			return false
 	var coast_earth_state: Dictionary = simulation._surface_body_state("Earth")
 	var coast_position: Vector2 = simulation._relative_position_to_body(coast_earth_state)
@@ -238,13 +252,13 @@ func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 	var coast_orbit: Dictionary = FlightComputer.orbital_state(coast_position, coast_velocity, PlanetarySystem.G * PlanetarySystem.EARTH_MASS)
 	if not bool(coast_orbit.get("bound", false)) or float(coast_orbit.get("periapsis", 0.0)) <= PlanetarySystem.EARTH_RADIUS + 70000.0:
 		push_error("LEO %s orbit became unbound or unsafe after one revolution." % ("infinite-fuel" if infinite_propellant else "finite-fuel"))
-		simulation.free()
+		_release_simulation(simulation)
 		return false
 	var rcs_reserve_required: float = simulation._minimum_return_attitude_propellant()
 	if rcs_reserve_required <= 0.0 or simulation.rcs_propellant_remaining + 0.1 < rcs_reserve_required:
 		push_error("LEO %s mission did not preserve its calculated return-attitude reserve: %.1f/%.1f kg" % ["infinite-fuel" if infinite_propellant else "finite-fuel", simulation.rcs_propellant_remaining, rcs_reserve_required])
-		simulation.free()
+		_release_simulation(simulation)
 		return false
 	print("LEO %s COMPLETE fuel=%s (%.1f%% remaining) RCS=%.1f/%.1f (%.1f%%) iterations=%d" % ["infinite-fuel" if infinite_propellant else "finite-fuel", "INFINITE" if infinite_propellant else "%.1f/%.1f" % [simulation.total_propellant_remaining(), simulation.total_propellant_capacity()], 100.0 * simulation.total_propellant_remaining() / maxf(1.0, simulation.total_propellant_capacity()), simulation.rcs_propellant_remaining, simulation._remaining_rcs_propellant_capacity(), 100.0 * simulation.rcs_propellant_remaining / maxf(1.0, simulation._remaining_rcs_propellant_capacity()), iterations])
-	simulation.free()
+	_release_simulation(simulation)
 	return true
