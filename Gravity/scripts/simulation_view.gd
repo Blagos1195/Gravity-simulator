@@ -144,6 +144,7 @@ var autopilot_resource_override_accepted := false
 var autopilot_insertion_plan_loaded := false
 var autopilot_circularisation_target_periapsis := 0.0
 var autopilot_circularisation_target_apoapsis := 0.0
+var autopilot_circularisation_best_orbit_error := INF
 var autopilot_planning_started_usec := 0
 var autopilot_ascent_started_at := 0.0
 var autopilot_ascent_max_altitude := 0.0
@@ -1486,7 +1487,10 @@ func _physics_step(dt: float) -> void:
 		var burn_orbit_error := absf(burn_periapsis - autopilot_circularisation_target_periapsis) + absf(burn_apoapsis - autopilot_circularisation_target_apoapsis)
 		var burn_orbit_tolerance := maxf(5000.0, autopilot_target_altitude * 0.001)
 		var burn_safe_altitude := FlightComputer.minimum_safe_orbit_altitude(str(burn_body.name), float(burn_body.radius))
-		if bool(burn_orbit.get("bound", false)) and burn_periapsis > float(burn_body.radius) + burn_safe_altitude and burn_orbit_error <= burn_orbit_tolerance:
+		var orbit_error_increased := burn_orbit_error > autopilot_circularisation_best_orbit_error + burn_orbit_tolerance
+		if burn_orbit_error < autopilot_circularisation_best_orbit_error:
+			autopilot_circularisation_best_orbit_error = burn_orbit_error
+		if bool(burn_orbit.get("bound", false)) and burn_periapsis > float(burn_body.radius) + burn_safe_altitude and (burn_orbit_error <= burn_orbit_tolerance or orbit_error_increased):
 			autopilot_finite_burn_time_remaining = 0.0
 		else:
 			autopilot_finite_burn_time_remaining = maxf(0.0, autopilot_finite_burn_time_remaining - dt)
@@ -2768,6 +2772,8 @@ func _poll_autopilot_circularisation_search() -> void:
 	var target_radius := float(context.get("target_radius", 0.0))
 	autopilot_circularisation_target_periapsis = minf(current_position.length(), target_radius)
 	autopilot_circularisation_target_apoapsis = maxf(current_position.length(), target_radius)
+	var initial_orbit := FlightComputer.orbital_state(current_position, current_velocity, float(context.get("mu", G * float(current_body.mass))))
+	autopilot_circularisation_best_orbit_error = absf(float(initial_orbit.get("periapsis", 0.0)) - autopilot_circularisation_target_periapsis) + absf(float(initial_orbit.get("apoapsis", INF)) - autopilot_circularisation_target_apoapsis)
 	var radial := current_position.normalized()
 	var tangent := Vector2(-radial.y, radial.x)
 	var target_burn := FlightComputer.target_radius_burn(current_position, current_velocity, float(context.get("target_radius", 0.0)), G * float(current_body.mass))
@@ -3017,6 +3023,8 @@ func _update_guidance(dt: float) -> void:
 					if stored_state_matches and stored_orbit_safe:
 						autopilot_circularisation_target_periapsis = minf(guidance_position.length(), target_radius)
 						autopilot_circularisation_target_apoapsis = maxf(guidance_position.length(), target_radius)
+						var stored_start_orbit := FlightComputer.orbital_state(guidance_position, guidance_velocity, G * float(guidance_body.mass))
+						autopilot_circularisation_best_orbit_error = absf(float(stored_start_orbit.get("periapsis", 0.0)) - autopilot_circularisation_target_periapsis) + absf(float(stored_start_orbit.get("apoapsis", INF)) - autopilot_circularisation_target_apoapsis)
 						var planned_direction: Vector2 = stored_insertion.get("direction", tangent)
 						autopilot_finite_burn_direction_sign = 1.0 if planned_direction.dot(tangent) >= 0.0 else -1.0
 						autopilot_burn_direction = tangent * autopilot_finite_burn_direction_sign
