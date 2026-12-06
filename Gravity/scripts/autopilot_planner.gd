@@ -313,10 +313,10 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 	var maximum_burn_time := total_burn_time
 	if maximum_burn_time <= 1.0:
 		return {"valid": false, "reason": "The remaining stages do not contain enough powered flight time."}
-	var turn_starts := [0.0, 1000.0, 3000.0, 8000.0, 15000.0]
-	var turn_ends := [30000.0, 50000.0, 80000.0, 110000.0, 150000.0, 200000.0]
-	var turn_exponents := [0.5, 0.8, 1.2, 1.8]
-	var final_pitches := [0.0, 2.0, 5.0, 10.0]
+	var turn_starts := [0.0, 5000.0, 15000.0]
+	var turn_ends := [30000.0, 80000.0, 150000.0, 200000.0]
+	var turn_exponents := [0.5, 1.2]
+	var final_pitches := [0.0, 5.0, 10.0]
 	var best_score := INF
 	var best_plan: Dictionary = {}
 	var evaluated_candidates := 0
@@ -364,7 +364,7 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 							stage_events.append({"stage_index": active_stage, "time": elapsed, "altitude": candidate_position.length() - body_radius})
 							active_stage += 1
 							continue
-						var step_size := minf(1.0, maximum_burn_time - elapsed)
+						var step_size := minf(2.0, maximum_burn_time - elapsed)
 						step_size = minf(step_size, float(engine_state.get("time_to_empty", INF)))
 						if step_size <= 0.000001:
 							remaining_resources[active_stage] = _consume_stage_resources(active_stage_data, active_resources, 0.000001)
@@ -501,7 +501,7 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 							"elapsed": elapsed,
 							"predicted_circularisation_delta_v": capture_delta_v,
 							"stage_events": stage_events.duplicate(true),
-							"search_candidates": 480,
+							"search_candidates": 72,
 						"available_capture_delta_v": available_capture_delta_v,
 							"search_score": score
 						}
