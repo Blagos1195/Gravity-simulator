@@ -38,7 +38,7 @@ static func _active_stage_engine_state(stage: Dictionary, remaining_resources: A
 		if fuel <= 0.000001 or flow <= 0.0:
 			continue
 		total_vacuum_thrust += maxf(0.0, float(group.get("vacuum_thrust", group.get("thrust", 0.0))))
-		total_sea_level_thrust += maxf(0.0, float(group.get("sea_level_thrust", group.get("vacuum_thrust", group.get("thrust", 0.0))))
+		total_sea_level_thrust += maxf(0.0, float(group.get("sea_level_thrust", group.get("vacuum_thrust", group.get("thrust", 0.0)))))
 		total_flow += flow
 		time_to_empty = minf(time_to_empty, fuel / flow)
 	return {"thrust": lerpf(total_vacuum_thrust, total_sea_level_thrust, clampf(pressure_ratio, 0.0, 1.0)), "vacuum_thrust": total_vacuum_thrust, "sea_level_thrust": total_sea_level_thrust, "flow": total_flow, "time_to_empty": time_to_empty}
