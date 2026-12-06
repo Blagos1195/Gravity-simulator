@@ -1484,7 +1484,7 @@ func _physics_step(dt: float) -> void:
 		var burn_periapsis := float(burn_orbit.get("periapsis", 0.0))
 		var burn_apoapsis := float(burn_orbit.get("apoapsis", INF))
 		var burn_orbit_error := absf(burn_periapsis - autopilot_circularisation_target_periapsis) + absf(burn_apoapsis - autopilot_circularisation_target_apoapsis)
-		var burn_orbit_tolerance := maxf(1000.0, autopilot_target_altitude * 0.00075)
+		var burn_orbit_tolerance := maxf(5000.0, autopilot_target_altitude * 0.001)
 		var burn_safe_altitude := FlightComputer.minimum_safe_orbit_altitude(str(burn_body.name), float(burn_body.radius))
 		if bool(burn_orbit.get("bound", false)) and burn_periapsis > float(burn_body.radius) + burn_safe_altitude and burn_orbit_error <= burn_orbit_tolerance:
 			autopilot_finite_burn_time_remaining = 0.0
