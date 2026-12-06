@@ -373,7 +373,7 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 						var tangent := Vector2(-radial.y, radial.x) * direction_sign
 						var pitch_fraction := clampf((maximum_altitude_reached - float(turn_start)) / (float(turn_end) - float(turn_start)), 0.0, 1.0)
 						var requested_pitch := lerpf(90.0, float(final_pitch), pow(pitch_fraction, float(exponent)))
-						candidate_pitch = move_toward(candidate_pitch, requested_pitch, 1.5 * step_size)
+						candidate_pitch = move_toward(candidate_pitch, requested_pitch, 0.45 * step_size)
 						var pitch := candidate_pitch
 						var thrust_direction := radial * sin(deg_to_rad(pitch)) + tangent * cos(deg_to_rad(pitch))
 						var density := PlanetarySystem.atmospheric_density(altitude) if body_name == "Earth" else PlanetarySystem.planetary_atmosphere_density(body_name, altitude)
