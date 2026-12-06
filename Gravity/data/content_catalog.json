@@ -1012,8 +1012,8 @@
 				"id": "medium_booster",
 				"label": "Medium launcher core",
 				"name": "MEDIUM LAUNCHER CORE",
-				"dry_mass": 52000,
-				"fuel_capacity": 360000,
+				"dry_mass": 78000,
+				"fuel_capacity": 720000,
 				"thrust": 11200000,
 				"vacuum_thrust": 12400000,
 				"flow": 3600,
@@ -1025,9 +1025,10 @@
 					0.52,
 					0.68
 				],
-				"physical_length_m": 40,
+				"physical_length_m": 60,
 				"collision_radius_m": 2.8,
 				"component_parts": [
+					"heavy_tank",
 					"heavy_tank",
 					{
 						"id": "heavy_engine",
