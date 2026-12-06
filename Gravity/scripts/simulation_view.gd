@@ -138,6 +138,7 @@ var autopilot_burn_direction := Vector2.ZERO
 var autopilot_finite_burn_time_remaining := 0.0
 var autopilot_finite_burn_direction_sign := 1.0
 var autopilot_ascent_plan: Dictionary = {}
+var autopilot_ascent_max_altitude := 0.0
 var autopilot_ascent_thread: Thread
 var autopilot_ascent_worker: AscentPlanWorker
 var autopilot_ascent_request_id := 0
@@ -227,6 +228,7 @@ func set_rocket_design(design: Dictionary) -> void:
 	autopilot_ascent_context.clear()
 	autopilot_circularisation_context.clear()
 	autopilot_ascent_plan.clear()
+	autopilot_ascent_max_altitude = 0.0
 	autopilot_finite_burn_time_remaining = 0.0
 	autopilot_ascent_pitch_initialized = false
 	if autopilot_enabled and autopilot_phase in ["ASCENT", "PLANNING_ASCENT"]:
@@ -2466,6 +2468,7 @@ func _exit_tree() -> void:
 		autopilot_ascent_thread.wait_to_finish()
 
 func _start_autopilot_ascent_search(guidance_body: Dictionary, position_snapshot: Vector2, velocity_snapshot: Vector2) -> void:
+	autopilot_ascent_max_altitude = maxf(0.0, position_snapshot.length() - float(guidance_body.get("radius", 0.0)))
 	if autopilot_ascent_thread != null and autopilot_ascent_thread.is_started():
 		if autopilot_ascent_thread.is_alive():
 			return
@@ -2756,7 +2759,8 @@ func _update_guidance(dt: float) -> void:
 					var turn_end := maxf(turn_start + 1000.0, float(autopilot_ascent_plan.get("turn_end_altitude", 50000.0)))
 					var turn_exponent := maxf(0.1, float(autopilot_ascent_plan.get("turn_exponent", 1.0)))
 					var final_pitch := clampf(float(autopilot_ascent_plan.get("final_pitch_deg", 5.0)), 0.0, 20.0)
-					var turn_fraction := clampf((altitude - turn_start) / (turn_end - turn_start), 0.0, 1.0)
+					autopilot_ascent_max_altitude = maxf(autopilot_ascent_max_altitude, altitude)
+					var turn_fraction := clampf((autopilot_ascent_max_altitude - turn_start) / (turn_end - turn_start), 0.0, 1.0)
 					var requested_ascent_pitch := lerpf(90.0, final_pitch, pow(turn_fraction, turn_exponent))
 					if not autopilot_ascent_pitch_initialized:
 						var current_body_direction := Vector2.UP.rotated(rotation_angle)
