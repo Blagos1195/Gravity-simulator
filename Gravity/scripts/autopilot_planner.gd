@@ -581,14 +581,22 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 			var refined_transfer := FlightComputer.simulated_transfer_search_precise(insertion_end_world.position_components, insertion_end_world.velocity, insertion_end_time, destination_index, transfer_budget, speed_priority, false, destination_altitude, transfer_plan)
 			if bool(refined_transfer.get("valid", false)) and float(refined_transfer.get("search_score", INF)) < float(transfer_plan.get("search_score", INF)):
 				transfer_plan = refined_transfer
+		else:
+			var window_search := FlightComputer.scan_launch_windows(Vector2(insertion_end_world.position_components[0], insertion_end_world.position_components[1]), insertion_end_world.velocity, insertion_end_time, destination_index, transfer_budget, speed_priority, 540, 30, destination_altitude, insertion_end_world.position_components)
+			if bool(window_search.get("valid", false)):
+				transfer_plan = window_search.best
 		if not bool(transfer_plan.get("valid", false)):
 			return {"valid": false, "reason": "The ascent and insertion are feasible, but no destination transfer fits the remaining propellant: " + str(transfer_plan.get("reason", "No transfer candidate.")), "ascent": ascent_plan, "insertion": insertion_plan}
 		transfer_plan["target_id"] = destination_index
 		transfer_plan["target_altitude"] = destination_altitude
-		transfer_plan["planned_at_time"] = insertion_end_time
-		transfer_plan["planned_position"] = Vector2(insertion_end_world.position_components[0], insertion_end_world.position_components[1])
-		transfer_plan["planned_velocity"] = insertion_end_world.velocity
-		transfer_plan["departure_time_seconds"] = insertion_end_time
+		if not transfer_plan.has("planned_at_time"):
+			transfer_plan["planned_at_time"] = insertion_end_time
+		if not transfer_plan.has("planned_position"):
+			transfer_plan["planned_position"] = Vector2(insertion_end_world.position_components[0], insertion_end_world.position_components[1])
+		if not transfer_plan.has("planned_velocity"):
+			transfer_plan["planned_velocity"] = insertion_end_world.velocity
+		if not transfer_plan.has("departure_time_seconds"):
+			transfer_plan["departure_time_seconds"] = insertion_end_time
 	var planned_burn_count := 2 if destination_index == -2 else 4
 	var has_gimballed_engine := false
 	var maximum_gimbal_angle := 0.0
