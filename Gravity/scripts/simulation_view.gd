@@ -141,6 +141,7 @@ var autopilot_ascent_plan: Dictionary = {}
 var autopilot_mission_plan: Dictionary = {}
 var autopilot_resource_warning_dialog: ConfirmationDialog
 var autopilot_insertion_plan_loaded := false
+var autopilot_planning_started_usec := 0
 var autopilot_ascent_max_altitude := 0.0
 var autopilot_ascent_thread: Thread
 var autopilot_ascent_worker: AscentPlanWorker
@@ -2570,6 +2571,7 @@ func _start_autopilot_ascent_search(guidance_body: Dictionary, position_snapshot
 		_fail_autopilot("ASCENT PLANNER HAS NO REMAINING STAGES")
 		return
 	autopilot_ascent_request_id += 1
+	autopilot_planning_started_usec = Time.get_ticks_usec()
 	var request_id := autopilot_ascent_request_id
 	var body_name := str(guidance_body.get("name", ""))
 	var body_radius := float(guidance_body.get("radius", 0.0))
@@ -2595,7 +2597,7 @@ func _start_autopilot_ascent_search(guidance_body: Dictionary, position_snapshot
 		return
 	autopilot_phase = "PLANNING_ASCENT"
 	thrust_key_down = false
-	status_message = "AUTOPILOT  •  PLANNING MULTI-STAGE ASCENT"
+	status_message = "AUTOPILOT  •  PLANNING FULL MISSION  •  OTHER VEHICLES REMAIN ACTIVE"
 
 func _poll_autopilot_ascent_search() -> void:
 	if autopilot_ascent_thread == null or autopilot_ascent_thread.is_alive():
@@ -3023,7 +3025,8 @@ func _update_guidance(dt: float) -> void:
 				status_message = "AUTOPILOT  •  WAITING FOR RCS RESERVE CONFIRMATION"
 			"PLANNING_ASCENT":
 				thrust_key_down = false
-				status_message = "AUTOPILOT  •  PLANNING MULTI-STAGE ASCENT"
+				var planning_elapsed := maxf(0.0, float(Time.get_ticks_usec() - autopilot_planning_started_usec) / 1000000.0)
+				status_message = "AUTOPILOT  •  PLANNING FULL MISSION  •  %.1f S  •  OTHER VEHICLES REMAIN ACTIVE" % planning_elapsed
 				_poll_autopilot_ascent_search()
 				if autopilot_phase == "ASCENT":
 					thrust_key_down = false
