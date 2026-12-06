@@ -93,6 +93,28 @@ func _initialize() -> void:
 	assert(float(finite_burn_test.get("duration", 0.0)) > 0.0)
 	assert(absf(float(finite_burn_test.get("predicted_periapsis", 0.0)) - target_radius) < 100000.0)
 	assert(absf(float(finite_burn_test.get("predicted_apoapsis", 0.0)) - target_radius) < 100000.0)
+	var ascent_profile: Array[Dictionary] = [{
+		"sea_level_thrust": 1500000.0,
+		"vacuum_thrust": 1500000.0,
+		"flow": 100.0,
+		"fuel": 20000.0,
+		"dry_mass": 15000.0
+	}]
+	var lunar_ascent := FlightComputer.plan_ascent_trajectory(
+		Vector2(FlightComputer.MOON_RADIUS + 0.5, 0.0),
+		Vector2.ZERO,
+		FlightComputer.MOON_RADIUS,
+		FlightComputer.MOON_MU,
+		50000.0,
+		0.0,
+		"Moon",
+		ascent_profile,
+		60000.0,
+		FlightComputer.minimum_safe_orbit_altitude("Moon", FlightComputer.MOON_RADIUS)
+	)
+	assert(bool(lunar_ascent.get("valid", false)), "Multi-stage ascent optimiser failed: %s" % str(lunar_ascent))
+	assert(float(lunar_ascent.get("predicted_apoapsis", 0.0)) >= FlightComputer.MOON_RADIUS + 45000.0)
+	assert(float(lunar_ascent.get("burnout_time", 0.0)) > 0.0)
 	var recovery_position := Vector2(target_radius, 0.0)
 	var recovery_velocity := Vector2(0.0, FlightComputer.circular_orbit_speed(target_radius) * 1.5)
 	assert(not bool(FlightComputer.orbital_state(recovery_position, recovery_velocity).get("bound", true)))
