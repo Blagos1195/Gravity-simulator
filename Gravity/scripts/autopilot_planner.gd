@@ -23,10 +23,10 @@ static func _active_stage_engine_state(stage: Dictionary, remaining_resources: A
 	var groups: Array = stage.get("engine_groups", [])
 	if groups.is_empty():
 		var fuel := float(remaining_resources[0]) if not remaining_resources.is_empty() else maxf(0.0, float(stage.get("fuel", 0.0)))
-		var flow := maxf(0.0, float(stage.get("flow", 0.0)))
+		var legacy_flow := maxf(0.0, float(stage.get("flow", 0.0)))
 		var vacuum_thrust := maxf(0.0, float(stage.get("vacuum_thrust", stage.get("thrust", 0.0))))
 		var sea_level_thrust := maxf(0.0, float(stage.get("sea_level_thrust", vacuum_thrust)))
-		return {"thrust": lerpf(vacuum_thrust, sea_level_thrust, clampf(pressure_ratio, 0.0, 1.0)) if fuel > 0.000001 else 0.0, "vacuum_thrust": vacuum_thrust if fuel > 0.000001 else 0.0, "sea_level_thrust": sea_level_thrust if fuel > 0.000001 else 0.0, "flow": flow if fuel > 0.000001 else 0.0, "time_to_empty": fuel / flow if fuel > 0.000001 and flow > 0.0 else INF}
+		return {"thrust": lerpf(vacuum_thrust, sea_level_thrust, clampf(pressure_ratio, 0.0, 1.0)) if fuel > 0.000001 else 0.0, "vacuum_thrust": vacuum_thrust if fuel > 0.000001 else 0.0, "sea_level_thrust": sea_level_thrust if fuel > 0.000001 else 0.0, "flow": legacy_flow if fuel > 0.000001 else 0.0, "time_to_empty": fuel / flow if fuel > 0.000001 and flow > 0.0 else INF}
 	var total_vacuum_thrust := 0.0
 	var total_sea_level_thrust := 0.0
 	var total_flow := 0.0
@@ -34,13 +34,13 @@ static func _active_stage_engine_state(stage: Dictionary, remaining_resources: A
 	for group_index in range(groups.size()):
 		var group: Dictionary = groups[group_index]
 		var fuel := float(remaining_resources[group_index]) if group_index < remaining_resources.size() else 0.0
-		var flow := maxf(0.0, float(group.get("flow", 0.0)))
-		if fuel <= 0.000001 or flow <= 0.0:
+		var group_flow := maxf(0.0, float(group.get("flow", 0.0)))
+		if fuel <= 0.000001 or group_flow <= 0.0:
 			continue
 		total_vacuum_thrust += maxf(0.0, float(group.get("vacuum_thrust", group.get("thrust", 0.0))))
 		total_sea_level_thrust += maxf(0.0, float(group.get("sea_level_thrust", group.get("vacuum_thrust", group.get("thrust", 0.0)))))
-		total_flow += flow
-		time_to_empty = minf(time_to_empty, fuel / flow)
+		total_flow += group_flow
+		time_to_empty = minf(time_to_empty, fuel / group_flow)
 	return {"thrust": lerpf(total_vacuum_thrust, total_sea_level_thrust, clampf(pressure_ratio, 0.0, 1.0)), "vacuum_thrust": total_vacuum_thrust, "sea_level_thrust": total_sea_level_thrust, "flow": total_flow, "time_to_empty": time_to_empty}
 
 
@@ -53,9 +53,9 @@ static func _consume_stage_resources(stage: Dictionary, remaining_resources: Arr
 		return result
 	for group_index in range(groups.size()):
 		var group: Dictionary = groups[group_index]
-		var flow := maxf(0.0, float(group.get("flow", 0.0)))
+		var group_flow := maxf(0.0, float(group.get("flow", 0.0)))
 		if group_index < result.size():
-			result[group_index] = maxf(0.0, float(result[group_index]) - flow * elapsed)
+			result[group_index] = maxf(0.0, float(result[group_index]) - group_flow * elapsed)
 	return result
 
 
@@ -82,16 +82,16 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 		var stage_duration := 0.0
 		var groups: Array = stage_entry.get("engine_groups", [])
 		if groups.is_empty():
-			var flow := maxf(0.0, float(stage_entry.get("flow", 0.0)))
+			var legacy_flow := maxf(0.0, float(stage_entry.get("flow", 0.0)))
 			var fuel := maxf(0.0, float(stage_entry.get("fuel", 0.0)))
-			if flow > 0.0 and float(stage_entry.get("thrust", stage_entry.get("vacuum_thrust", 0.0))) > 0.0:
-				stage_duration = fuel / flow
+			if legacy_flow > 0.0 and float(stage_entry.get("thrust", stage_entry.get("vacuum_thrust", 0.0))) > 0.0:
+				stage_duration = fuel / legacy_flow
 		else:
 			for group_variant in groups:
 				var group: Dictionary = group_variant
-				var flow := maxf(0.0, float(group.get("flow", 0.0)))
-				if flow > 0.0:
-					stage_duration = maxf(stage_duration, maxf(0.0, float(group.get("fuel", 0.0))) / flow)
+				var group_flow := maxf(0.0, float(group.get("flow", 0.0)))
+				if group_flow > 0.0:
+					stage_duration = maxf(stage_duration, maxf(0.0, float(group.get("fuel", 0.0))) / group_flow)
 		total_burn_time += stage_duration
 	var maximum_duration := total_burn_time
 	if maximum_duration <= 0.05:
@@ -225,8 +225,8 @@ static func _remaining_stage_delta_v(stage_profile: Array[Dictionary], remaining
 			for group_variant in groups:
 				total_group_fuel += maxf(0.0, float((group_variant as Dictionary).get("fuel", 0.0)))
 			for group_variant in groups:
-				var group: Dictionary = group_variant
-				var ratio := maxf(0.0, float(group.get("fuel", 0.0))) / maxf(0.000001, total_group_fuel)
+				var ratio_group: Dictionary = group_variant
+				var ratio := maxf(0.0, float(ratio_group.get("fuel", 0.0))) / maxf(0.000001, total_group_fuel)
 				stage_resources.append(maxf(0.0, remaining_fuel[stage_index]) * ratio)
 		while true:
 			var engine_state := _active_stage_engine_state(stage_data, stage_resources)
@@ -254,16 +254,16 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 		var stage_duration := 0.0
 		var groups: Array = stage_entry.get("engine_groups", [])
 		if groups.is_empty():
-			var flow := maxf(0.0, float(stage_entry.get("flow", 0.0)))
+			var legacy_flow := maxf(0.0, float(stage_entry.get("flow", 0.0)))
 			var fuel := maxf(0.0, float(stage_entry.get("fuel", 0.0)))
-			if flow > 0.0 and float(stage_entry.get("vacuum_thrust", 0.0)) > 0.0:
-				stage_duration = fuel / flow
+			if legacy_flow > 0.0 and float(stage_entry.get("vacuum_thrust", 0.0)) > 0.0:
+				stage_duration = fuel / legacy_flow
 		else:
 			for group_variant in groups:
 				var group: Dictionary = group_variant
-				var flow := maxf(0.0, float(group.get("flow", 0.0)))
-				if flow > 0.0 and float(group.get("vacuum_thrust", 0.0)) > 0.0:
-					stage_duration = maxf(stage_duration, maxf(0.0, float(group.get("fuel", 0.0))) / flow)
+				var group_flow := maxf(0.0, float(group.get("flow", 0.0)))
+				if group_flow > 0.0 and float(group.get("vacuum_thrust", 0.0)) > 0.0:
+					stage_duration = maxf(stage_duration, maxf(0.0, float(group.get("fuel", 0.0))) / group_flow)
 		total_burn_time += stage_duration
 	var maximum_burn_time := total_burn_time
 	if maximum_burn_time <= 1.0:
