@@ -140,6 +140,7 @@ var autopilot_finite_burn_direction_sign := 1.0
 var autopilot_ascent_plan: Dictionary = {}
 var autopilot_mission_plan: Dictionary = {}
 var autopilot_resource_warning_dialog: ConfirmationDialog
+var autopilot_resource_override_accepted := false
 var autopilot_insertion_plan_loaded := false
 var autopilot_planning_started_usec := 0
 var autopilot_ascent_started_at := 0.0
@@ -2493,6 +2494,8 @@ func _planner_stage_resource_amount(profile_stage_index: int, resource_type: Str
 
 
 func _start_autopilot_ascent_search(guidance_body: Dictionary, position_snapshot: Vector2, velocity_snapshot: Vector2, existing_ascent_plan: Dictionary = {}) -> void:
+	if existing_ascent_plan.is_empty():
+		autopilot_resource_override_accepted = false
 	autopilot_ascent_max_altitude = maxf(0.0, position_snapshot.length() - float(guidance_body.get("radius", 0.0)))
 	if autopilot_ascent_thread != null and autopilot_ascent_thread.is_started():
 		if autopilot_ascent_thread.is_alive():
@@ -2650,12 +2653,16 @@ func _poll_autopilot_ascent_search() -> void:
 	var rcs_status := "RCS %.0f%% LEFT" % (100.0 * float(resources.get("rcs_available", 0.0)) / maxf(1.0, _remaining_rcs_propellant_capacity()))
 	var fuel_status := "FUEL %.0f%% LEFT" % float(resources.get("fuel_remaining_percent", 0.0))
 	status_message = "AUTOPILOT  •  FULL MISSION PLAN READY  •  APOAPSIS %.0f KM  •  INSERTION %.0f M/S  •  %s  •  %s" % [maxf(0.0, float(autopilot_ascent_plan.get("predicted_apoapsis", 0.0)) - float(current_body.get("radius", 0.0))) / 1000.0, float(autopilot_ascent_plan.get("predicted_circularisation_delta_v", 0.0)), fuel_status, rcs_status]
-	if not bool(resources.get("rcs_sufficient", true)) or not bool(resources.get("fuel_sufficient", true)):
+	if (not bool(resources.get("rcs_sufficient", true)) or not bool(resources.get("fuel_sufficient", true))) and not autopilot_resource_override_accepted:
 		_show_autopilot_resource_warning(resources)
 		return
 
 func _show_autopilot_resource_warning(resources: Dictionary) -> void:
 	if autopilot_resource_warning_dialog != null and is_instance_valid(autopilot_resource_warning_dialog):
+		return
+	if not is_inside_tree():
+		autopilot_phase = "RESOURCE_CONFIRMATION"
+		status_message = "AUTOPILOT  •  WAITING FOR PROPELLANT RESERVE CONFIRMATION"
 		return
 	var available := float(resources.get("rcs_available", 0.0))
 	var required := float(resources.get("rcs_required_estimate", 0.0))
@@ -2681,12 +2688,13 @@ func _confirm_autopilot_resource_override() -> void:
 		autopilot_resource_warning_dialog.queue_free()
 	autopilot_resource_warning_dialog = null
 	if autopilot_phase == "RESOURCE_CONFIRMATION":
+		autopilot_resource_override_accepted = true
 		var current_body := _nearest_body_state(rocket_position, rocket_position_precise)
 		var current_position: Vector2 = current_body.relative_position
 		var current_velocity: Vector2 = velocity - Vector2(current_body.velocity)
 		var existing_ascent: Dictionary = autopilot_mission_plan.get("ascent", {})
 		_start_autopilot_ascent_search(current_body, current_position, current_velocity, existing_ascent)
-		status_message = "AUTOPILOT  •  RCS RESERVE OVERRIDE ACCEPTED  •  UPDATING LAUNCH STATE"
+		status_message = "AUTOPILOT  •  RESOURCE RESERVE OVERRIDE ACCEPTED  •  VALIDATING LAUNCH STATE"
 
 
 func _cancel_autopilot_resource_warning() -> void:
