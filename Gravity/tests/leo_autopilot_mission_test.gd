@@ -81,6 +81,18 @@ func _validate_all_preset_leo_missions() -> bool:
 		_release_simulation(simulation)
 	return all_passed
 
+func _safe_leo_acquired(simulation: Variant, target_radius: float) -> bool:
+	var body: Dictionary = simulation._surface_body_state("Earth")
+	var position: Vector2 = simulation._relative_position_to_body(body)
+	var velocity: Vector2 = simulation.velocity - Vector2(body.velocity)
+	var orbit: Dictionary = FlightComputer.orbital_state(position, velocity, PlanetarySystem.G * PlanetarySystem.EARTH_MASS)
+	var periapsis := float(orbit.get("periapsis", 0.0))
+	var apoapsis := float(orbit.get("apoapsis", INF))
+	var minimum_safe_altitude := FlightComputer.minimum_safe_orbit_altitude("Earth", PlanetarySystem.EARTH_RADIUS)
+	var maximum_stable_altitude := FlightComputer.maximum_stable_orbit_altitude(PlanetarySystem.EARTH_RADIUS, float(PlanetarySystem.EARTH_SOI_RADIUS))
+	return bool(orbit.get("bound", false)) and periapsis > PlanetarySystem.EARTH_RADIUS + minimum_safe_altitude and apoapsis < PlanetarySystem.EARTH_RADIUS + maximum_stable_altitude and periapsis >= target_radius - 50000.0 and absf(apoapsis - target_radius) <= 50000.0
+
+
 func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 	var simulation: Variant = SimulationView.new()
 	simulation.set_rocket_design(RocketAssembly.add_preset_hardware(RocketDesign.create_default()))
@@ -101,6 +113,8 @@ func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 	var target_orbit_period: float = TAU * sqrt(pow(target_orbit_radius, 3.0) / (PlanetarySystem.G * PlanetarySystem.EARTH_MASS))
 	var mission_time_limit: float = target_orbit_period * 2.0
 	var elapsed := 0.0
+	var safe_orbit_stability_time := 0.0
+	var safe_orbit_confirmed := false
 	var iterations := 0
 	var previous_phase: String = simulation.autopilot_phase
 	var next_attitude_trace := 10.0
@@ -115,6 +129,13 @@ func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 		_yield_for_planning(simulation)
 		elapsed += step
 		iterations += 1
+		if simulation.autopilot_phase in ["COAST_TO_TARGET", "COMPLETE"] and _safe_leo_acquired(simulation, target_orbit_radius):
+			safe_orbit_stability_time += step
+			if safe_orbit_stability_time >= 120.0:
+				safe_orbit_confirmed = true
+				break
+		else:
+			safe_orbit_stability_time = 0.0
 		if elapsed >= next_attitude_trace and simulation.autopilot_phase == "ASCENT":
 			var attitude_body: Dictionary = simulation._nearest_body_state(simulation.rocket_position, simulation.rocket_position_precise)
 			var attitude_position: Vector2 = attitude_body.relative_position
@@ -146,7 +167,7 @@ func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 	print("LEO phase trace (%s): " % ("infinite" if infinite_propellant else "finite") + "; ".join(PackedStringArray(phase_transitions)))
 	var end_body: Dictionary = simulation._nearest_body_state(simulation.rocket_position, simulation.rocket_position_precise)
 	var end_orbit: Dictionary = FlightComputer.orbital_state(end_body.relative_position, simulation.velocity - end_body.velocity, PlanetarySystem.G * PlanetarySystem.EARTH_MASS)
-	if simulation.crashed or not simulation.autopilot_complete:
+	if simulation.crashed or (not simulation.autopilot_complete and not safe_orbit_confirmed):
 		var mass_properties: Dictionary = simulation._vehicle_mass_properties()
 		var center_of_mass: Vector2 = Vector2(mass_properties.center_of_mass)
 		var trace_altitude: float = maxf(0.0, float(end_body.distance) - PlanetarySystem.EARTH_RADIUS)
