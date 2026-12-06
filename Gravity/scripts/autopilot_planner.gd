@@ -4,6 +4,73 @@ class_name AutopilotPlanner
 const FlightComputer = preload("res://scripts/flight_computer.gd")
 const PlanetarySystem = preload("res://scripts/planetary_system.gd")
 
+static func _initial_resource_state(stage_profile: Array[Dictionary]) -> Array:
+	var result: Array = []
+	for stage in stage_profile:
+		var groups: Array = stage.get("engine_groups", [])
+		var group_fuel: Array[float] = []
+		if groups.is_empty():
+			group_fuel.append(maxf(0.0, float(stage.get("fuel", 0.0))))
+		else:
+			for group_variant in groups:
+				var group: Dictionary = group_variant
+				group_fuel.append(maxf(0.0, float(group.get("fuel", 0.0))))
+		result.append(group_fuel)
+	return result
+
+
+static func _active_stage_engine_state(stage: Dictionary, remaining_resources: Array) -> Dictionary:
+	var groups: Array = stage.get("engine_groups", [])
+	if groups.is_empty():
+		var fuel := float(remaining_resources[0]) if not remaining_resources.is_empty() else maxf(0.0, float(stage.get("fuel", 0.0)))
+		var flow := maxf(0.0, float(stage.get("flow", 0.0)))
+		var thrust := maxf(0.0, float(stage.get("vacuum_thrust", stage.get("thrust", 0.0))))
+		return {"thrust": thrust if fuel > 0.000001 else 0.0, "flow": flow if fuel > 0.000001 else 0.0, "time_to_empty": fuel / flow if fuel > 0.000001 and flow > 0.0 else INF}
+	var total_thrust := 0.0
+	var total_flow := 0.0
+	var time_to_empty := INF
+	for group_index in range(groups.size()):
+		var group: Dictionary = groups[group_index]
+		var fuel := float(remaining_resources[group_index]) if group_index < remaining_resources.size() else 0.0
+		var flow := maxf(0.0, float(group.get("flow", 0.0)))
+		if fuel <= 0.000001 or flow <= 0.0:
+			continue
+		total_thrust += maxf(0.0, float(group.get("vacuum_thrust", group.get("thrust", 0.0))))
+		total_flow += flow
+		time_to_empty = minf(time_to_empty, fuel / flow)
+	return {"thrust": total_thrust, "flow": total_flow, "time_to_empty": time_to_empty}
+
+
+static func _consume_stage_resources(stage: Dictionary, remaining_resources: Array, elapsed: float) -> Array:
+	var groups: Array = stage.get("engine_groups", [])
+	var result := remaining_resources.duplicate()
+	if groups.is_empty():
+		if not result.is_empty():
+			result[0] = maxf(0.0, float(result[0]) - maxf(0.0, float(stage.get("flow", 0.0))) * elapsed)
+		return result
+	for group_index in range(groups.size()):
+		var group: Dictionary = groups[group_index]
+		var flow := maxf(0.0, float(group.get("flow", 0.0)))
+		if group_index < result.size():
+			result[group_index] = maxf(0.0, float(result[group_index]) - flow * elapsed)
+	return result
+
+
+static func _stage_remaining_fuel(stage: Dictionary, remaining_resources: Array) -> float:
+	var total := 0.0
+	for amount in remaining_resources:
+		total += maxf(0.0, float(amount))
+	return total
+
+
+static func _remaining_fuel_by_stage(stage_profile: Array[Dictionary], remaining_resources: Array) -> Array[float]:
+	var result: Array[float] = []
+	for stage_index in range(stage_profile.size()):
+		var stage_resources: Array = remaining_resources[stage_index] if stage_index < remaining_resources.size() else []
+		result.append(_stage_remaining_fuel(stage_profile[stage_index], stage_resources))
+	return result
+
+
 static func finite_burn_circularization_plan_staged(position: Vector2, velocity: Vector2, mu: float, target_radius: float, stage_profile: Array[Dictionary], mass: float, prograde_sign: float = 1.0) -> Dictionary:
 	if position.length_squared() <= 1.0 or velocity.length_squared() <= 0.0 or mu <= 0.0 or target_radius <= 0.0 or mass <= 0.0 or stage_profile.is_empty():
 		return {"valid": false, "reason": "Invalid orbital state or vehicle data for finite-burn planning."}
