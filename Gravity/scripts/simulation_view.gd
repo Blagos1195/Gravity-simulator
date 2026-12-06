@@ -51,10 +51,10 @@ class CircularisationPlanWorker extends RefCounted:
 
 
 class AscentPlanWorker extends RefCounted:
-	const FlightComputer = preload("res://scripts/flight_computer.gd")
+	const AutopilotPlanner = preload("res://scripts/autopilot_planner.gd")
 
 	func calculate(request_id: int, position_snapshot: Vector2, velocity_snapshot: Vector2, body_radius_snapshot: float, mu_snapshot: float, target_altitude_snapshot: float, rotation_rate_snapshot: float, body_name_snapshot: String, stage_profile_snapshot: Array[Dictionary], mass_snapshot: float, minimum_safe_altitude_snapshot: float) -> Dictionary:
-		var plan := FlightComputer.plan_ascent_trajectory(position_snapshot, velocity_snapshot, body_radius_snapshot, mu_snapshot, target_altitude_snapshot, rotation_rate_snapshot, body_name_snapshot, stage_profile_snapshot, mass_snapshot, minimum_safe_altitude_snapshot)
+		var plan := AutopilotPlanner.plan_ascent_trajectory(position_snapshot, velocity_snapshot, body_radius_snapshot, mu_snapshot, target_altitude_snapshot, rotation_rate_snapshot, body_name_snapshot, stage_profile_snapshot, mass_snapshot, minimum_safe_altitude_snapshot)
 		return {"request_id": request_id, "plan": plan}
 
 
