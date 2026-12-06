@@ -1327,7 +1327,20 @@ func next_autopilot_event_time() -> float:
 func _physics_step(dt: float) -> void:
 	var start_time := sim_time
 	var end_time := sim_time + dt
+	if landed and autopilot_enabled and guidance_enabled and autopilot_phase == "ASCENT" and autopilot_ascent_plan.is_empty():
+		var pad_body := _nearest_body_state(rocket_position, rocket_position_precise)
+		_start_autopilot_ascent_search(pad_body, pad_body.relative_position, velocity - Vector2(pad_body.velocity))
 	if landed:
+		if autopilot_phase == "PLANNING_ASCENT":
+			sim_time = end_time
+			var planning_surface_state := _surface_body_state(landed_body_name)
+			landed_surface_normal = landed_surface_normal.rotated(float(planning_surface_state.rotation_rate) * dt).normalized()
+			_set_rocket_position_relative_to_body(planning_surface_state, landed_surface_normal * (float(planning_surface_state.radius) + 0.5))
+			velocity = planning_surface_state.velocity + Vector2(-landed_surface_normal.y, landed_surface_normal.x) * float(planning_surface_state.radius) * float(planning_surface_state.rotation_rate)
+			_poll_autopilot_ascent_search()
+			thrust_key_down = autopilot_phase == "ASCENT"
+			throttle = 0.0
+			return
 		if thrust_key_down and (infinite_weightless_fuel or fuel > 0.0):
 			var surface_state := _surface_body_state(landed_body_name)
 			var normal := landed_surface_normal.normalized()
