@@ -2725,7 +2725,7 @@ func _update_guidance(dt: float) -> void:
 					var pitch_command_step := 0.45 * maxf(0.0, dt)
 					autopilot_ascent_pitch_command = move_toward(autopilot_ascent_pitch_command, requested_ascent_pitch, pitch_command_step)
 					pitch_above_horizon = autopilot_ascent_pitch_command
-					status_message = "AUTOPILOT  •  ASCENT  •  ALT %.0f KM  •  Vt %.2f KM/S  •  TWR %.2f  •  PITCH %.0f°" % [altitude / 1000.0, ascent_tangential_speed / 1000.0, ascent_thrust_to_weight, pitch_above_horizon]
+					status_message = "AUTOPILOT  •  PLANNED ASCENT  •  ALT %.0f KM  •  PITCH %.0f°" % [altitude / 1000.0, pitch_above_horizon]
 					thrust_key_down = propellant_available
 			"COAST":
 				status_message = "AUTOPILOT  •  COASTING TO APOAPSIS"
