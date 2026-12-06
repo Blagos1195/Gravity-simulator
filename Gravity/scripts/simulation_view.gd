@@ -2591,7 +2591,7 @@ func _start_autopilot_ascent_search(guidance_body: Dictionary, position_snapshot
 	var positive_rcs_profile := _rcs_force_profile(Vector2.ZERO, 1.0, rcs_center_of_mass)
 	var negative_rcs_profile := _rcs_force_profile(Vector2.ZERO, -1.0, rcs_center_of_mass)
 	var rcs_rotation_flow := maxf(float(positive_rcs_profile.get("flow", 0.0)), float(negative_rcs_profile.get("flow", 0.0)))
-	var start_error := autopilot_ascent_thread.start(Callable(autopilot_ascent_worker, "calculate").bind(request_id, position_snapshot, velocity_snapshot, world_position_snapshot, world_velocity_snapshot, time_snapshot, body_radius, mu, autopilot_target_altitude, rotation_rate, body_name, stage_profile, _current_vehicle_mass(), minimum_safe_altitude, autopilot_planet_index, autopilot_target_altitude, autopilot_speed_priority, autopilot_safety_margin, rcs_propellant_remaining, _remaining_rcs_propellant_capacity(), rcs_rotation_flow, rotation_angle, angular_velocity, existing_ascent_plan))
+	var start_error := autopilot_ascent_thread.start(Callable(autopilot_ascent_worker, "calculate").bind(request_id, position_snapshot, velocity_snapshot, world_position_snapshot, world_velocity_snapshot, time_snapshot, body_radius, mu, autopilot_target_altitude, rotation_rate, body_name, stage_profile, _current_vehicle_mass(), minimum_safe_altitude, autopilot_planet_index, autopilot_target_altitude, autopilot_speed_priority, autopilot_safety_margin, rcs_propellant_remaining, _remaining_rcs_propellant_capacity(), rcs_rotation_flow, rotation_angle, angular_velocity, existing_ascent_plan), Thread.PRIORITY_LOW)
 	if start_error != OK:
 		autopilot_ascent_thread = null
 		autopilot_ascent_worker = null
@@ -2706,7 +2706,7 @@ func _start_autopilot_circularisation_search(position_snapshot: Vector2, velocit
 	autopilot_circularisation_context = {"request_id": request_id, "position": position_snapshot, "velocity": velocity_snapshot, "target_radius": target_radius_snapshot}
 	autopilot_circularisation_worker = CircularisationPlanWorker.new()
 	autopilot_circularisation_thread = Thread.new()
-	var start_error := autopilot_circularisation_thread.start(Callable(autopilot_circularisation_worker, "calculate").bind(request_id, position_snapshot, velocity_snapshot, mu_snapshot, target_radius_snapshot, stage_profile_snapshot, mass_snapshot, direction_sign_snapshot))
+	var start_error := autopilot_circularisation_thread.start(Callable(autopilot_circularisation_worker, "calculate").bind(request_id, position_snapshot, velocity_snapshot, mu_snapshot, target_radius_snapshot, stage_profile_snapshot, mass_snapshot, direction_sign_snapshot), Thread.PRIORITY_LOW)
 	if start_error != OK:
 		autopilot_circularisation_thread = null
 		autopilot_circularisation_worker = null
@@ -2767,7 +2767,7 @@ func _start_autopilot_transfer_search() -> void:
 	var speed_priority_snapshot := autopilot_speed_priority
 	autopilot_transfer_worker = TransferPlanWorker.new()
 	autopilot_transfer_thread = Thread.new()
-	var start_error := autopilot_transfer_thread.start(Callable(autopilot_transfer_worker, "calculate").bind(request_id, position_snapshot, velocity_snapshot, time_snapshot, target_snapshot, available_delta_v, speed_priority_snapshot, altitude_snapshot))
+	var start_error := autopilot_transfer_thread.start(Callable(autopilot_transfer_worker, "calculate").bind(request_id, position_snapshot, velocity_snapshot, time_snapshot, target_snapshot, available_delta_v, speed_priority_snapshot, altitude_snapshot), Thread.PRIORITY_LOW)
 	if start_error != OK:
 		autopilot_transfer_thread = null
 		_fail_autopilot("TRANSFER PLANNER COULD NOT START")
