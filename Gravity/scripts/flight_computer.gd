@@ -213,7 +213,7 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 		var fuel := maxf(0.0, float(stage_entry.get("fuel", 0.0)))
 		if flow > 0.0 and float(stage_entry.get("thrust", 0.0)) > 0.0:
 			total_burn_time += fuel / flow
-	var maximum_duration := minf(1800.0, total_burn_time)
+	var maximum_duration := total_burn_time
 	if maximum_duration <= 0.05:
 		return {"valid": false, "reason": "Insufficient powered burn time across the remaining stages."}
 	var radial := position.normalized()
@@ -302,6 +302,23 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 		"search_candidates": candidate_count + 1
 	}
 
+static func _remaining_stage_delta_v(stage_profile: Array[Dictionary], remaining_fuel: Array[float], start_stage: int, initial_mass: float) -> float:
+	var current_mass := initial_mass
+	var available_delta_v := 0.0
+	for stage_index in range(start_stage, stage_profile.size()):
+		var stage_data: Dictionary = stage_profile[stage_index]
+		var stage_fuel := maxf(0.0, remaining_fuel[stage_index])
+		var stage_flow := maxf(0.0, float(stage_data.get("flow", 0.0)))
+		var stage_thrust := maxf(0.0, float(stage_data.get("vacuum_thrust", stage_data.get("thrust", 0.0))))
+		if stage_fuel > 0.0 and stage_flow > 0.0 and stage_thrust > 0.0:
+			var final_mass := maxf(1.0, current_mass - stage_fuel)
+			available_delta_v += stage_thrust / stage_flow * log(current_mass / final_mass)
+			current_mass = final_mass
+		if stage_index < stage_profile.size() - 1:
+			current_mass = maxf(1.0, current_mass - maxf(0.0, float(stage_data.get("dry_mass", 0.0))))
+	return available_delta_v
+
+
 static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_radius: float, mu: float, target_altitude: float, rotation_rate: float, body_name: String, stage_profile: Array[Dictionary], initial_mass: float, minimum_safe_altitude: float) -> Dictionary:
 	if position.length_squared() <= 1.0 or body_radius <= 0.0 or mu <= 0.0 or target_altitude <= minimum_safe_altitude or initial_mass <= 0.0 or stage_profile.is_empty():
 		return {"valid": false, "reason": "Invalid launch state or vehicle data."}
@@ -311,13 +328,13 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 		var fuel := maxf(0.0, float(stage_entry.get("fuel", 0.0)))
 		if flow > 0.0 and float(stage_entry.get("vacuum_thrust", 0.0)) > 0.0:
 			total_burn_time += fuel / flow
-	var maximum_burn_time := minf(1200.0, total_burn_time)
+	var maximum_burn_time := total_burn_time
 	if maximum_burn_time <= 1.0:
 		return {"valid": false, "reason": "The remaining stages do not contain enough powered flight time."}
-	var turn_starts := [1000.0, 3000.0, 6000.0, 10000.0]
-	var turn_ends := [30000.0, 50000.0, 80000.0, 120000.0]
-	var turn_exponents := [0.65, 1.0, 1.5]
-	var final_pitches := [0.0, 5.0, 10.0]
+	var turn_starts := [1000.0, 5000.0, 10000.0]
+	var turn_ends := [30000.0, 60000.0, 100000.0, 150000.0]
+	var turn_exponents := [0.7, 1.3]
+	var final_pitches := [0.0, 8.0]
 	var best_score := INF
 	var best_plan: Dictionary = {}
 	var direction_sign := 1.0
@@ -410,9 +427,14 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 							candidate_mass = maxf(1.0, candidate_mass - maxf(0.0, float(active_stage_data.get("dry_mass", 0.0))))
 							stage_events.append({"stage_index": active_stage, "time": elapsed, "altitude": candidate_position.length() - body_radius})
 							active_stage += 1
-						var live_orbit := orbital_state(candidate_position, candidate_velocity, mu)
-						if bool(live_orbit.get("bound", false)) and float(live_orbit.get("apoapsis", 0.0)) >= body_radius + target_altitude - maxf(1000.0, target_altitude * 0.002) and float(live_orbit.get("periapsis", 0.0)) > body_radius + minimum_safe_altitude and float(live_orbit.get("radial_speed", 0.0)) > 0.0:
-							break
+						var live_orbit := FlightComputer.orbital_state(candidate_position, candidate_velocity, mu)
+						var live_apoapsis := float(live_orbit.get("apoapsis", 0.0))
+						if bool(live_orbit.get("bound", false)) and live_apoapsis >= body_radius + target_altitude - maxf(1000.0, target_altitude * 0.002) and float(live_orbit.get("radial_speed", 0.0)) > 0.0:
+							var live_angular_momentum := absf(candidate_position.cross(candidate_velocity))
+							var live_capture_delta_v := absf(sqrt(mu / maxf(1.0, live_apoapsis)) - live_angular_momentum / maxf(1.0, live_apoapsis))
+							var live_available_delta_v := _remaining_stage_delta_v(stage_profile, remaining_fuel, active_stage, candidate_mass)
+							if live_available_delta_v >= live_capture_delta_v * 1.15:
+								break
 						if candidate_position.length() - body_radius > target_altitude * 2.5:
 							break
 						if collided:
@@ -424,7 +446,7 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 							break
 					if collided:
 						continue
-					var final_orbit := orbital_state(candidate_position, candidate_velocity, mu)
+					var final_orbit := FlightComputer.orbital_state(candidate_position, candidate_velocity, mu)
 					if not bool(final_orbit.get("bound", false)):
 						continue
 					var apoapsis := float(final_orbit.get("apoapsis", 0.0))
@@ -434,13 +456,14 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 					var target_radius := body_radius + target_altitude
 					var apoapsis_error := absf(apoapsis - target_radius)
 					var safe_periapsis := body_radius + minimum_safe_altitude
-					if periapsis <= safe_periapsis:
-						continue
 					var periapsis_penalty := maxf(0.0, safe_periapsis - periapsis) * 2.0
 					var angular_momentum := absf(candidate_position.cross(candidate_velocity))
 					var apoapsis_speed := angular_momentum / maxf(1.0, apoapsis)
 					var circular_speed := sqrt(mu / maxf(1.0, apoapsis))
 					var capture_delta_v := absf(circular_speed - apoapsis_speed)
+					var available_capture_delta_v := _remaining_stage_delta_v(stage_profile, remaining_fuel, active_stage, candidate_mass)
+					if available_capture_delta_v < capture_delta_v * 1.15:
+						continue
 					var score := apoapsis_error + periapsis_penalty + capture_delta_v * 100.0 + elapsed * 2.0
 					if score < best_score:
 						best_score = score
@@ -455,7 +478,8 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 							"predicted_periapsis": periapsis,
 							"predicted_circularisation_delta_v": capture_delta_v,
 							"stage_events": stage_events.duplicate(true),
-							"search_candidates": 144,
+							"search_candidates": 48,
+						"available_capture_delta_v": available_capture_delta_v,
 							"search_score": score
 						}
 	if best_plan.is_empty():
