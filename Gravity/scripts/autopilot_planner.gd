@@ -721,8 +721,11 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 		{"type": "ORBITAL_INSERTION", "start_time": insertion_time, "duration": float(insertion_plan.get("duration", 0.0))}
 	]
 	if not destination_is_local:
-		mission_steps.append({"type": "TRANSFER", "start_time": insertion_end_time, "duration": float(transfer_plan.get("transfer_time", 0.0)), "departure_delta_v": float(transfer_plan.get("departure_delta_v", 0.0)), "arrival_delta_v": float(transfer_plan.get("capture_delta_v", 0.0))})
-		mission_steps.append({"type": "MIDCOURSE_CORRECTION_CHECK", "start_time": insertion_end_time + float(transfer_plan.get("transfer_time", 0.0)) * 0.5, "delta_v_reserve": correction_reserve_delta_v})
+		var transfer_departure_time := float(transfer_plan.get("departure_time_seconds", insertion_end_time))
+		if transfer_departure_time > insertion_end_time + 1.0:
+			mission_steps.append({"type": "WAIT_FOR_DEPARTURE_WINDOW", "start_time": insertion_end_time, "duration": transfer_departure_time - insertion_end_time})
+		mission_steps.append({"type": "TRANSFER", "start_time": transfer_departure_time, "duration": float(transfer_plan.get("transfer_time", 0.0)), "departure_delta_v": float(transfer_plan.get("departure_delta_v", 0.0)), "arrival_delta_v": float(transfer_plan.get("capture_delta_v", 0.0)), "departure_direction": transfer_plan.get("departure_direction", Vector2.ZERO), "arrival_direction": transfer_plan.get("capture_direction", Vector2.ZERO)})
+		mission_steps.append({"type": "MIDCOURSE_CORRECTION_CHECK", "start_time": transfer_departure_time + float(transfer_plan.get("transfer_time", 0.0)) * 0.4, "delta_v_reserve": correction_reserve_delta_v})
 	return {
 		"valid": true,
 		"body_name": body_name,
