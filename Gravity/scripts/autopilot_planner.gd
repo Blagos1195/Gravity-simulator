@@ -705,11 +705,15 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 		remaining_fuel_after_route = transfer_resource_plan.get("remaining_fuel", [])
 	var initial_fuel_total := _sum_profile_fuel(stage_profile)
 	var fuel_remaining_percent := 100.0 * _sum_fuel(remaining_fuel_after_route) / maxf(1.0, initial_fuel_total)
+	var fuel_reserve_percent := 10.0 if not destination_is_local else 5.0
 	var resource_summary := {
 		"ascent_fuel_used": maxf(0.0, initial_fuel_total - _sum_fuel(ascent_plan.get("remaining_fuel", []))),
 		"insertion_fuel_used": maxf(0.0, _sum_fuel(ascent_plan.get("remaining_fuel", [])) - _sum_fuel(insertion_plan.get("remaining_fuel", []))),
 		"fuel_remaining_percent": clampf(fuel_remaining_percent, 0.0, 100.0),
 		"fuel_used_percent": clampf(100.0 - fuel_remaining_percent, 0.0, 100.0),
+		"fuel_reserve_percent": fuel_reserve_percent,
+		"fuel_sufficient": fuel_remaining_percent >= fuel_reserve_percent,
+		"transfer_fuel_used": maxf(0.0, _sum_fuel(insertion_plan.get("remaining_fuel", [])) - _sum_fuel(remaining_fuel_after_route)),
 		"transfer_delta_v_available": transfer_budget,
 		"correction_reserve_delta_v": correction_reserve_delta_v,
 		"transfer_delta_v_required": float(transfer_plan.get("total_delta_v", 0.0)),
