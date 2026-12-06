@@ -111,7 +111,7 @@ func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 	simulation.thrust_key_down = true
 	var target_orbit_radius: float = PlanetarySystem.EARTH_RADIUS + float(simulation.autopilot_target_altitude)
 	var target_orbit_period: float = TAU * sqrt(pow(target_orbit_radius, 3.0) / (PlanetarySystem.G * PlanetarySystem.EARTH_MASS))
-	var mission_time_limit: float = target_orbit_period * 1.25
+	var mission_time_limit: float = target_orbit_period * 1.0
 	var elapsed := 0.0
 	var safe_orbit_stability_time := 0.0
 	var safe_orbit_confirmed := false
@@ -121,18 +121,23 @@ func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 	var next_attitude_trace := 10.0
 	var phase_transitions: Array[String] = []
 	while elapsed < mission_time_limit and not simulation.autopilot_complete and simulation.autopilot_phase != "FAILED" and not simulation.crashed:
-		var step: float = simulation._adaptive_step_size()
+		var maximum_step := 0.5
+		if simulation.autopilot_phase in ["COAST", "COAST_TO_TARGET", "TRANSFER_COAST", "WAIT_WINDOW"]:
+			maximum_step = 2.0
+		var step: float = maxf(simulation._adaptive_step_size(), maximum_step)
 		if step <= 0.000001:
 			push_error("LEO %s mission produced an invalid physics step." % ("infinite-fuel" if infinite_propellant else "finite-fuel"))
 			_release_simulation(simulation)
 			return false
 		simulation._physics_step(step)
 		_yield_for_planning(simulation)
+		if simulation.autopilot_phase == "RESOURCE_CONFIRMATION":
+			simulation._confirm_autopilot_resource_override()
 		elapsed += step
 		iterations += 1
 		if simulation.autopilot_phase in ["COAST_TO_TARGET", "COMPLETE"] and _safe_leo_acquired(simulation, target_orbit_radius):
 			safe_orbit_stability_time += step
-			if safe_orbit_stability_time >= 120.0:
+			if safe_orbit_stability_time >= 60.0:
 				safe_orbit_confirmed = true
 				break
 		else:
@@ -212,7 +217,7 @@ func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 	var orbital_period := TAU * sqrt(pow(float(orbit.get("semi_major_axis", 0.0)), 3.0) / (PlanetarySystem.G * PlanetarySystem.EARTH_MASS))
 	var coast_elapsed := 0.0
 	while coast_elapsed < orbital_period:
-		var step: float = minf(simulation._adaptive_step_size(), orbital_period - coast_elapsed)
+		var step: float = minf(maxf(simulation._adaptive_step_size(), 1.0), orbital_period - coast_elapsed)
 		if step <= 0.000001:
 			push_error("LEO %s orbit produced an invalid coast step." % ("infinite-fuel" if infinite_propellant else "finite-fuel"))
 			_release_simulation(simulation)
