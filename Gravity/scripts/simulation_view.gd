@@ -53,8 +53,8 @@ class CircularisationPlanWorker extends RefCounted:
 class AscentPlanWorker extends RefCounted:
 	const AutopilotPlanner = preload("res://scripts/autopilot_planner.gd")
 
-	func calculate(request_id: int, position_snapshot: Vector2, velocity_snapshot: Vector2, body_radius_snapshot: float, mu_snapshot: float, target_altitude_snapshot: float, rotation_rate_snapshot: float, body_name_snapshot: String, stage_profile_snapshot: Array[Dictionary], mass_snapshot: float, minimum_safe_altitude_snapshot: float) -> Dictionary:
-		var plan := AutopilotPlanner.plan_ascent_trajectory(position_snapshot, velocity_snapshot, body_radius_snapshot, mu_snapshot, target_altitude_snapshot, rotation_rate_snapshot, body_name_snapshot, stage_profile_snapshot, mass_snapshot, minimum_safe_altitude_snapshot)
+	func calculate(request_id: int, local_position_snapshot: Vector2, local_velocity_snapshot: Vector2, world_position_snapshot: PackedFloat64Array, world_velocity_snapshot: Vector2, time_snapshot: float, body_radius_snapshot: float, mu_snapshot: float, target_altitude_snapshot: float, rotation_rate_snapshot: float, body_name_snapshot: String, stage_profile_snapshot: Array[Dictionary], mass_snapshot: float, minimum_safe_altitude_snapshot: float, destination_index_snapshot: int, destination_altitude_snapshot: float, speed_priority_snapshot: float, safety_margin_snapshot: float, rcs_available_snapshot: float, rcs_capacity_snapshot: float, rcs_rotation_flow_snapshot: float) -> Dictionary:
+		var plan := AutopilotPlanner.plan_mission(local_position_snapshot, local_velocity_snapshot, world_position_snapshot, world_velocity_snapshot, time_snapshot, body_name_snapshot, body_radius_snapshot, mu_snapshot, rotation_rate_snapshot, target_altitude_snapshot, stage_profile_snapshot, mass_snapshot, minimum_safe_altitude_snapshot, destination_index_snapshot, destination_altitude_snapshot, speed_priority_snapshot, safety_margin_snapshot, rcs_available_snapshot, rcs_capacity_snapshot, rcs_rotation_flow_snapshot)
 		return {"request_id": request_id, "plan": plan}
 
 
@@ -138,6 +138,7 @@ var autopilot_burn_direction := Vector2.ZERO
 var autopilot_finite_burn_time_remaining := 0.0
 var autopilot_finite_burn_direction_sign := 1.0
 var autopilot_ascent_plan: Dictionary = {}
+var autopilot_mission_plan: Dictionary = {}
 var autopilot_ascent_max_altitude := 0.0
 var autopilot_ascent_thread: Thread
 var autopilot_ascent_worker: AscentPlanWorker
@@ -228,6 +229,7 @@ func set_rocket_design(design: Dictionary) -> void:
 	autopilot_ascent_context.clear()
 	autopilot_circularisation_context.clear()
 	autopilot_ascent_plan.clear()
+	autopilot_mission_plan.clear()
 	autopilot_ascent_max_altitude = 0.0
 	autopilot_finite_burn_time_remaining = 0.0
 	autopilot_ascent_pitch_initialized = false
@@ -2514,7 +2516,15 @@ func _start_autopilot_ascent_search(guidance_body: Dictionary, position_snapshot
 	autopilot_ascent_context = {"request_id": request_id, "position": position_snapshot, "velocity": velocity_snapshot, "body_name": body_name, "target_altitude": autopilot_target_altitude}
 	autopilot_ascent_worker = AscentPlanWorker.new()
 	autopilot_ascent_thread = Thread.new()
-	var start_error := autopilot_ascent_thread.start(Callable(autopilot_ascent_worker, "calculate").bind(request_id, position_snapshot, velocity_snapshot, body_radius, mu, autopilot_target_altitude, rotation_rate, body_name, stage_profile, _current_vehicle_mass(), minimum_safe_altitude))
+	var world_position_snapshot := rocket_position_precise.duplicate()
+	var world_velocity_snapshot := velocity
+	var time_snapshot := sim_time
+	var rcs_mass_properties := _vehicle_mass_properties()
+	var rcs_center_of_mass: Vector2 = Vector2(rcs_mass_properties.get("center_of_mass", Vector2.ZERO))
+	var positive_rcs_profile := _rcs_force_profile(Vector2.ZERO, 1.0, rcs_center_of_mass)
+	var negative_rcs_profile := _rcs_force_profile(Vector2.ZERO, -1.0, rcs_center_of_mass)
+	var rcs_rotation_flow := maxf(float(positive_rcs_profile.get("flow", 0.0)), float(negative_rcs_profile.get("flow", 0.0)))
+	var start_error := autopilot_ascent_thread.start(Callable(autopilot_ascent_worker, "calculate").bind(request_id, position_snapshot, velocity_snapshot, world_position_snapshot, world_velocity_snapshot, time_snapshot, body_radius, mu, autopilot_target_altitude, rotation_rate, body_name, stage_profile, _current_vehicle_mass(), minimum_safe_altitude, autopilot_planet_index, autopilot_target_altitude, autopilot_speed_priority, autopilot_safety_margin, rcs_propellant_remaining, _remaining_rcs_propellant_capacity(), rcs_rotation_flow))
 	if start_error != OK:
 		autopilot_ascent_thread = null
 		autopilot_ascent_worker = null
