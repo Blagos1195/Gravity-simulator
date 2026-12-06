@@ -652,21 +652,19 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 	if not destination_is_local:
 		if transfer_budget <= 0.0:
 			return {"valid": false, "reason": "No propellant remains for the destination transfer after reaching parking orbit.", "ascent": ascent_plan, "insertion": insertion_plan}
-		transfer_plan = FlightComputer.simulated_transfer_search_precise(insertion_end_world.position_components, insertion_end_world.velocity, insertion_end_time, destination_index, transfer_budget, speed_priority, true, destination_altitude)
-		if bool(transfer_plan.get("valid", false)):
-			var refined_transfer := FlightComputer.simulated_transfer_search_precise(insertion_end_world.position_components, insertion_end_world.velocity, insertion_end_time, destination_index, transfer_budget, speed_priority, false, destination_altitude, transfer_plan)
-			if bool(refined_transfer.get("valid", false)) and float(refined_transfer.get("search_score", INF)) < float(transfer_plan.get("search_score", INF)):
-				transfer_plan = refined_transfer
-		var window_search := FlightComputer.scan_launch_windows(Vector2(insertion_end_world.position_components[0], insertion_end_world.position_components[1]), insertion_end_world.velocity, insertion_end_time, destination_index, transfer_budget, speed_priority, 900, 30, destination_altitude, insertion_end_world.position_components)
-		if bool(window_search.get("valid", false)):
-			var window_plan: Dictionary = window_search.best
-			var direct_wait_seconds := float(transfer_plan.get("departure_wait_days", 0.0)) * 86400.0
-			var direct_score := INF
-			if bool(transfer_plan.get("valid", false)):
-				direct_score = float(transfer_plan.get("total_delta_v", INF)) / maxf(1.0, transfer_budget) * (1.0 - clampf(speed_priority, 0.0, 1.0)) + (float(transfer_plan.get("transfer_time", 0.0)) + direct_wait_seconds) / (30.0 * 365.25 * 86400.0) * clampf(speed_priority, 0.0, 1.0)
-			var window_score := float(window_plan.get("total_delta_v", INF)) / maxf(1.0, transfer_budget) * (1.0 - clampf(speed_priority, 0.0, 1.0)) + (float(window_plan.get("transfer_time", 0.0)) + float(window_plan.get("departure_wait_days", 0.0)) * 86400.0) / (30.0 * 365.25 * 86400.0) * clampf(speed_priority, 0.0, 1.0)
-			if bool(window_plan.get("valid", false)) and window_score < direct_score:
-				transfer_plan = window_plan
+		transfer_plan = FlightComputer.advanced_transfer_search_precise(
+			insertion_end_world.position_components,
+			insertion_end_world.velocity,
+			insertion_end_time,
+			destination_index,
+			transfer_budget,
+			speed_priority,
+			destination_altitude,
+			540,
+			30,
+			4
+		)
+		
 		if not bool(transfer_plan.get("valid", false)):
 			return {"valid": false, "reason": "The ascent and insertion are feasible, but no destination transfer fits the remaining propellant: " + str(transfer_plan.get("reason", "No transfer candidate.")), "ascent": ascent_plan, "insertion": insertion_plan}
 		transfer_plan["target_id"] = destination_index
