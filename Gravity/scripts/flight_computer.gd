@@ -421,40 +421,40 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 							break
 						if elapsed > maximum_burn_time:
 							break
-				if collided:
-					continue
-				var final_orbit := orbital_state(candidate_position, candidate_velocity, mu)
-				if not bool(final_orbit.get("bound", false)):
-					continue
-				var apoapsis := float(final_orbit.get("apoapsis", 0.0))
-				var periapsis := float(final_orbit.get("periapsis", 0.0))
-				if not is_finite(apoapsis) or not is_finite(periapsis):
-					continue
-				var target_radius := body_radius + target_altitude
-				var apoapsis_error := absf(apoapsis - target_radius)
-				var safe_periapsis := body_radius + minimum_safe_altitude
-				var periapsis_penalty := maxf(0.0, safe_periapsis - periapsis) * 2.0
-				var angular_momentum := absf(candidate_position.cross(candidate_velocity))
-				var apoapsis_speed := angular_momentum / maxf(1.0, apoapsis)
-				var circular_speed := sqrt(mu / maxf(1.0, apoapsis))
-				var capture_delta_v := absf(circular_speed - apoapsis_speed)
-				var score := apoapsis_error + periapsis_penalty + capture_delta_v * 100.0 + elapsed * 2.0
-				if score < best_score:
-					best_score = score
-					best_plan = {
-						"valid": true,
-						"turn_start_altitude": float(turn_start),
-						"turn_end_altitude": float(turn_end),
-						"turn_exponent": float(exponent),
-						"final_pitch_deg": float(final_pitch),
-						"burnout_time": elapsed,
-						"predicted_apoapsis": apoapsis,
-						"predicted_periapsis": periapsis,
-						"predicted_circularisation_delta_v": capture_delta_v,
-						"stage_events": stage_events.duplicate(true),
-						"search_candidates": 144,
-						"search_score": score
-					}
+					if collided:
+						continue
+					var final_orbit := orbital_state(candidate_position, candidate_velocity, mu)
+					if not bool(final_orbit.get("bound", false)):
+						continue
+					var apoapsis := float(final_orbit.get("apoapsis", 0.0))
+					var periapsis := float(final_orbit.get("periapsis", 0.0))
+					if not is_finite(apoapsis) or not is_finite(periapsis):
+						continue
+					var target_radius := body_radius + target_altitude
+					var apoapsis_error := absf(apoapsis - target_radius)
+					var safe_periapsis := body_radius + minimum_safe_altitude
+					var periapsis_penalty := maxf(0.0, safe_periapsis - periapsis) * 2.0
+					var angular_momentum := absf(candidate_position.cross(candidate_velocity))
+					var apoapsis_speed := angular_momentum / maxf(1.0, apoapsis)
+					var circular_speed := sqrt(mu / maxf(1.0, apoapsis))
+					var capture_delta_v := absf(circular_speed - apoapsis_speed)
+					var score := apoapsis_error + periapsis_penalty + capture_delta_v * 100.0 + elapsed * 2.0
+					if score < best_score:
+						best_score = score
+						best_plan = {
+							"valid": true,
+							"turn_start_altitude": float(turn_start),
+							"turn_end_altitude": float(turn_end),
+							"turn_exponent": float(exponent),
+							"final_pitch_deg": float(final_pitch),
+							"burnout_time": elapsed,
+							"predicted_apoapsis": apoapsis,
+							"predicted_periapsis": periapsis,
+							"predicted_circularisation_delta_v": capture_delta_v,
+							"stage_events": stage_events.duplicate(true),
+							"search_candidates": 144,
+							"search_score": score
+						}
 	if best_plan.is_empty():
 		return {"valid": false, "reason": "No candidate ascent produced a bound orbit with the available stages and propellant."}
 	return best_plan
