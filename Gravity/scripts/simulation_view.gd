@@ -222,6 +222,15 @@ func _set_rocket_position_components(position_x: float, position_y: float) -> vo
 	_rocket_position_display = Vector2(position_x, position_y)
 
 func set_rocket_design(design: Dictionary) -> void:
+	autopilot_ascent_request_id += 1
+	autopilot_circularisation_request_id += 1
+	autopilot_ascent_context.clear()
+	autopilot_circularisation_context.clear()
+	autopilot_ascent_plan.clear()
+	autopilot_finite_burn_time_remaining = 0.0
+	autopilot_ascent_pitch_initialized = false
+	if autopilot_enabled and autopilot_phase in ["ASCENT", "PLANNING_ASCENT"]:
+		autopilot_phase = "ASCENT"
 	launch_design = design.duplicate(true)
 	rocket_stages = (design.get("stages", []) as Array).duplicate(true)
 	if rocket_stages.is_empty():
@@ -2456,7 +2465,11 @@ func _exit_tree() -> void:
 
 func _start_autopilot_ascent_search(guidance_body: Dictionary, position_snapshot: Vector2, velocity_snapshot: Vector2) -> void:
 	if autopilot_ascent_thread != null and autopilot_ascent_thread.is_started():
-		return
+		if autopilot_ascent_thread.is_alive():
+			return
+		autopilot_ascent_thread.wait_to_finish()
+		autopilot_ascent_thread = null
+		autopilot_ascent_worker = null
 	var stage_profile: Array[Dictionary] = []
 	for profile_stage_index in range(stage_index, rocket_stages.size()):
 		var profile_stage: Dictionary = rocket_stages[profile_stage_index]
@@ -2540,7 +2553,11 @@ func _poll_autopilot_ascent_search() -> void:
 
 func _start_autopilot_circularisation_search(position_snapshot: Vector2, velocity_snapshot: Vector2, mu_snapshot: float, target_radius_snapshot: float, stage_profile_snapshot: Array[Dictionary], mass_snapshot: float, direction_sign_snapshot: float) -> void:
 	if autopilot_circularisation_thread != null and autopilot_circularisation_thread.is_started():
-		return
+		if autopilot_circularisation_thread.is_alive():
+			return
+		autopilot_circularisation_thread.wait_to_finish()
+		autopilot_circularisation_thread = null
+		autopilot_circularisation_worker = null
 	autopilot_circularisation_request_id += 1
 	var request_id := autopilot_circularisation_request_id
 	autopilot_circularisation_context = {"request_id": request_id, "position": position_snapshot, "velocity": velocity_snapshot, "target_radius": target_radius_snapshot}
