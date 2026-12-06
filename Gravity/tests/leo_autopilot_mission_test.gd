@@ -7,6 +7,20 @@ const PlanetarySystem = preload("res://scripts/planetary_system.gd")
 const FlightComputer = preload("res://scripts/flight_computer.gd")
 const DIAGNOSTIC_PRESETS := ["SMALL_SAT", "LEO_CARGO", "HEAVY_LIFT"]
 
+func _yield_for_planning(simulation: Variant) -> void:
+	if simulation.autopilot_phase in ["PLANNING_ASCENT", "PLANNING_CIRCULARISATION", "PLANNING_TRANSFER"]:
+		OS.delay_msec(2)
+
+
+func _release_simulation(simulation: Variant) -> void:
+	for thread in [simulation.autopilot_ascent_thread, simulation.autopilot_circularisation_thread, simulation.autopilot_transfer_thread]:
+		if thread != null and thread.is_started():
+			while thread.is_alive():
+				OS.delay_msec(1)
+			thread.wait_to_finish()
+	simulation.free()
+
+
 func _initialize() -> void:
 	if not _validate_all_preset_leo_missions():
 		quit(1)
@@ -52,6 +66,7 @@ func _validate_all_preset_leo_missions() -> bool:
 			if step <= 0.000001:
 				break
 			simulation._physics_step(step)
+			_yield_for_planning(simulation)
 			elapsed += step
 			iterations += 1
 			if elapsed >= next_trace and preset_id in ["SMALL_SAT", "LEO_CARGO", "HEAVY_LIFT"]:
@@ -91,7 +106,7 @@ func _validate_all_preset_leo_missions() -> bool:
 		if not passed:
 			all_passed = false
 			push_error("Preset %s failed its LEO autopilot mission: status=%s crashed=%s fuel=%.1f%% RCS=%.1fkg return-attitude reserve=%.1fkg" % [preset_id, simulation.status_message, simulation.crashed, fuel_percent, simulation.rcs_propellant_remaining, return_attitude_reserve])
-		simulation.free()
+		_release_simulation(simulation)
 	return all_passed
 
 
@@ -126,6 +141,7 @@ func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 			simulation.free()
 			return false
 		simulation._physics_step(step)
+		_yield_for_planning(simulation)
 		elapsed += step
 		iterations += 1
 		if elapsed >= next_attitude_trace and simulation.autopilot_phase == "ASCENT":
