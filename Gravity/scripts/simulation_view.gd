@@ -2560,14 +2560,22 @@ func _poll_autopilot_ascent_search() -> void:
 		return
 	var plan: Dictionary = result.get("plan", {})
 	if not bool(plan.get("valid", false)):
-		_fail_autopilot("ASCENT PLANNING FAILED  •  " + str(plan.get("reason", "NO FEASIBLE MULTI-STAGE PROFILE")))
+		_fail_autopilot("MISSION PLANNING FAILED  •  " + str(plan.get("reason", "NO FEASIBLE ROUTE")))
 		return
-	autopilot_ascent_plan = plan.duplicate(true)
+	autopilot_mission_plan = plan.duplicate(true)
+	autopilot_ascent_plan = (plan.get("ascent", {}) as Dictionary).duplicate(true)
 	autopilot_ascent_plan["target_altitude"] = autopilot_target_altitude
 	autopilot_ascent_plan["body_name"] = str(current_body.get("name", ""))
+	var transfer_plan: Dictionary = plan.get("transfer", {})
+	if bool(transfer_plan.get("valid", false)):
+		autopilot_precomputed_transfer_plan = transfer_plan.duplicate(true)
+	else:
+		autopilot_precomputed_transfer_plan.clear()
 	autopilot_ascent_pitch_initialized = false
 	autopilot_phase = "ASCENT"
-	status_message = "AUTOPILOT  •  ASCENT PROFILE READY  •  APOAPSIS %.0f KM  •  CAPTURE %.0f M/S" % [float(plan.get("predicted_apoapsis", 0.0)) / 1000.0, float(plan.get("predicted_circularisation_delta_v", 0.0))]
+	var resources: Dictionary = plan.get("resource_summary", {})
+	var rcs_status := "RCS %.0f%% AVAILABLE" % (100.0 * float(resources.get("rcs_available", 0.0)) / maxf(1.0, _remaining_rcs_propellant_capacity()))
+	status_message = "AUTOPILOT  •  FULL MISSION PLAN READY  •  APOAPSIS %.0f KM  •  INSERTION %.0f M/S  •  %s" % [float(autopilot_ascent_plan.get("predicted_apoapsis", 0.0)) / 1000.0, float(autopilot_ascent_plan.get("predicted_circularisation_delta_v", 0.0)), rcs_status]
 
 func _start_autopilot_circularisation_search(position_snapshot: Vector2, velocity_snapshot: Vector2, mu_snapshot: float, target_radius_snapshot: float, stage_profile_snapshot: Array[Dictionary], mass_snapshot: float, direction_sign_snapshot: float) -> void:
 	if autopilot_circularisation_thread != null and autopilot_circularisation_thread.is_started():
