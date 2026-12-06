@@ -407,19 +407,19 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 							candidate_mass = maxf(1.0, candidate_mass - maxf(0.0, float(stage.get("dry_mass", 0.0))))
 							stage_events.append({"stage_index": active_stage, "time": elapsed, "altitude": candidate_position.length() - body_radius})
 							active_stage += 1
-					var live_orbit := orbital_state(candidate_position, candidate_velocity, mu)
-					if bool(live_orbit.get("bound", false)) and float(live_orbit.get("apoapsis", 0.0)) >= body_radius + target_altitude - maxf(1000.0, target_altitude * 0.002) and float(live_orbit.get("radial_speed", 0.0)) > 0.0:
-						break
-					if candidate_position.length() - body_radius > target_altitude * 2.5:
+						var live_orbit := orbital_state(candidate_position, candidate_velocity, mu)
+						if bool(live_orbit.get("bound", false)) and float(live_orbit.get("apoapsis", 0.0)) >= body_radius + target_altitude - maxf(1000.0, target_altitude * 0.002) and float(live_orbit.get("radial_speed", 0.0)) > 0.0:
 							break
-					if collided:
-						break
-					if candidate_velocity.dot(candidate_position.normalized()) < -100.0:
-						break
-					if candidate_velocity.length() > 50000.0:
-						break
-					if elapsed > maximum_burn_time:
-						break
+						if candidate_position.length() - body_radius > target_altitude * 2.5:
+								break
+						if collided:
+							break
+						if candidate_velocity.dot(candidate_position.normalized()) < -100.0:
+							break
+						if candidate_velocity.length() > 50000.0:
+							break
+						if elapsed > maximum_burn_time:
+							break
 				if collided:
 					continue
 				var final_orbit := orbital_state(candidate_position, candidate_velocity, mu)
