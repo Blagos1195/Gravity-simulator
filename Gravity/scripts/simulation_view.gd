@@ -2959,7 +2959,7 @@ func _update_guidance(dt: float) -> void:
 				var angular_distance_since_correction := absf(wrapf(guidance_position.angle() - autopilot_apsis_correction_angle, -PI, PI))
 				if not autopilot_apsis_correction_armed and angular_distance_since_correction > deg_to_rad(150.0):
 					autopilot_apsis_correction_armed = true
-				var target_apsis_reached: bool = autopilot_apsis_correction_armed and target_distance_error <= orbit_completion_tolerance and target_radial_speed <= apsis_speed_tolerance and altitude > minimum_safe_altitude
+				var target_apsis_reached: bool = autopilot_apsis_correction_armed and target_radial_speed <= apsis_speed_tolerance and altitude > minimum_safe_altitude
 				var target_correction_needed := false
 				if target_apsis_reached:
 					var coast_correction_plan: Dictionary = FlightComputer.target_radius_burn(guidance_position, guidance_velocity, target_radius, G * float(guidance_body.mass))
