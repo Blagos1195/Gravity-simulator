@@ -59,6 +59,10 @@ var replan_button: Button
 var navigation_cancel_button: Button
 var navigation_plan_valid := false
 var navigation_plan: Dictionary = {}
+var destination_transfer_jobs: Array[Dictionary] = []
+var destination_transfer_request_id := 0
+var active_destination_transfer_request_id := 0
+var destination_transfer_context: Dictionary = {}
 var manual_guidance_report: Label
 var manual_guidance_node_index := -1
 var manual_guidance_start_time := 0.0
@@ -67,6 +71,14 @@ var manual_guidance_burn_vector := Vector2.ZERO
 var manual_guidance_target_delta_v := 0.0
 var manual_guidance_angle_from_prograde := 0.0
 var manual_guidance_completed := false
+
+class DestinationTransferWorker extends RefCounted:
+	const FlightComputer = preload("res://scripts/flight_computer.gd")
+
+	func calculate(request_id: int, position_snapshot: PackedFloat64Array, velocity_snapshot: Vector2, time_snapshot: float, target_snapshot: int, available_delta_v: float, speed_priority_snapshot: float, altitude_snapshot: float) -> Dictionary:
+		var transfer := FlightComputer.simulated_transfer_search_precise(position_snapshot, velocity_snapshot, time_snapshot, target_snapshot, available_delta_v, speed_priority_snapshot, false, altitude_snapshot)
+		return {"request_id": request_id, "transfer": transfer}
+
 
 class OrbitPlot extends Control:
 	signal node_dragged(index: int, world_position: Vector2)
@@ -249,6 +261,12 @@ class OrbitPlot extends Control:
 			draw_circle(node_screen, 7.0, Color(1.0, 0.48, 0.25))
 			draw_arc(node_screen, 9.0, 0.0, TAU, 32, Color(1.0, 0.8, 0.5), 1.5)
 			draw_string(ThemeDB.fallback_font, node_screen + Vector2(10.0, -8.0), str(index + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.72, 0.42))
+
+func _exit_tree() -> void:
+	for job in destination_transfer_jobs:
+		var thread: Thread = job.thread
+		if thread.is_started():
+			thread.wait_to_finish()
 
 func configure(simulation_node: Control, design: Dictionary) -> void:
 	simulation = simulation_node
@@ -606,6 +624,9 @@ func _rebuild_navigation_moons(parent_target_index: int) -> void:
 	navigation_moon_dropdown.disabled = navigation_moon_dropdown.item_count <= 1
 
 func _invalidate_navigation_plan() -> void:
+	destination_transfer_request_id += 1
+	active_destination_transfer_request_id = destination_transfer_request_id
+	destination_transfer_context.clear()
 	navigation_plan_valid = false
 	navigation_plan.clear()
 	if is_instance_valid(navigation_plot):
@@ -716,22 +737,63 @@ func _calculate_destination_plan() -> void:
 				"recovery_delta_v": float(recovery_plan.delta_v)
 			}
 		else:
-			var transfer: Dictionary = FlightComputer.simulated_transfer_search_precise(simulation.get("rocket_position_precise"), simulation.get("velocity"), float(simulation.get("sim_time")), target_id, available, float(simulation.get("autopilot_speed_priority")), false, target_altitude)
-			if not bool(transfer.get("valid", false)):
-				if not deep_space_start:
-					_invalidate_navigation_plan()
-					navigation_report.text = "NO FEASIBLE TRANSFER FOUND\n" + str(transfer.get("reason", "No trajectory satisfied the arrival and fuel constraints."))
-					return
-				navigation_plan = {"valid": true, "target_id": target_id, "target_name": target_name, "target_altitude": target_altitude, "local": false, "needs_window_search": true}
-			else:
-				navigation_plan = transfer.duplicate(true)
-				navigation_plan["target_id"] = target_id
-				navigation_plan["target_name"] = target_name
-				navigation_plan["target_altitude"] = target_altitude
-				navigation_plan["planned_at_time"] = float(simulation.get("sim_time"))
-				navigation_plan["planned_position"] = Vector2(simulation.get("rocket_position"))
-				navigation_plan["planned_velocity"] = Vector2(simulation.get("velocity"))
-				navigation_plan["local"] = false
+			_start_destination_transfer_search(target_id, target_name, target_altitude, deep_space_start, available, PackedFloat64Array(simulation.get("rocket_position_precise")).duplicate(), Vector2(simulation.get("velocity")), float(simulation.get("sim_time")), float(simulation.get("autopilot_speed_priority")))
+			return
+func _start_destination_transfer_search(target_id: int, target_name: String, target_altitude: float, deep_space_start: bool, available: float, position_snapshot: PackedFloat64Array, velocity_snapshot: Vector2, time_snapshot: float, speed_priority_snapshot: float) -> void:
+	destination_transfer_request_id += 1
+	active_destination_transfer_request_id = destination_transfer_request_id
+	var request_id := active_destination_transfer_request_id
+	var worker := DestinationTransferWorker.new()
+	var thread := Thread.new()
+	var error := thread.start(Callable(worker, "calculate").bind(request_id, position_snapshot, velocity_snapshot, time_snapshot, target_id, available, speed_priority_snapshot, target_altitude))
+	if error != OK:
+		_invalidate_navigation_plan()
+		navigation_report.text = "DESTINATION PLANNER COULD NOT START."
+		return
+	destination_transfer_jobs.append({"thread": thread, "worker": worker})
+	destination_transfer_context = {"request_id": request_id, "target_id": target_id, "target_name": target_name, "target_altitude": target_altitude, "deep_space_start": deep_space_start, "planned_at_time": time_snapshot, "planned_position": Vector2(position_snapshot[0], position_snapshot[1]), "planned_velocity": velocity_snapshot}
+	navigation_plan_valid = false
+	navigation_engage_button.disabled = true
+	navigation_report.text = "CALCULATING DESTINATION TRANSFER IN BACKGROUND. You can continue flying, launch other vehicles and open other flight computers."
+	navigation_progress.text = "DESTINATION TRANSFER PLANNING  •  RUNNING IN BACKGROUND"
+
+func _poll_destination_transfer_jobs() -> void:
+	for job_index in range(destination_transfer_jobs.size() - 1, -1, -1):
+		var job: Dictionary = destination_transfer_jobs[job_index]
+		var thread: Thread = job.thread
+		if thread.is_alive():
+			continue
+		var result: Dictionary = thread.wait_to_finish()
+		destination_transfer_jobs.remove_at(job_index)
+		if int(result.get("request_id", -1)) != active_destination_transfer_request_id or int(destination_transfer_context.get("request_id", -1)) != active_destination_transfer_request_id:
+			continue
+		_complete_destination_transfer(result.get("transfer", {}))
+
+func _complete_destination_transfer(transfer: Dictionary) -> void:
+	var context := destination_transfer_context.duplicate(true)
+	destination_transfer_context.clear()
+	var target_id := int(context.get("target_id", -999))
+	var target_name := str(context.get("target_name", ""))
+	var target_altitude := float(context.get("target_altitude", 0.0))
+	var deep_space_start := bool(context.get("deep_space_start", false))
+	if not bool(transfer.get("valid", false)):
+		if not deep_space_start:
+			_invalidate_navigation_plan()
+			navigation_report.text = "NO FEASIBLE TRANSFER FOUND\n" + str(transfer.get("reason", "No trajectory satisfied the arrival and fuel constraints."))
+			return
+		navigation_plan = {"valid": true, "target_id": target_id, "target_name": target_name, "target_altitude": target_altitude, "local": false, "needs_window_search": true}
+	else:
+		navigation_plan = transfer.duplicate(true)
+		navigation_plan["target_id"] = target_id
+		navigation_plan["target_name"] = target_name
+		navigation_plan["target_altitude"] = target_altitude
+		navigation_plan["planned_at_time"] = float(context.get("planned_at_time", 0.0))
+		navigation_plan["planned_position"] = context.get("planned_position", Vector2.ZERO)
+		navigation_plan["planned_velocity"] = context.get("planned_velocity", Vector2.ZERO)
+		navigation_plan["local"] = false
+	_finish_destination_plan(deep_space_start, target_id, target_name, target_altitude)
+
+func _finish_destination_plan(deep_space_start: bool, target_id: int, target_name: String, target_altitude: float) -> void:
 	navigation_plan["deep_space_start"] = deep_space_start
 	navigation_plan_valid = true
 	navigation_engage_button.disabled = false
@@ -754,6 +816,7 @@ func _calculate_destination_plan() -> void:
 			float(navigation_plan.get("arrival_speed", 0.0)),
 			int(navigation_plan.get("search_candidates", 0))
 		]
+
 
 func _update_navigation_plot() -> void:
 	if not is_instance_valid(simulation) or navigation_plan.is_empty():
@@ -948,6 +1011,7 @@ func _send_destination_to_autopilot() -> void:
 	_refresh_navigation_state()
 
 func _process(delta: float) -> void:
+	_poll_destination_transfer_jobs()
 	refresh_elapsed += delta
 	if refresh_elapsed >= 0.5 and is_instance_valid(simulation):
 		refresh_elapsed = 0.0
