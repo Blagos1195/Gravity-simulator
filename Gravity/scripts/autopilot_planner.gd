@@ -246,6 +246,51 @@ static func _remaining_stage_delta_v(stage_profile: Array[Dictionary], remaining
 	return available_delta_v
 
 
+static func _consume_planned_delta_v(stage_profile: Array[Dictionary], requested_delta_v: float, initial_mass: float) -> Dictionary:
+	var remaining_resources := _initial_resource_state(stage_profile)
+	var remaining_fuel := _remaining_fuel_by_stage(stage_profile, remaining_resources)
+	var current_mass := initial_mass
+	var delta_v_remaining := maxf(0.0, requested_delta_v)
+	for stage_index in range(stage_profile.size()):
+		var stage_data: Dictionary = stage_profile[stage_index]
+		while delta_v_remaining > 0.01:
+			var engine_state := _active_stage_engine_state(stage_data, remaining_resources[stage_index])
+			var flow := maxf(0.0, float(engine_state.get("flow", 0.0)))
+			var thrust := maxf(0.0, float(engine_state.get("thrust", 0.0)))
+			if flow <= 0.0 or thrust <= 0.0:
+				break
+			var exhaust_velocity := thrust / flow
+			var burn_time := float(engine_state.get("time_to_empty", INF))
+			if not is_finite(burn_time) or burn_time <= 0.0:
+				break
+			var mass_after_depletion := maxf(1.0, current_mass - flow * burn_time)
+			var delta_v_until_depletion := exhaust_velocity * log(current_mass / mass_after_depletion)
+			if delta_v_remaining >= delta_v_until_depletion:
+				remaining_resources[stage_index] = _consume_stage_resources(stage_data, remaining_resources[stage_index], burn_time)
+				remaining_fuel[stage_index] = _stage_remaining_fuel(stage_data, remaining_resources[stage_index])
+				current_mass = mass_after_depletion
+				delta_v_remaining -= delta_v_until_depletion
+			else:
+				var final_mass := current_mass / exp(delta_v_remaining / exhaust_velocity)
+				var propellant_used := maxf(0.0, current_mass - final_mass)
+				var partial_burn_time := propellant_used / flow
+				remaining_resources[stage_index] = _consume_stage_resources(stage_data, remaining_resources[stage_index], partial_burn_time)
+				remaining_fuel[stage_index] = _stage_remaining_fuel(stage_data, remaining_resources[stage_index])
+				current_mass = final_mass
+				delta_v_remaining = 0.0
+		if delta_v_remaining <= 0.01:
+			break
+		if stage_index < stage_profile.size() - 1:
+			current_mass = maxf(1.0, current_mass - maxf(0.0, float(stage_data.get("dry_mass", 0.0))))
+	return {
+		"valid": delta_v_remaining <= 0.01,
+		"remaining_delta_v": delta_v_remaining,
+		"remaining_resources": remaining_resources,
+		"remaining_fuel": remaining_fuel,
+		"remaining_mass": current_mass
+	}
+
+
 static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_radius: float, mu: float, target_altitude: float, rotation_rate: float, body_name: String, stage_profile: Array[Dictionary], initial_mass: float, minimum_safe_altitude: float) -> Dictionary:
 	if position.length_squared() <= 1.0 or body_radius <= 0.0 or mu <= 0.0 or target_altitude <= minimum_safe_altitude or initial_mass <= 0.0 or stage_profile.is_empty():
 		return {"valid": false, "reason": "Invalid launch state or vehicle data."}
