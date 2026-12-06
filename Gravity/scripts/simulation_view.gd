@@ -139,6 +139,7 @@ var autopilot_finite_burn_time_remaining := 0.0
 var autopilot_finite_burn_direction_sign := 1.0
 var autopilot_ascent_plan: Dictionary = {}
 var autopilot_mission_plan: Dictionary = {}
+var autopilot_insertion_plan_loaded := false
 var autopilot_ascent_max_altitude := 0.0
 var autopilot_ascent_thread: Thread
 var autopilot_ascent_worker: AscentPlanWorker
@@ -230,6 +231,7 @@ func set_rocket_design(design: Dictionary) -> void:
 	autopilot_circularisation_context.clear()
 	autopilot_ascent_plan.clear()
 	autopilot_mission_plan.clear()
+	autopilot_insertion_plan_loaded = false
 	autopilot_ascent_max_altitude = 0.0
 	autopilot_finite_burn_time_remaining = 0.0
 	autopilot_ascent_pitch_initialized = false
@@ -2563,6 +2565,7 @@ func _poll_autopilot_ascent_search() -> void:
 		_fail_autopilot("MISSION PLANNING FAILED  •  " + str(plan.get("reason", "NO FEASIBLE ROUTE")))
 		return
 	autopilot_mission_plan = plan.duplicate(true)
+	autopilot_insertion_plan_loaded = false
 	autopilot_ascent_plan = (plan.get("ascent", {}) as Dictionary).duplicate(true)
 	autopilot_ascent_plan["target_altitude"] = autopilot_target_altitude
 	autopilot_ascent_plan["body_name"] = str(current_body.get("name", ""))
@@ -2852,6 +2855,24 @@ func _update_guidance(dt: float) -> void:
 				if not propellant_available and stage_index >= rocket_stages.size() - 1:
 					_fail_autopilot("OUT OF PROPELLANT DURING CIRCULARISATION")
 			"CIRCULARISE":
+				var stored_insertion: Dictionary = autopilot_mission_plan.get("insertion", {})
+				if not autopilot_insertion_plan_loaded and bool(stored_insertion.get("valid", false)):
+					var stored_start_position: Vector2 = stored_insertion.get("start_position", Vector2.ZERO)
+					var stored_start_velocity: Vector2 = stored_insertion.get("start_velocity", Vector2.ZERO)
+					if guidance_position.distance_to(stored_start_position) <= 25000.0 and guidance_velocity.distance_to(stored_start_velocity) <= 40.0:
+						var planned_direction: Vector2 = stored_insertion.get("direction", tangent)
+						autopilot_finite_burn_direction_sign = 1.0 if planned_direction.dot(tangent) >= 0.0 else -1.0
+					autopilot_burn_direction = tangent * autopilot_finite_burn_direction_sign
+					autopilot_finite_burn_time_remaining = float(stored_insertion.get("duration", 0.0))
+					autopilot_burn_remaining = float(stored_insertion.get("delta_v", 0.0))
+					autopilot_insertion_plan_loaded = true
+					if autopilot_finite_burn_time_remaining > 0.0001:
+						autopilot_phase = "CIRCULARISE_BURN"
+						status_message = "AUTOPILOT  •  EXECUTING STORED ORBIT INSERTION"
+						return
+					else:
+						_fail_autopilot("STORED ORBIT INSERTION HAS NO VALID BURN DURATION")
+						return
 				status_message = "AUTOPILOT  •  ORBITAL CIRCULARISATION"
 				var target_orbit_plan: Dictionary = FlightComputer.target_radius_burn(guidance_position, guidance_velocity, target_radius, G * float(guidance_body.mass))
 				var target_burn_vector: Vector2 = target_orbit_plan.get("burn_vector", Vector2.ZERO)
@@ -2913,7 +2934,10 @@ func _update_guidance(dt: float) -> void:
 				thrust_key_down = false
 				if not autopilot_precomputed_transfer_plan.is_empty():
 					var stored_plan := autopilot_precomputed_transfer_plan.duplicate(true)
-					if int(stored_plan.get("target_id", -999)) == autopilot_planet_index and is_equal_approx(float(stored_plan.get("target_altitude", -1.0)), autopilot_target_altitude):
+					var planned_position: Vector2 = stored_plan.get("planned_position", rocket_position)
+					var planned_velocity: Vector2 = stored_plan.get("planned_velocity", velocity)
+					var state_matches := rocket_position.distance_to(planned_position) <= 50000.0 and velocity.distance_to(planned_velocity) <= 75.0
+					if state_matches and int(stored_plan.get("target_id", -999)) == autopilot_planet_index and is_equal_approx(float(stored_plan.get("target_altitude", -1.0)), autopilot_target_altitude):
 						_accept_autopilot_transfer_plan(stored_plan)
 					else:
 						autopilot_precomputed_transfer_plan.clear()
