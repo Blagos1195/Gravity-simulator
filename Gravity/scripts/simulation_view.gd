@@ -2686,6 +2686,8 @@ func _update_guidance(dt: float) -> void:
 		var prograde := guidance_velocity.normalized() if guidance_velocity.length() > 1.0 else tangent
 		match autopilot_phase:
 			"ASCENT":
+				if not autopilot_ascent_plan.is_empty() and (not is_equal_approx(float(autopilot_ascent_plan.get("target_altitude", autopilot_target_altitude)), autopilot_target_altitude) or str(autopilot_ascent_plan.get("body_name", guidance_body_name)) != guidance_body_name):
+					autopilot_ascent_plan.clear()
 				if autopilot_ascent_plan.is_empty():
 					_start_autopilot_ascent_search(guidance_body, guidance_position, guidance_velocity)
 					return
