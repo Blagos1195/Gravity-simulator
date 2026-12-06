@@ -208,10 +208,10 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 	if position.length_squared() <= 1.0 or velocity.length_squared() <= 0.0 or mu <= 0.0 or target_radius <= 0.0 or mass <= 0.0 or stage_profile.is_empty():
 		return {"valid": false, "reason": "Invalid orbital state or vehicle data for finite-burn planning."}
 	var total_burn_time := 0.0
-	for stage in stage_profile:
-		var flow := float(stage.get("flow", 0.0))
-		var fuel := maxf(0.0, float(stage.get("fuel", 0.0)))
-		if flow > 0.0 and float(stage.get("thrust", 0.0)) > 0.0:
+	for stage_entry in stage_profile:
+		var flow := float(stage_entry.get("flow", 0.0))
+		var fuel := maxf(0.0, float(stage_entry.get("fuel", 0.0)))
+		if flow > 0.0 and float(stage_entry.get("thrust", 0.0)) > 0.0:
 			total_burn_time += fuel / flow
 	var maximum_duration := minf(1800.0, total_burn_time)
 	if maximum_duration <= 0.05:
@@ -231,8 +231,8 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 		var candidate_mass := mass
 		var candidate_delta_v := 0.0
 		var remaining_fuel: Array[float] = []
-		for stage in stage_profile:
-			remaining_fuel.append(maxf(0.0, float(stage.get("fuel", 0.0))))
+		for stage_entry in stage_profile:
+			remaining_fuel.append(maxf(0.0, float(stage_entry.get("fuel", 0.0))))
 		var active_stage := 0
 		var elapsed := 0.0
 		while elapsed < duration - 0.000001:
@@ -245,11 +245,11 @@ static func finite_burn_circularization_plan_staged(position: Vector2, velocity:
 				candidate_velocity = coast_half_velocity + coast_final_gravity * coast_step * 0.5
 				elapsed += coast_step
 				continue
-			var stage: Dictionary = stage_profile[active_stage]
-			var stage_thrust := maxf(0.0, float(stage.get("thrust", 0.0)))
-			var stage_flow := maxf(0.0, float(stage.get("flow", 0.0)))
+			var active_stage_data: Dictionary = stage_profile[active_stage]
+			var stage_thrust := maxf(0.0, float(active_stage_data.get("thrust", 0.0)))
+			var stage_flow := maxf(0.0, float(active_stage_data.get("flow", 0.0)))
 			if remaining_fuel[active_stage] <= 0.000001 or stage_thrust <= 0.0 or stage_flow <= 0.0:
-				candidate_mass = maxf(1.0, candidate_mass - maxf(0.0, float(stage.get("dry_mass", 0.0))))
+				candidate_mass = maxf(1.0, candidate_mass - maxf(0.0, float(active_stage_data.get("dry_mass", 0.0))))
 				active_stage += 1
 				continue
 			var step_size := minf(3.0, duration - elapsed)
@@ -306,10 +306,10 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 	if position.length_squared() <= 1.0 or body_radius <= 0.0 or mu <= 0.0 or target_altitude <= minimum_safe_altitude or initial_mass <= 0.0 or stage_profile.is_empty():
 		return {"valid": false, "reason": "Invalid launch state or vehicle data."}
 	var total_burn_time := 0.0
-	for stage in stage_profile:
-		var flow := float(stage.get("flow", 0.0))
-		var fuel := maxf(0.0, float(stage.get("fuel", 0.0)))
-		if flow > 0.0 and float(stage.get("vacuum_thrust", 0.0)) > 0.0:
+	for stage_entry in stage_profile:
+		var flow := float(stage_entry.get("flow", 0.0))
+		var fuel := maxf(0.0, float(stage_entry.get("fuel", 0.0)))
+		if flow > 0.0 and float(stage_entry.get("vacuum_thrust", 0.0)) > 0.0:
 			total_burn_time += fuel / flow
 	var maximum_burn_time := minf(1200.0, total_burn_time)
 	if maximum_burn_time <= 1.0:
@@ -335,18 +335,18 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 					var candidate_velocity := velocity
 					var candidate_mass := initial_mass
 					var remaining_fuel: Array[float] = []
-					for stage in stage_profile:
-						remaining_fuel.append(maxf(0.0, float(stage.get("fuel", 0.0))))
+					for stage_entry in stage_profile:
+						remaining_fuel.append(maxf(0.0, float(stage_entry.get("fuel", 0.0))))
 					var active_stage := 0
 					var elapsed := 0.0
 					var collided := false
 					var stage_events: Array[Dictionary] = []
 					while elapsed < maximum_burn_time - 0.000001 and active_stage < stage_profile.size():
-						var stage: Dictionary = stage_profile[active_stage]
-						var stage_flow := maxf(0.0, float(stage.get("flow", 0.0)))
-						var stage_vacuum_thrust := maxf(0.0, float(stage.get("vacuum_thrust", 0.0)))
+						var active_stage_data: Dictionary = stage_profile[active_stage]
+						var stage_flow := maxf(0.0, float(active_stage_data.get("flow", 0.0)))
+						var stage_vacuum_thrust := maxf(0.0, float(active_stage_data.get("vacuum_thrust", 0.0)))
 						if remaining_fuel[active_stage] <= 0.000001 or stage_flow <= 0.0 or stage_vacuum_thrust <= 0.0:
-							candidate_mass = maxf(1.0, candidate_mass - maxf(0.0, float(stage.get("dry_mass", 0.0))))
+							candidate_mass = maxf(1.0, candidate_mass - maxf(0.0, float(active_stage_data.get("dry_mass", 0.0))))
 							stage_events.append({"stage_index": active_stage, "time": elapsed, "altitude": candidate_position.length() - body_radius})
 							active_stage += 1
 							continue
@@ -366,7 +366,7 @@ static func plan_ascent_trajectory(position: Vector2, velocity: Vector2, body_ra
 						var temperature := PlanetarySystem.atmospheric_temperature(altitude) if body_name == "Earth" else PlanetarySystem.planetary_atmosphere_temperature(body_name)
 						var gas_constant := PlanetarySystem.earth_atmosphere_gas_constant() if body_name == "Earth" else PlanetarySystem.planetary_atmosphere_gas_constant(body_name)
 						var pressure_ratio := clampf(density * gas_constant * temperature / 101325.0, 0.0, 1.0)
-						var thrust := lerpf(stage_vacuum_thrust, float(stage.get("sea_level_thrust", stage_vacuum_thrust)), pressure_ratio)
+						var thrust := lerpf(stage_vacuum_thrust, float(active_stage_data.get("sea_level_thrust", stage_vacuum_thrust)), pressure_ratio)
 						var propellant_step := stage_flow * step_size
 						var midpoint_mass := maxf(1.0, candidate_mass - propellant_step * 0.5)
 						var atmosphere_velocity := tangent * rotation_rate * radius
