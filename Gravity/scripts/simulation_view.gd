@@ -2736,7 +2736,10 @@ func _update_guidance(dt: float) -> void:
 				var ascent_orbit_radial_speed := absf(ascent_signed_radial_speed)
 				var ascent_radial_speed_tolerance := maxf(0.1, minf(10.0, target_orbit_speed * 0.01))
 				var target_apoapsis_reached := bool(orbit.get("bound", false)) and ascent_orbit_apoapsis >= target_radius - maxf(orbit_target_tolerance, minf(25000.0, target_radius * 0.002))
-				var safe_ascent_periapsis_reached := ascent_orbit_periapsis > float(guidance_body.radius) + minimum_safe_altitude
+				var ascent_angular_momentum := absf(guidance_position.cross(guidance_velocity))
+				var ascent_capture_delta_v := absf(sqrt(G * float(guidance_body.mass) / maxf(1.0, ascent_orbit_apoapsis)) - ascent_angular_momentum / maxf(1.0, ascent_orbit_apoapsis))
+				var ascent_available_delta_v := INF if infinite_weightless_fuel else FlightComputer.available_delta_v({"payload_mass": payload_mass, "stages": rocket_stages}, stage_index, fuel)
+				var ascent_capture_feasible := ascent_available_delta_v >= ascent_capture_delta_v * 1.15
 				var inside_guidance_body_soi := float(guidance_body.get("distance", INF)) <= float(guidance_body.get("soi", 0.0))
 				var safe_parking_orbit := inside_guidance_body_soi and bool(orbit.get("bound", false)) and ascent_orbit_periapsis > float(guidance_body.radius) + minimum_safe_altitude and ascent_orbit_apoapsis < float(guidance_body.radius) + maximum_stable_altitude
 				var already_in_stable_orbit := safe_parking_orbit and ascent_orbit_radial_speed < maxf(1.0, target_orbit_speed * 0.01)
@@ -2754,7 +2757,7 @@ func _update_guidance(dt: float) -> void:
 				elif already_in_stable_orbit:
 					thrust_key_down = false
 					autopilot_phase = "CIRCULARISE"
-				elif target_apoapsis_reached and safe_ascent_periapsis_reached and ascent_signed_radial_speed >= -ascent_radial_speed_tolerance and altitude > minimum_safe_altitude:
+				elif target_apoapsis_reached and ascent_capture_feasible and ascent_signed_radial_speed >= -ascent_radial_speed_tolerance and altitude > minimum_safe_altitude:
 					thrust_key_down = false
 					autopilot_phase = "COAST"
 				else:
