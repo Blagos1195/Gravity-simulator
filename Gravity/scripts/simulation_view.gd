@@ -50,6 +50,14 @@ class CircularisationPlanWorker extends RefCounted:
 		return {"request_id": request_id, "plan": plan}
 
 
+class AscentPlanWorker extends RefCounted:
+	const FlightComputer = preload("res://scripts/flight_computer.gd")
+
+	func calculate(request_id: int, position_snapshot: Vector2, velocity_snapshot: Vector2, body_radius_snapshot: float, mu_snapshot: float, target_altitude_snapshot: float, rotation_rate_snapshot: float, body_name_snapshot: String, stage_profile_snapshot: Array[Dictionary], mass_snapshot: float, minimum_safe_altitude_snapshot: float) -> Dictionary:
+		var plan := FlightComputer.plan_ascent_trajectory(position_snapshot, velocity_snapshot, body_radius_snapshot, mu_snapshot, target_altitude_snapshot, rotation_rate_snapshot, body_name_snapshot, stage_profile_snapshot, mass_snapshot, minimum_safe_altitude_snapshot)
+		return {"request_id": request_id, "plan": plan}
+
+
 var rocket_stages: Array = []
 var stage_fuel_remaining: Array[float] = []
 var payload_mass := 500.0
@@ -129,6 +137,11 @@ var autopilot_arrival_burn_vector := Vector2.ZERO
 var autopilot_burn_direction := Vector2.ZERO
 var autopilot_finite_burn_time_remaining := 0.0
 var autopilot_finite_burn_direction_sign := 1.0
+var autopilot_ascent_plan: Dictionary = {}
+var autopilot_ascent_thread: Thread
+var autopilot_ascent_worker: AscentPlanWorker
+var autopilot_ascent_request_id := 0
+var autopilot_ascent_context: Dictionary = {}
 var autopilot_circularisation_thread: Thread
 var autopilot_circularisation_worker: CircularisationPlanWorker
 var autopilot_circularisation_request_id := 0
@@ -1337,7 +1350,7 @@ func _physics_step(dt: float) -> void:
 	var altitude := maxf(0.0, float(local_body.get("distance", EARTH_RADIUS)) - float(local_body.get("radius", EARTH_RADIUS)))
 	if not crashed and guidance_enabled:
 		_update_guidance(dt)
-	if not crashed and autopilot_enabled and autopilot_phase in ["COAST", "COAST_TO_TARGET", "PLANNING_TRANSFER", "PLANNING_CIRCULARISATION", "WAIT_WINDOW", "ALIGN_DEPARTURE", "TRANSFER_COAST", "ARRIVAL_APPROACH", "ARRIVAL_PENDING", "ROUTE_COAST", "COMPLETE", "FAILED"]:
+	if not crashed and autopilot_enabled and autopilot_phase in ["COAST", "COAST_TO_TARGET", "PLANNING_ASCENT", "PLANNING_TRANSFER", "PLANNING_CIRCULARISATION", "WAIT_WINDOW", "ALIGN_DEPARTURE", "TRANSFER_COAST", "ARRIVAL_APPROACH", "ARRIVAL_PENDING", "ROUTE_COAST", "COMPLETE", "FAILED"]:
 		thrust_key_down = false
 	var active := _active_stage_data()
 	var total_flow := float(active.get("flow", 0.0)) * float(active.get("engine_count", 1))
@@ -2425,6 +2438,87 @@ func _exit_tree() -> void:
 		autopilot_transfer_thread.wait_to_finish()
 	if autopilot_circularisation_thread != null and autopilot_circularisation_thread.is_started():
 		autopilot_circularisation_thread.wait_to_finish()
+	if autopilot_ascent_thread != null and autopilot_ascent_thread.is_started():
+		autopilot_ascent_thread.wait_to_finish()
+
+func _start_autopilot_ascent_search(guidance_body: Dictionary, position_snapshot: Vector2, velocity_snapshot: Vector2) -> void:
+	if autopilot_ascent_thread != null and autopilot_ascent_thread.is_started():
+		return
+	var stage_profile: Array[Dictionary] = []
+	for profile_stage_index in range(stage_index, rocket_stages.size()):
+		var profile_stage: Dictionary = rocket_stages[profile_stage_index]
+		var sea_level_engines := RocketAssembly.stage_engine_elements(profile_stage, 1.0, 0.0)
+		var vacuum_engines := RocketAssembly.stage_engine_elements(profile_stage, 0.0, 0.0)
+		var sea_level_thrust := 0.0
+		var vacuum_thrust := 0.0
+		var stage_flow := 0.0
+		for engine in sea_level_engines:
+			if str(engine.get("fuel_type", "liquid_propellant")) == "liquid_propellant":
+				sea_level_thrust += float(engine.get("thrust", 0.0))
+		for engine in vacuum_engines:
+			if str(engine.get("fuel_type", "liquid_propellant")) == "liquid_propellant":
+				vacuum_thrust += float(engine.get("thrust", 0.0))
+				stage_flow += float(engine.get("flow", 0.0))
+		var stage_propellant := fuel if profile_stage_index == stage_index and not infinite_weightless_fuel else (infinite_fuel_stage_remaining if profile_stage_index == stage_index else (stage_fuel_remaining[profile_stage_index] if profile_stage_index < stage_fuel_remaining.size() else float(profile_stage.get("fuel_capacity", 0.0))))
+		stage_profile.append({
+			"sea_level_thrust": sea_level_thrust,
+			"vacuum_thrust": vacuum_thrust,
+			"flow": stage_flow,
+			"fuel": stage_propellant,
+			"dry_mass": RocketDesign.stage_total_dry_mass(profile_stage)
+		})
+	if stage_profile.is_empty():
+		_fail_autopilot("ASCENT PLANNER HAS NO REMAINING STAGES")
+		return
+	autopilot_ascent_request_id += 1
+	var request_id := autopilot_ascent_request_id
+	var body_name := str(guidance_body.get("name", ""))
+	var body_radius := float(guidance_body.get("radius", 0.0))
+	var mu := G * float(guidance_body.get("mass", 0.0))
+	var rotation_rate := float(guidance_body.get("rotation_rate", 0.0))
+	var minimum_safe_altitude := FlightComputer.minimum_safe_orbit_altitude(body_name, body_radius)
+	autopilot_ascent_context = {"request_id": request_id, "position": position_snapshot, "velocity": velocity_snapshot, "body_name": body_name}
+	autopilot_ascent_worker = AscentPlanWorker.new()
+	autopilot_ascent_thread = Thread.new()
+	var start_error := autopilot_ascent_thread.start(Callable(autopilot_ascent_worker, "calculate").bind(request_id, position_snapshot, velocity_snapshot, body_radius, mu, autopilot_target_altitude, rotation_rate, body_name, stage_profile, _current_vehicle_mass(), minimum_safe_altitude))
+	if start_error != OK:
+		autopilot_ascent_thread = null
+		autopilot_ascent_worker = null
+		_fail_autopilot("ASCENT PLANNER COULD NOT START")
+		return
+	autopilot_phase = "PLANNING_ASCENT"
+	thrust_key_down = false
+	status_message = "AUTOPILOT  •  PLANNING MULTI-STAGE ASCENT"
+
+func _poll_autopilot_ascent_search() -> void:
+	if autopilot_ascent_thread == null or autopilot_ascent_thread.is_alive():
+		return
+	var result: Dictionary = autopilot_ascent_thread.wait_to_finish()
+	autopilot_ascent_thread = null
+	autopilot_ascent_worker = null
+	if int(result.get("request_id", -1)) != autopilot_ascent_request_id:
+		return
+	var context := autopilot_ascent_context.duplicate(true)
+	autopilot_ascent_context.clear()
+	var current_body := _nearest_body_state(rocket_position, rocket_position_precise)
+	if str(current_body.get("name", "")) != str(context.get("body_name", "")):
+		autopilot_phase = "ASCENT"
+		return
+	var current_position: Vector2 = current_body.relative_position
+	var current_velocity: Vector2 = velocity - Vector2(current_body.velocity)
+	var planned_position: Vector2 = context.get("position", Vector2.ZERO)
+	var planned_velocity: Vector2 = context.get("velocity", Vector2.ZERO)
+	if current_position.distance_to(planned_position) > 20000.0 or current_velocity.distance_to(planned_velocity) > 100.0:
+		autopilot_phase = "ASCENT"
+		return
+	var plan: Dictionary = result.get("plan", {})
+	if not bool(plan.get("valid", false)):
+		_fail_autopilot("ASCENT PLANNING FAILED  •  " + str(plan.get("reason", "NO FEASIBLE MULTI-STAGE PROFILE")))
+		return
+	autopilot_ascent_plan = plan.duplicate(true)
+	autopilot_ascent_pitch_initialized = false
+	autopilot_phase = "ASCENT"
+	status_message = "AUTOPILOT  •  ASCENT PROFILE READY  •  APOAPSIS %.0F KM  •  CAPTURE %.0F M/S" % [float(plan.get("predicted_apoapsis", 0.0)) / 1000.0, float(plan.get("predicted_circularisation_delta_v", 0.0))]
 
 func _start_autopilot_circularisation_search(position_snapshot: Vector2, velocity_snapshot: Vector2, mu_snapshot: float, target_radius_snapshot: float, stage_profile_snapshot: Array[Dictionary], mass_snapshot: float, direction_sign_snapshot: float) -> void:
 	if autopilot_circularisation_thread != null and autopilot_circularisation_thread.is_started():
@@ -2587,7 +2681,10 @@ func _update_guidance(dt: float) -> void:
 		var prograde := guidance_velocity.normalized() if guidance_velocity.length() > 1.0 else tangent
 		match autopilot_phase:
 			"ASCENT":
-				status_message = "AUTOPILOT  •  ASCENT TO %.0f KM" % (guidance_orbit_altitude / 1000.0)
+				if autopilot_ascent_plan.is_empty():
+					_start_autopilot_ascent_search(guidance_body, guidance_position, guidance_velocity)
+					return
+				status_message = "AUTOPILOT  •  PLANNED ASCENT TO %.0f KM" % (guidance_orbit_altitude / 1000.0)
 				var ascent_orbit_periapsis := float(orbit.get("periapsis", 0.0))
 				var ascent_orbit_apoapsis := float(orbit.get("apoapsis", INF))
 				var ascent_signed_radial_speed := float(orbit.get("radial_speed", 0.0))
@@ -2615,11 +2712,12 @@ func _update_guidance(dt: float) -> void:
 					thrust_key_down = false
 					autopilot_phase = "COAST"
 				else:
-					var ascent_tangential_speed: float = absf(float(orbit.get("tangential_speed", 0.0)))
-					var surface_rotation_speed: float = absf(float(guidance_body.get("rotation_rate", 0.0))) * float(guidance_body.radius)
-					var ascent_gravity: float = G * float(guidance_body.mass) / pow(maxf(1.0, float(guidance_body.get("distance", guidance_body.radius))), 2.0)
-					var ascent_thrust_to_weight: float = _engine_thrust(altitude) / maxf(1.0, _current_vehicle_mass() * ascent_gravity)
-					var requested_ascent_pitch := _ascent_pitch_above_horizon(altitude, pitch_reference_altitude, ascent_tangential_speed, surface_rotation_speed, target_orbit_speed, ascent_thrust_to_weight)
+					var turn_start := float(autopilot_ascent_plan.get("turn_start_altitude", 3000.0))
+					var turn_end := maxf(turn_start + 1000.0, float(autopilot_ascent_plan.get("turn_end_altitude", 50000.0)))
+					var turn_exponent := maxf(0.1, float(autopilot_ascent_plan.get("turn_exponent", 1.0)))
+					var final_pitch := clampf(float(autopilot_ascent_plan.get("final_pitch_deg", 5.0)), 0.0, 20.0)
+					var turn_fraction := clampf((altitude - turn_start) / (turn_end - turn_start), 0.0, 1.0)
+					var requested_ascent_pitch := lerpf(90.0, final_pitch, pow(turn_fraction, turn_exponent))
 					if not autopilot_ascent_pitch_initialized:
 						var current_body_direction := Vector2.UP.rotated(rotation_angle)
 						autopilot_ascent_pitch_command = rad_to_deg(atan2(current_body_direction.dot(radial), current_body_direction.dot(tangent)))
@@ -2731,6 +2829,14 @@ func _update_guidance(dt: float) -> void:
 						1.0 if target_burn_vector.dot(tangent) >= 0.0 else -1.0
 					)
 
+			"PLANNING_ASCENT":
+				thrust_key_down = false
+				status_message = "AUTOPILOT  •  PLANNING MULTI-STAGE ASCENT"
+				_poll_autopilot_ascent_search()
+				if autopilot_phase == "ASCENT":
+					thrust_key_down = false
+					pitch_above_horizon = 90.0
+					return
 			"PLANNING_CIRCULARISATION":
 				thrust_key_down = false
 				status_message = "AUTOPILOT  •  PLANNING FINITE CIRCULARISATION BURN"
@@ -2900,7 +3006,7 @@ func _update_guidance(dt: float) -> void:
 			rcs_rotation_input = 0.0
 			rcs_rotation_scale = 0.0
 			return
-		if autopilot_phase in ["PLANNING_TRANSFER", "PLANNING_CIRCULARISATION"]:
+		if autopilot_phase in ["PLANNING_ASCENT", "PLANNING_TRANSFER", "PLANNING_CIRCULARISATION"]:
 			rcs_rotation_input = 0.0
 			rcs_rotation_scale = 0.0
 			return
@@ -4230,6 +4336,9 @@ func load_save_data(data: Dictionary) -> bool:
 		autopilot_phase = "PLAN_TRANSFER"
 	elif autopilot_phase in ["PLANNING_CIRCULARISATION", "CIRCULARISE_BURN"]:
 		autopilot_phase = "CIRCULARISE"
+	elif autopilot_phase == "PLANNING_ASCENT":
+		autopilot_phase = "ASCENT"
+	autopilot_ascent_plan.clear()
 	autopilot_finite_burn_time_remaining = 0.0
 	heat_shield_temperature = float(data.get("heat_shield_temperature", 290.0))
 	peak_heat_flux_mw = float(data.get("peak_heat_flux_mw", 0.0))
