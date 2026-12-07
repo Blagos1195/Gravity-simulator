@@ -12,6 +12,14 @@ func _find_label(node: Node, expected_text: String) -> bool:
 			return true
 	return false
 
+func _find_component_index(stage: Dictionary, part_uid: String) -> int:
+	var components: Array = stage.get("components", [])
+	for component_index in range(components.size()):
+		if str(components[component_index].get("part_uid", "")) == part_uid:
+			return component_index
+	return -1
+
+
 func _initialize() -> void:
 	var blank_design := RocketDesign.create_blank()
 	assert(blank_design.stages.size() == 1)
@@ -95,34 +103,38 @@ func _initialize() -> void:
 	assert(builder._payload_mass_input is Label)
 	assert(builder._payload_mass_input.text.begins_with("PAYLOAD MASS"))
 	assert(is_equal_approx(float(builder.design.payload_mass), float(design.get("payload_mass", 500.0))))
+	var default_component_count: int = builder.design.stages[0].components.size()
 	builder._add_component("medium_tank", "stack", true, 1, -1)
 	var stage: Dictionary = builder.design.stages[0]
-	assert(stage.components.size() == 4)
+	assert(stage.components.size() == default_component_count + 1)
 	assert(str(stage.components[1].id) == "medium_tank")
 	builder._add_component("solid_booster_pair", "radial", true, -1, 1)
 	stage = builder.design.stages[0]
-	assert(bool(stage.components[4].mirror))
-	assert(str(stage.components[4].attachment) == "radial")
-	assert(int(stage.components[4].mount_index) == 1)
+	var radial_booster_uid := str(stage.components.back().get("part_uid", ""))
+	var radial_booster_index := _find_component_index(stage, radial_booster_uid)
+	assert(radial_booster_index >= 0)
+	assert(bool(stage.components[radial_booster_index].mirror))
+	assert(str(stage.components[radial_booster_index].attachment) == "radial")
+	assert(int(stage.components[radial_booster_index].mount_index) == 1)
 	assert(is_equal_approx(float(RocketDesign.stage_booster_stats(stage).dry_mass), 16000.0))
 	assert(is_equal_approx(float(RocketDesign.stage_booster_stats(stage).fuel_capacity), 84000.0))
 	builder._update_component_property("mirror", false)
 	stage = builder.design.stages[0]
-	assert(not bool(stage.components[4].mirror))
+	assert(not bool(stage.components[_find_component_index(stage, radial_booster_uid)].mirror))
 	assert(is_equal_approx(float(RocketDesign.stage_booster_stats(stage).dry_mass), 8000.0))
 	builder._undo_change()
 	stage = builder.design.stages[0]
-	assert(bool(stage.components[4].mirror))
+	assert(bool(stage.components[_find_component_index(stage, radial_booster_uid)].mirror))
 	builder._redo_change()
 	stage = builder.design.stages[0]
-	assert(not bool(stage.components[4].mirror))
+	assert(not bool(stage.components[_find_component_index(stage, radial_booster_uid)].mirror))
 	builder._on_component_moved(1, 0)
 	stage = builder.design.stages[0]
 	assert(str(stage.components[0].id) == "medium_tank")
-	assert(int(stage.components[4].mount_index) == 0)
+	assert(int(stage.components[_find_component_index(stage, radial_booster_uid)].mount_index) == 0)
 	builder._remove_selected_component()
 	stage = builder.design.stages[0]
-	assert(int(stage.components[3].mount_index) == 0)
+	assert(int(stage.components[_find_component_index(stage, radial_booster_uid)].mount_index) == 0)
 	assert(RocketDesign.validation_errors(builder.design).is_empty())
 	var stage_count: int = builder.design.stages.size()
 	builder._duplicate_selected_stage()
@@ -171,13 +183,15 @@ func _initialize() -> void:
 	side_builder._refresh()
 	side_builder._add_component("medium_tank", "side", true, 1, 0)
 	var side_stage: Dictionary = side_builder.design.stages[0]
-	var side_part: Dictionary = side_stage.components[3]
+	var side_part_uid := str(side_stage.components.back().get("part_uid", ""))
+	var side_part_index := _find_component_index(side_stage, side_part_uid)
+	var side_part: Dictionary = side_stage.components[side_part_index]
 	assert(str(side_part.attachment) == "side")
 	assert(bool(side_part.mirror))
 	assert(int(side_part.mount_index) == 0)
 	assert(is_equal_approx(RocketDesign.stage_total_dry_mass(side_stage), RocketDesign.stage_total_dry_mass(side_base) + 12000.0))
 	assert(is_equal_approx(RocketDesign.stage_total_fuel_capacity(side_stage), RocketDesign.stage_total_fuel_capacity(side_base) + 160000.0))
-	side_builder._on_component_repositioned(3, "stack", 1, 0)
+	side_builder._on_component_repositioned(side_part_index, "stack", 1, 0)
 	side_stage = side_builder.design.stages[0]
 	assert(str(side_stage.components[0].id) == "medium_tank")
 	assert(str(side_stage.components[0].attachment) == "stack")
