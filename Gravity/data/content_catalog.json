@@ -885,12 +885,12 @@
       },
       "ORBITAL_TUG": {
         "label": "Orbital tug · payload relocation",
-        "description": "A compact launcher delivering a dockable propulsion module with substantial propellant for moving satellites and spacecraft between nearby orbits.",
+        "description": "A heavy launcher delivering a dockable propulsion module with substantial propellant for moving satellites and spacecraft between nearby orbits.",
         "name": "Orbital Transfer Tug",
         "payload_mass": 1800,
         "payload_id": "probe",
         "stages": [
-          "medium_booster",
+          "heavy_booster",
           "tug_stage"
         ]
       },
@@ -913,7 +913,7 @@
         "payload_mass": 1800,
         "payload_id": "probe",
         "stages": [
-          "medium_booster",
+          "heavy_booster",
           "heavy_upper",
           "deep_space_kick"
         ]
