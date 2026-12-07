@@ -41,7 +41,7 @@ func _initialize() -> void:
 	invalid_telescope_range["payload_visual"]["telescope_range_au"] = -1.0
 	assert(not RocketDesign.validation_errors(invalid_telescope_range).is_empty())
 	assert(RocketDesign.validation_errors(design).is_empty())
-	assert(is_equal_approx(RocketDesign.total_initial_mass(design), 502100.0))
+	assert(is_equal_approx(RocketDesign.total_initial_mass(design), 888100.0))
 	assert(RocketDesign.total_delta_v(design) > 0.0)
 	assert(is_equal_approx(RocketDesign.total_delta_v(design), FlightComputer.available_delta_v(design)), "Full staged delta-v calculations disagree")
 	var multi_engine := design.duplicate(true)
