@@ -1418,7 +1418,8 @@ func _physics_step(dt: float) -> void:
 	var rcs_fuel_used := minf(rcs_propellant_remaining, rcs_flow_rate * dt) if not crashed else 0.0
 	var propellant_available := not crashed and (infinite_weightless_fuel or fuel > 0.0 or resource_amount("xenon") > 0.0 or resource_amount("solid_propellant") > 0.0)
 	var solid_motor_burning := _has_ignited_solid_motor() and resource_amount("solid_propellant") > 0.0
-	throttle = 1.0 if solid_motor_burning else (autopilot_throttle if not crashed and autopilot_enabled and autopilot_phase == "LANDING_DESCENT" and propellant_available else (1.0 if not crashed and thrust_key_down and propellant_available else 0.0))
+	var finite_burn_throttle := clampf(autopilot_finite_burn_time_remaining / maxf(dt, 0.0001), 0.0, 1.0) if autopilot_enabled and autopilot_phase == "CIRCULARISE_BURN" else 1.0
+	throttle = 1.0 if solid_motor_burning else (autopilot_throttle if not crashed and autopilot_enabled and autopilot_phase == "LANDING_DESCENT" and propellant_available else (finite_burn_throttle if not crashed and autopilot_enabled and autopilot_phase == "CIRCULARISE_BURN" and thrust_key_down and propellant_available else (1.0 if not crashed and thrust_key_down and propellant_available else 0.0)))
 	var available_liquid := resource_amount("liquid_propellant")
 	var fuel_used := minf(infinite_fuel_stage_remaining, total_flow * throttle * dt) if infinite_weightless_fuel and total_flow > 0.0 else (minf(available_liquid, total_flow * throttle * dt) if total_flow > 0.0 else 0.0)
 	var effective_fuel := infinite_fuel_stage_remaining if infinite_weightless_fuel else -1.0
@@ -1480,6 +1481,7 @@ func _physics_step(dt: float) -> void:
 		manual_burn_accumulated_vector += engine_impulse
 	if autopilot_enabled and autopilot_phase == "CIRCULARISE_BURN" and thrust_delta_v > 0.0:
 		autopilot_finite_burn_time_remaining = maxf(0.0, autopilot_finite_burn_time_remaining - dt)
+		autopilot_burn_remaining = maxf(0.0, autopilot_burn_remaining - thrust_delta_v)
 	if autopilot_enabled and autopilot_phase in ["TRANSFER_BURN", "ARRIVAL_CAPTURE_BURN", "MANEUVER_BURN", "ROUTE_BURN"] and thrust_delta_v > 0.0:
 		var delivered_delta_v := thrust_delta_v
 		autopilot_burn_remaining = maxf(0.0, autopilot_burn_remaining - delivered_delta_v)
@@ -3006,7 +3008,7 @@ func _update_guidance(dt: float) -> void:
 					return
 				if autopilot_finite_burn_time_remaining <= 0.0001:
 					if propellant_available and autopilot_circularisation_stagnant_steps <= 2:
-						autopilot_finite_burn_time_remaining = 0.5
+						autopilot_finite_burn_time_remaining = minf(0.05, dt)
 					else:
 						thrust_key_down = false
 						var limited_apsis_body := _nearest_body_state(rocket_position, rocket_position_precise)
