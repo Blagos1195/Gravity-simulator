@@ -408,6 +408,7 @@ func _initialize() -> void:
 	var without_engine := RocketAssembly.remove_component(with_engine, with_engine.components.size() - 1)
 	assert(is_equal_approx(RocketDesign.stage_total_thrust(without_engine, true), original_vacuum_thrust))
 	var medium_tank_index := _find_component_index(with_engine, medium_tank_uid)
+	assert(medium_tank_index >= 0)
 	var reordered := RocketAssembly.move_component(with_engine, medium_tank_index, -1)
 	assert(str(reordered.components.back().get("part_uid", "")) == medium_tank_uid, "Component stack order was not updated")
 	assert(is_equal_approx(RocketDesign.stage_total_dry_mass(reordered), RocketDesign.stage_total_dry_mass(with_engine)))
