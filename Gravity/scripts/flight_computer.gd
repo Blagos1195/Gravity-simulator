@@ -96,6 +96,28 @@ static func target_body_name(target_index: int) -> String:
 		return str(satellite.get("name", ""))
 	return ""
 
+static func target_host_name(target_index: int) -> String:
+	if target_index == -1 or target_index == -2:
+		return "Earth"
+	var satellite := _satellite_target_data(target_index)
+	return str(satellite.get("host_name", "")) if not satellite.is_empty() else ""
+
+
+static func local_transfer_search_precise(start_position_components: PackedFloat64Array, start_velocity: Vector2, start_time: float, target_index: int, maximum_delta_v: float, speed_priority: float = 0.0, target_orbit_altitude: float = 100000.0) -> Dictionary:
+	var coarse := simulated_transfer_search_precise(start_position_components, start_velocity, start_time, target_index, maximum_delta_v, speed_priority, true, target_orbit_altitude)
+	if not bool(coarse.get("valid", false)):
+		return coarse
+	var refined := simulated_transfer_search_precise(start_position_components, start_velocity, start_time, target_index, maximum_delta_v, speed_priority, false, target_orbit_altitude, coarse)
+	if not bool(refined.get("valid", false)):
+		return coarse
+	refined["search_mode"] = "LOCAL_DIRECT"
+	refined["route_type"] = "DIRECT"
+	refined["gravity_assists"] = []
+	refined["coarse_candidates"] = int(coarse.get("search_candidates", 0))
+	refined["refined_candidates"] = int(refined.get("search_candidates", 0))
+	refined["search_candidates"] = int(coarse.get("search_candidates", 0)) + int(refined.get("search_candidates", 0))
+	return refined
+
 static func minimum_safe_orbit_altitude(body_name: String, body_radius: float) -> float:
 	var atmosphere_height := maxf(0.0, PlanetarySystem.planetary_atmosphere_height(body_name))
 	var atmosphere_margin := maxf(1000.0, atmosphere_height * 0.1) if atmosphere_height > 0.0 else 0.0
