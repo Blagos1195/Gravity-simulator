@@ -2868,7 +2868,9 @@ func _start_autopilot_transfer_search() -> void:
 	var altitude_snapshot := autopilot_target_altitude
 	var speed_priority_snapshot := autopilot_speed_priority
 	var source_body_state := _nearest_body_state(rocket_position, rocket_position_precise)
-	var source_body_name_snapshot := str(source_body_state.get("name", ""))
+	var source_body_relative_position: Vector2 = source_body_state.get("relative_position", Vector2.ZERO)
+	var source_body_soi := float(source_body_state.get("soi", 0.0))
+	var source_body_name_snapshot := str(source_body_state.get("name", "")) if source_body_soi > 0.0 and source_body_relative_position.length() <= source_body_soi else ""
 	autopilot_transfer_worker = TransferPlanWorker.new()
 	autopilot_transfer_thread = Thread.new()
 	var start_error := autopilot_transfer_thread.start(Callable(autopilot_transfer_worker, "calculate").bind(request_id, position_snapshot, velocity_snapshot, time_snapshot, target_snapshot, available_delta_v, speed_priority_snapshot, altitude_snapshot, source_body_name_snapshot), Thread.PRIORITY_LOW)
