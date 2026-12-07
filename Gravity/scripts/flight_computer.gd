@@ -947,7 +947,10 @@ static func advanced_transfer_search_precise(start_position_components: PackedFl
 				candidate["route_source"] = "DEPARTURE_WINDOW_REFINED"
 				candidates.append(candidate)
 	if candidates.is_empty():
-		return {"valid": false, "reason": "No feasible direct or departure-window route was found.", "dates_checked": int(window_search.get("dates_checked", 0))}
+		var fallback_multi_flyby := multi_flyby_transfer_search_precise(start_position_components, start_velocity, start_time, target_index, maximum_delta_v, speed_priority, target_orbit_altitude, 2, 2)
+		if bool(fallback_multi_flyby.get("valid", false)):
+			return fallback_multi_flyby
+		return {"valid": false, "reason": "No feasible direct, departure-window or bounded gravity-assist route was found.", "dates_checked": int(window_search.get("dates_checked", 0)), "multi_flyby": fallback_multi_flyby}
 	var fuel_weight := 1.0 - clampf(speed_priority, 0.0, 1.0)
 	var time_weight := 1.0 - fuel_weight
 	for candidate in candidates:
@@ -993,6 +996,10 @@ static func advanced_transfer_search_precise(start_position_components: PackedFl
 	best_plan["gravity_model"] = "FULL_N_BODY"
 	best_plan["gravity_assists"] = _gravity_assist_encounters(best_plan.get("trajectory", PackedVector2Array()), float(best_plan.get("departure_time_seconds", start_time)), float(best_plan.get("transfer_time", 0.0)), target_index)
 	best_plan["route_type"] = "GRAVITY_ASSIST" if not best_plan.gravity_assists.is_empty() else "DIRECT"
+	if target_index >= 0 and (float(best_plan.get("total_delta_v", 0.0)) >= maximum_delta_v * 0.7 or float(best_plan.get("transfer_time", 0.0)) >= 540.0 * 86400.0):
+		var multi_flyby := multi_flyby_transfer_search_precise(start_position_components, start_velocity, start_time, target_index, maximum_delta_v, speed_priority, target_orbit_altitude, 2, 2)
+		if bool(multi_flyby.get("valid", false)) and float(multi_flyby.get("hierarchical_score", INF)) < best_score:
+			return multi_flyby
 	return best_plan
 
 static func multi_flyby_transfer_search_precise(start_position_components: PackedFloat64Array, start_velocity: Vector2, start_time: float, target_index: int, maximum_delta_v: float, speed_priority: float = 0.0, target_orbit_altitude: float = 100000.0, maximum_assists: int = 2, beam_width: int = 2) -> Dictionary:
