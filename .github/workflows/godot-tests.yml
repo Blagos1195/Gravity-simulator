@@ -154,7 +154,7 @@ jobs:
             output_file="$(mktemp)"
             echo "START TEST: $1"
             set +e
-            timeout 900s godot --headless --path Gravity --script "res://tests/$1.gd" 2>&1 | tee "$output_file"
+            timeout 900s godot --headless --path Gravity --script "res://tests/$1.gd" --quit-after 120 2>&1 | tee "$output_file"
             status=${PIPESTATUS[0]}
             set -e
             if [ "$status" -ne 0 ] || grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script|ERROR: [0-9]+ resources still in use' "$output_file"; then
