@@ -1055,7 +1055,7 @@ static func multi_flyby_transfer_search_precise(start_position_components: Packe
 				continue
 			var waited_position: PackedFloat64Array = wait_state.get("position_components", PackedFloat64Array())
 			var waited_velocity: Vector2 = wait_state.get("velocity", Vector2.ZERO)
-			var waited_time := start_time + wait_days * 86400.0
+			var waited_time: float = start_time + float(wait_days) * 86400.0
 			if not _has_safe_parking_orbit_at(waited_position, waited_velocity, waited_time, source_body_name):
 				continue
 			beam.append({
