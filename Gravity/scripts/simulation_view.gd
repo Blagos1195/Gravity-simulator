@@ -3408,6 +3408,14 @@ func _update_guidance(dt: float) -> void:
 			autopilot_direction = tangent * autopilot_transfer_direction
 		elif autopilot_phase in ["TRANSFER_BURN", "ARRIVAL_CAPTURE_BURN", "MANEUVER_BURN", "ROUTE_BURN"]:
 			autopilot_direction = autopilot_burn_direction if autopilot_burn_direction.length_squared() > 0.5 else tangent * autopilot_transfer_direction
+		elif autopilot_phase == "TRANSFER_COAST" and not autopilot_transfer_route_legs.is_empty() and autopilot_transfer_route_leg_index < autopilot_transfer_route_legs.size() - 1:
+			var assist_leg: Dictionary = autopilot_transfer_route_legs[autopilot_transfer_route_leg_index]
+			var time_to_assist := float(assist_leg.get("encounter_time_seconds", sim_time)) - sim_time
+			if time_to_assist <= 21600.0 and time_to_assist >= -21600.0:
+				var next_leg: Dictionary = autopilot_transfer_route_legs[autopilot_transfer_route_leg_index + 1]
+				var next_departure_direction: Vector2 = next_leg.get("departure_direction", Vector2.ZERO)
+				if next_departure_direction.length_squared() > 0.5:
+					autopilot_direction = next_departure_direction.normalized()
 		elif autopilot_phase == "LANDING_DESCENT":
 			var landing_direction_state := _autopilot_target_state()
 			var landing_direction_position := _relative_position_to_body(landing_direction_state)
