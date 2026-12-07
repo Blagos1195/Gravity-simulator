@@ -31,7 +31,7 @@ func _initialize() -> void:
 	if not _validate_leo_autopilot_mission(true):
 		quit(1)
 		return
-	print("LEO autopilot missions and one-revolution stability checks passed with finite and infinite propellant.")
+	print("LEO autopilot missions and 60-second stable-orbit checks passed with finite and infinite propellant.")
 	quit(0)
 
 
