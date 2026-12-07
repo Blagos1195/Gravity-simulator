@@ -3377,7 +3377,7 @@ func _update_guidance(dt: float) -> void:
 				var landing_tangent := Vector2(-landing_up.y, landing_up.x)
 				var landing_gravity := G * float(landing_target_state.mass) / (landing_distance * landing_distance)
 				var landing_radial_speed := landing_relative_velocity.dot(landing_up)
-				var landing_tangential_speed := landing_relative_velocity.dot(landing_tangent)
+				var landing_tangential_speed := landing_relative_velocity.dot(landing_tangent) - float(landing_target_state.get("rotation_rate", 0.0)) * landing_distance
 				var landing_target_descent_speed := -maxf(1.5, minf(landing_maximum_descent_speed, sqrt(2.0 * landing_gravity * maxf(0.0, landing_altitude - 2.0))))
 				var landing_radial_acceleration := maxf(0.0, landing_gravity + (landing_target_descent_speed - landing_radial_speed) / landing_response_time)
 				var landing_tangential_acceleration := -landing_tangential_speed / landing_tangential_response_time
@@ -3413,7 +3413,7 @@ func _update_guidance(dt: float) -> void:
 			var landing_direction_tangent := Vector2(-landing_direction_up.y, landing_direction_up.x)
 			var landing_direction_gravity := G * float(landing_direction_state.mass) / pow(landing_direction_position.length(), 2.0)
 			var landing_direction_radial_speed := landing_direction_velocity.dot(landing_direction_up)
-			var landing_direction_tangential_speed := landing_direction_velocity.dot(landing_direction_tangent)
+			var landing_direction_tangential_speed := landing_direction_velocity.dot(landing_direction_tangent) - float(landing_direction_state.get("rotation_rate", 0.0)) * landing_direction_position.length()
 			var landing_direction_altitude := landing_direction_position.length() - float(landing_direction_state.radius)
 			var landing_direction_maximum_speed := float(autopilot_landing_plan.get("maximum_descent_speed", 60.0))
 			var landing_direction_response_time := float(autopilot_landing_plan.get("response_time", 15.0))
