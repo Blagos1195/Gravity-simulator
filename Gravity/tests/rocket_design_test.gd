@@ -335,10 +335,11 @@ func _initialize() -> void:
 		if is_equal_approx(float(tank_option.scale), 2.5):
 			has_test_tank_scale = true
 	assert(has_test_tank_scale)
+	var medium_booster_base := RocketDesign.create_stage_part("medium_booster")
 	var modded_stage := RocketDesign.configure_stage("medium_booster", 5, 1.5)
 	assert(not modded_stage.is_empty())
 	assert(int(modded_stage.engine_count) == 5)
-	assert(is_equal_approx(float(modded_stage.fuel_capacity), 540000.0))
+	assert(is_equal_approx(float(modded_stage.fuel_capacity), float(medium_booster_base.fuel_capacity) * 1.5))
 	ContentCatalog._catalog = original_catalog
 	print("Rocket design tests passed.")
 	quit()
