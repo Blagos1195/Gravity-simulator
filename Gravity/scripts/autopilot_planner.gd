@@ -639,7 +639,7 @@ static func optimize_landing_trajectory(position: Vector2, velocity: Vector2, bo
 					var distance := maxf(body_radius, candidate_position.length())
 					var gravity := PlanetarySystem.G * body_mass / (distance * distance)
 					var radial_speed := candidate_velocity.dot(radial)
-					var tangential_speed := candidate_velocity.dot(tangent)
+					var tangential_speed := candidate_velocity.dot(tangent) - rotation_rate * distance
 					var target_radial_speed := -minf(float(descent_speed_limit), sqrt(2.0 * gravity * maxf(0.0, altitude - 2.0)))
 					var radial_acceleration := maxf(0.0, gravity + (target_radial_speed - radial_speed) / float(response_time))
 					var tangential_acceleration := -tangential_speed / float(tangential_response_time)
