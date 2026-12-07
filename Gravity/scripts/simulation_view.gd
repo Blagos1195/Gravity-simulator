@@ -3283,8 +3283,8 @@ func _update_guidance(dt: float) -> void:
 					var assist_velocity_tolerance := maxf(500.0, expected_assist_velocity.length() * 0.15)
 					var encounter_time := float(assist_leg.get("encounter_time_seconds", sim_time))
 					var encounter_window := maxf(120.0, autopilot_transfer_duration * 0.002)
-					status_message = "AUTOPILOT  •  GRAVITY ASSIST AT %s  •  %.1f DAYS" % [assist_name.to_upper(), transfer_remaining / 86400.0]
 					var encounter_state_matches := str(current_nearest_body.get("name", "")) == assist_name and assist_relative_position.distance_to(expected_assist_position) <= assist_position_tolerance and assist_relative_velocity.distance_to(expected_assist_velocity) <= assist_velocity_tolerance
+					status_message = "AUTOPILOT  •  GRAVITY ASSIST AT %s  •  %.1f DAYS" % [assist_name.to_upper(), transfer_remaining / 86400.0]
 					if encounter_state_matches and sim_time >= encounter_time - encounter_window:
 						autopilot_transfer_route_leg_index += 1
 						var next_leg: Dictionary = autopilot_transfer_route_legs[autopilot_transfer_route_leg_index]
@@ -3302,12 +3302,10 @@ func _update_guidance(dt: float) -> void:
 						autopilot_transfer_route_legs.clear()
 						autopilot_phase = "PLAN_TRANSFER"
 						status_message = "AUTOPILOT  •  GRAVITY-ASSIST ENCOUNTER DEVIATED  •  REPLANNING"
-				elif transfer_elapsed > autopilot_transfer_duration * 1.5:
-					autopilot_transfer_route_legs.clear()
-					autopilot_phase = "PLAN_TRANSFER"
-					status_message = "AUTOPILOT  •  GRAVITY-ASSIST WINDOW MISSED  •  REPLANNING"
-				else:
-					status_message = "AUTOPILOT  •  COAST TO %s  •  %.1f DAYS" % [assist_name.to_upper(), transfer_remaining / 86400.0]
+					elif transfer_elapsed > autopilot_transfer_duration * 1.5:
+						autopilot_transfer_route_legs.clear()
+						autopilot_phase = "PLAN_TRANSFER"
+						status_message = "AUTOPILOT  •  GRAVITY-ASSIST WINDOW MISSED  •  REPLANNING"
 				else:
 					var transfer_destination_state := _autopilot_target_state()
 					var destination_distance := _relative_position_to_body(transfer_destination_state).length()
@@ -3315,15 +3313,15 @@ func _update_guidance(dt: float) -> void:
 					status_message = "AUTOPILOT  •  TRANSFER TO %s  •  %.1f DAYS REMAINING" % [str(transfer_destination_state.name).to_upper(), transfer_remaining / 86400.0]
 					if destination_distance <= encounter_radius and str(current_nearest_body.get("name", "")) == str(transfer_destination_state.get("name", "")):
 						autopilot_phase = "ARRIVAL_APPROACH"
-				elif autopilot_transfer_route_legs.is_empty() and transfer_elapsed > autopilot_transfer_duration * 0.4 and autopilot_transfer_corrections < 2:
-					var trajectory_deviation := _planned_transfer_deviation(transfer_elapsed)
-					var correction_threshold := maxf(10000000.0, rocket_position.length() * 0.00001)
-					if trajectory_deviation > correction_threshold:
-						autopilot_transfer_corrections += 1
-						autopilot_phase = "PLAN_TRANSFER"
-						status_message = "AUTOPILOT  •  CORRECTING UNPLANNED TRAJECTORY DEVIATION"
-				elif transfer_elapsed > autopilot_transfer_duration * 1.5:
-					autopilot_phase = "ARRIVAL_PENDING"
+					elif autopilot_transfer_route_legs.is_empty() and transfer_elapsed > autopilot_transfer_duration * 0.4 and autopilot_transfer_corrections < 2:
+						var trajectory_deviation := _planned_transfer_deviation(transfer_elapsed)
+						var correction_threshold := maxf(10000000.0, rocket_position.length() * 0.00001)
+						if trajectory_deviation > correction_threshold:
+							autopilot_transfer_corrections += 1
+							autopilot_phase = "PLAN_TRANSFER"
+							status_message = "AUTOPILOT  •  CORRECTING UNPLANNED TRAJECTORY DEVIATION"
+					elif transfer_elapsed > autopilot_transfer_duration * 1.5:
+						autopilot_phase = "ARRIVAL_PENDING"
 			"ARRIVAL_APPROACH":
 				thrust_key_down = false
 				var approach_target_state := _autopilot_target_state()
