@@ -599,6 +599,7 @@ static func simulated_transfer_search_precise(start_position_components: PackedF
 		var maximum_steps := 1200 if coarse_search else 2400
 		var integration_steps := clampi(int(ceil(flight_duration / 21600.0)), minimum_steps, maximum_steps)
 		var step_size := flight_duration / float(integration_steps)
+		var trajectory_stride := maxi(1, int(ceil(float(integration_steps) / 160.0)))
 		var gravity_states: Array[Dictionary] = []
 		var target_states: Array[Dictionary] = []
 		for step_index in range(integration_steps + 1):
@@ -636,7 +637,8 @@ static func simulated_transfer_search_precise(start_position_components: PackedF
 					velocity = half_velocity + final_acceleration * (step_size * 0.5)
 					var previous_position := position
 					position = next_position
-					candidate_trajectory.append(Vector2(position[0], position[1]))
+					if (step_index + 1) % trajectory_stride == 0 or step_index == integration_steps - 1:
+						candidate_trajectory.append(Vector2(position[0], position[1]))
 					if _segment_intersects_circle_precise(previous_position, position, PackedFloat64Array([0.0, 0.0]), EARTH_RADIUS):
 						collided = true
 						break
@@ -729,6 +731,9 @@ static func simulated_transfer_search_precise(start_position_components: PackedF
 				var arrival_trajectory := PackedVector2Array()
 				for trajectory_index in range(closest_trajectory_index + 1):
 					arrival_trajectory.append(candidate_trajectory[trajectory_index])
+				var closest_world_position := closest_target_position
+				if closest_world_position.size() >= 2:
+					arrival_trajectory.append(Vector2(closest_world_position[0] + closest_relative_position.x, closest_world_position[1] + closest_relative_position.y))
 				best_plan = {
 					"valid": true,
 					"departure_delta_v": departure_delta_v,
