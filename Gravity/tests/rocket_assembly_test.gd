@@ -182,6 +182,7 @@ func _initialize() -> void:
 	var assisted_steering_torque := float(simulation._engine_force_profile(simulation._vehicle_mass_properties().center_of_mass, attitude_pressure_ratio, 1.0).torque)
 	assert(absf(assisted_steering_torque - steering_torque) < absf(unassisted_steering_torque - steering_torque), "Autopilot gimbal should provide attitude-control torque")
 	var rcs_stage := RocketAssembly.add_component(assembled, "rcs_thruster_block")
+	assert(is_equal_approx(RocketDesign.stage_rcs_propellant_capacity(rcs_stage), 0.0))
 	rcs_stage = RocketAssembly.add_component(rcs_stage, "rcs_propellant_tank")
 	var rcs_tank_definition := RocketAssembly.component_definition("rcs_propellant_tank")
 	var rcs_thruster_definition := RocketAssembly.component_definition("rcs_thruster_block")
