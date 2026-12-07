@@ -995,6 +995,195 @@ static func advanced_transfer_search_precise(start_position_components: PackedFl
 	best_plan["route_type"] = "GRAVITY_ASSIST" if not best_plan.gravity_assists.is_empty() else "DIRECT"
 	return best_plan
 
+static func multi_flyby_transfer_search_precise(start_position_components: PackedFloat64Array, start_velocity: Vector2, start_time: float, target_index: int, maximum_delta_v: float, speed_priority: float = 0.0, target_orbit_altitude: float = 100000.0, maximum_assists: int = 2, beam_width: int = 2) -> Dictionary:
+	if target_index < 0 or target_index >= PLANET_TARGETS.size() or start_position_components.size() < 2 or maximum_delta_v <= 0.0:
+		return {"valid": false, "reason": "Multi-flyby search requires a planetary destination and a valid departure state."}
+	var initial_states := PlanetarySystem.gravity_body_states(start_time)
+	var source_body_name := ""
+	var source_distance := INF
+	for body_variant in initial_states.get("surface_bodies", []):
+		var body: Dictionary = body_variant
+		var body_components: PackedFloat64Array = body.get("position_components", PackedFloat64Array())
+		if body_components.size() < 2:
+			continue
+		var dx := start_position_components[0] - body_components[0]
+		var dy := start_position_components[1] - body_components[1]
+		var distance := sqrt(dx * dx + dy * dy)
+		if distance <= float(body.get("soi", 0.0)) and distance < source_distance:
+			source_distance = distance
+			source_body_name = str(body.get("name", ""))
+	var candidate_assists: Array[int] = []
+	for assist_index in range(PLANET_TARGETS.size()):
+		var assist_name := target_body_name(assist_index)
+		if assist_index == target_index or assist_name == source_body_name:
+			continue
+		candidate_assists.append(assist_index)
+	candidate_assists.sort_custom(func(a: int, b: int) -> bool:
+		var target_radius := maxf(1.0, float(PLANET_TARGETS[target_index].get("radius", 1.0)))
+		var a_distance := absf(log(maxf(1.0, float(PLANET_TARGETS[a].get("radius", 1.0))) / target_radius))
+		var b_distance := absf(log(maxf(1.0, float(PLANET_TARGETS[b].get("radius", 1.0))) / target_radius))
+		return a_distance < b_distance
+	)
+	if candidate_assists.size() > 4:
+		candidate_assists.resize(4)
+	var beam: Array[Dictionary] = [{
+		"position": start_position_components.duplicate(),
+		"velocity": start_velocity,
+		"time": start_time,
+		"departure_delta_v": 0.0,
+		"assist_indices": [],
+		"legs": [],
+		"assists": [],
+		"trajectory": PackedVector2Array()
+	}]
+	var best_plan: Dictionary = {}
+	var best_score := INF
+	var evaluated_candidates := 0
+	var fuel_weight := 1.0 - clampf(speed_priority, 0.0, 1.0)
+	var time_weight := 1.0 - fuel_weight
+	for depth in range(clampi(maximum_assists, 1, 2)):
+		var expanded: Array[Dictionary] = []
+		for node in beam:
+			var node_position: PackedFloat64Array = node.get("position", PackedFloat64Array())
+			var node_velocity: Vector2 = node.get("velocity", Vector2.ZERO)
+			var node_time := float(node.get("time", start_time))
+			var node_delta_v := float(node.get("departure_delta_v", 0.0))
+			var visited: Array = node.get("assist_indices", [])
+			for assist_index in candidate_assists:
+				if visited.has(assist_index):
+					continue
+				var available_delta_v := maximum_delta_v - node_delta_v
+				if available_delta_v <= 1.0:
+					continue
+				var flyby := simulated_transfer_search_precise(node_position, node_velocity, node_time, assist_index, available_delta_v, speed_priority, true, 100000.0, {}, true)
+				evaluated_candidates += 1
+				if not bool(flyby.get("valid", false)):
+					continue
+				var encounter_time := node_time + float(flyby.get("transfer_time", 0.0))
+				var assist_state := _simulated_target_state(assist_index, encounter_time)
+				var assist_components: PackedFloat64Array = assist_state.get("position_components", PackedFloat64Array())
+				var relative_position: Vector2 = flyby.get("arrival_relative_position", Vector2.ZERO)
+				var relative_velocity: Vector2 = flyby.get("arrival_relative_velocity", Vector2.ZERO)
+				if assist_components.size() < 2 or relative_position.length() <= 0.0:
+					continue
+				var closest_altitude := relative_position.length() - float(assist_state.get("radius", 0.0))
+				var safe_altitude := minimum_safe_orbit_altitude(str(assist_state.get("name", "")), float(assist_state.get("radius", 0.0)))
+				if closest_altitude < safe_altitude:
+					continue
+				var encounter_position := PackedFloat64Array([assist_components[0] + relative_position.x, assist_components[1] + relative_position.y])
+				var encounter_velocity: Vector2 = Vector2(assist_state.get("velocity", Vector2.ZERO)) + relative_velocity
+				var leg: Dictionary = {
+					"kind": "ASSIST",
+					"target_index": assist_index,
+					"target_name": str(assist_state.get("name", "")),
+					"departure_delta_v": float(flyby.get("departure_delta_v", 0.0)),
+					"departure_direction": Vector2(flyby.get("departure_direction", Vector2.ZERO)),
+					"transfer_time": float(flyby.get("transfer_time", 0.0)),
+					"encounter_time_seconds": encounter_time,
+					"arrival_relative_position": relative_position,
+					"arrival_relative_velocity": relative_velocity,
+					"closest_approach": relative_position.length(),
+					"trajectory": flyby.get("trajectory", PackedVector2Array())
+				}
+				var next_legs: Array = node.get("legs", []).duplicate(true)
+				next_legs.append(leg)
+				var next_assists: Array = node.get("assists", []).duplicate(true)
+				next_assists.append({
+					"body_name": str(assist_state.get("name", "")),
+					"closest_altitude": closest_altitude,
+					"incoming_speed": relative_velocity.length(),
+					"outgoing_speed": relative_velocity.length(),
+					"encounter_time_seconds": encounter_time
+				})
+				var next_trajectory: PackedVector2Array = node.get("trajectory", PackedVector2Array()).duplicate()
+				for point in flyby.get("trajectory", PackedVector2Array()):
+					next_trajectory.append(point)
+				var next_delta_v := node_delta_v + float(flyby.get("departure_delta_v", 0.0))
+				var next_node: Dictionary = {
+					"position": encounter_position,
+					"velocity": encounter_velocity,
+					"time": encounter_time,
+					"departure_delta_v": next_delta_v,
+					"assist_indices": visited.duplicate() + [assist_index],
+					"legs": next_legs,
+					"assists": next_assists,
+					"trajectory": next_trajectory
+				}
+				expanded.append(next_node)
+				var final_budget := maximum_delta_v - next_delta_v
+				if final_budget <= 1.0:
+					continue
+				var final_leg := simulated_transfer_search_precise(encounter_position, encounter_velocity, encounter_time, target_index, final_budget, speed_priority, true, target_orbit_altitude)
+				evaluated_candidates += 1
+				if not bool(final_leg.get("valid", false)):
+					continue
+				var total_delta_v := next_delta_v + float(final_leg.get("total_delta_v", INF))
+				if total_delta_v > maximum_delta_v:
+					continue
+				var final_encounter_time := encounter_time + float(final_leg.get("transfer_time", 0.0))
+				var final_route_leg: Dictionary = {
+					"kind": "FINAL",
+					"target_index": target_index,
+					"target_name": target_body_name(target_index),
+					"departure_delta_v": float(final_leg.get("departure_delta_v", 0.0)),
+					"departure_direction": Vector2(final_leg.get("departure_direction", Vector2.ZERO)),
+					"transfer_time": float(final_leg.get("transfer_time", 0.0)),
+					"encounter_time_seconds": final_encounter_time,
+					"capture_delta_v": float(final_leg.get("capture_delta_v", 0.0)),
+					"capture_direction": Vector2(final_leg.get("capture_direction", Vector2.ZERO)),
+					"arrival_relative_position": Vector2(final_leg.get("arrival_relative_position", Vector2.ZERO)),
+					"arrival_relative_velocity": Vector2(final_leg.get("arrival_relative_velocity", Vector2.ZERO))
+				}
+				var route_legs: Array = next_legs.duplicate(true)
+				route_legs.append(final_route_leg)
+				var total_time := final_encounter_time - start_time
+				var score := total_delta_v / maxf(1.0, maximum_delta_v) * fuel_weight + total_time / (30.0 * 365.25 * 86400.0) * time_weight
+				if score < best_score:
+					best_score = score
+					var combined_trajectory: PackedVector2Array = next_trajectory.duplicate()
+					for point in final_leg.get("trajectory", PackedVector2Array()):
+						combined_trajectory.append(point)
+					best_plan = {
+						"valid": true,
+						"departure_delta_v": float(route_legs[0].get("departure_delta_v", 0.0)),
+						"departure_direction": Vector2(route_legs[0].get("departure_direction", Vector2.ZERO)),
+						"capture_delta_v": float(final_leg.get("capture_delta_v", 0.0)),
+						"capture_direction": Vector2(final_leg.get("capture_direction", Vector2.ZERO)),
+						"capture_periapsis": float(final_leg.get("capture_periapsis", 0.0)),
+						"capture_apoapsis": float(final_leg.get("capture_apoapsis", 0.0)),
+						"arrival_relative_position": Vector2(final_leg.get("arrival_relative_position", Vector2.ZERO)),
+						"arrival_relative_velocity": Vector2(final_leg.get("arrival_relative_velocity", Vector2.ZERO)),
+						"total_delta_v": total_delta_v,
+						"transfer_time": total_time,
+						"trajectory": combined_trajectory,
+						"route_legs": route_legs,
+					"gravity_assists": next_assists,
+					"route_type": "MULTI_FLYBY",
+					"search_mode": "BOUNDED_GRAVITY_ASSIST",
+					"hierarchical_score": score,
+					"planned_position": Vector2(start_position_components[0], start_position_components[1]),
+					"planned_position_precise": start_position_components.duplicate(),
+					"planned_velocity": start_velocity,
+					"departure_time_seconds": start_time,
+					"search_candidates": evaluated_candidates
+					}
+		if depth + 1 < clampi(maximum_assists, 1, 2):
+			expanded.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				return float(a.get("departure_delta_v", INF)) < float(b.get("departure_delta_v", INF))
+			)
+			if expanded.size() > maxi(1, beam_width):
+				expanded.resize(maxi(1, beam_width))
+			beam = expanded
+			if beam.is_empty():
+				break
+	if best_plan.is_empty():
+		return {"valid": false, "reason": "No bounded one- or two-assist route survived encounter and final-capture checks.", "search_candidates": evaluated_candidates}
+	best_plan["coarse_candidates"] = evaluated_candidates
+	best_plan["refined_candidates"] = 0
+	best_plan["gravity_model"] = "FULL_N_BODY"
+	return best_plan
+
+
 static func _propagate_wait_state(start_position_components: PackedFloat64Array, start_velocity: Vector2, start_time: float, wait_seconds: float) -> Dictionary:
 	if start_position_components.size() < 2 or wait_seconds < 0.0:
 		return {"valid": false, "reason": "Invalid departure state or wait duration."}
