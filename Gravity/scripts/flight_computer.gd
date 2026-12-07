@@ -996,7 +996,7 @@ static func advanced_transfer_search_precise(start_position_components: PackedFl
 	best_plan["gravity_model"] = "FULL_N_BODY"
 	best_plan["gravity_assists"] = _gravity_assist_encounters(best_plan.get("trajectory", PackedVector2Array()), float(best_plan.get("departure_time_seconds", start_time)), float(best_plan.get("transfer_time", 0.0)), target_index)
 	best_plan["route_type"] = "GRAVITY_ASSIST" if not best_plan.gravity_assists.is_empty() else "DIRECT"
-	if target_index >= 0 and (float(best_plan.get("total_delta_v", 0.0)) >= maximum_delta_v * 0.7 or float(best_plan.get("transfer_time", 0.0)) >= 540.0 * 86400.0):
+	if target_index >= 0 and (float(best_plan.get("total_delta_v", 0.0)) >= maximum_delta_v * 0.7 or float(best_plan.get("transfer_time", 0.0)) >= 540.0 * 86400.0 or float(best_plan.get("departure_wait_days", 0.0)) >= 180.0):
 		var multi_flyby := multi_flyby_transfer_search_precise(start_position_components, start_velocity, start_time, target_index, maximum_delta_v, speed_priority, target_orbit_altitude, 2, 2)
 		if bool(multi_flyby.get("valid", false)) and float(multi_flyby.get("hierarchical_score", INF)) < best_score:
 			return multi_flyby
