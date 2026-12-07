@@ -4364,6 +4364,59 @@ func _format_time(value: float) -> String:
 	var total := int(value)
 	return "%02d:%02d:%02d" % [total / 3600, (total / 60) % 60, total % 60]
 
+func _saved_transfer_route_legs(route_legs: Array) -> Array:
+	var saved: Array = []
+	for leg_variant in route_legs:
+		if not leg_variant is Dictionary:
+			continue
+		var leg: Dictionary = leg_variant
+		var departure_direction: Vector2 = leg.get("departure_direction", Vector2.ZERO)
+		var arrival_position: Vector2 = leg.get("arrival_relative_position", Vector2.ZERO)
+		var arrival_velocity: Vector2 = leg.get("arrival_relative_velocity", Vector2.ZERO)
+		var capture_direction: Vector2 = leg.get("capture_direction", Vector2.ZERO)
+		var entry := leg.duplicate(true)
+		entry.erase("departure_direction")
+		entry.erase("arrival_relative_position")
+		entry.erase("arrival_relative_velocity")
+		entry.erase("capture_direction")
+		entry.erase("trajectory")
+		entry["departure_direction_x"] = departure_direction.x
+		entry["departure_direction_y"] = departure_direction.y
+		entry["arrival_position_x"] = arrival_position.x
+		entry["arrival_position_y"] = arrival_position.y
+		entry["arrival_velocity_x"] = arrival_velocity.x
+		entry["arrival_velocity_y"] = arrival_velocity.y
+		entry["capture_direction_x"] = capture_direction.x
+		entry["capture_direction_y"] = capture_direction.y
+		saved.append(entry)
+	return saved
+
+
+func _loaded_transfer_route_legs(saved_route_legs: Variant) -> Array[Dictionary]:
+	var loaded: Array[Dictionary] = []
+	if not saved_route_legs is Array:
+		return loaded
+	for saved_variant in saved_route_legs:
+		if not saved_variant is Dictionary:
+			continue
+		var leg: Dictionary = saved_variant.duplicate(true)
+		for key in ["departure_direction_x", "departure_direction_y", "arrival_position_x", "arrival_position_y", "arrival_velocity_x", "arrival_velocity_y", "capture_direction_x", "capture_direction_y"]:
+			var value: Variant = leg.get(key, 0.0)
+			if not (value is float or value is int) or not is_finite(float(value)):
+				leg.clear()
+				break
+		if leg.is_empty():
+			continue
+		leg["departure_direction"] = Vector2(float(leg.get("departure_direction_x", 0.0)), float(leg.get("departure_direction_y", 0.0)))
+		leg["arrival_relative_position"] = Vector2(float(leg.get("arrival_position_x", 0.0)), float(leg.get("arrival_position_y", 0.0)))
+		leg["arrival_relative_velocity"] = Vector2(float(leg.get("arrival_velocity_x", 0.0)), float(leg.get("arrival_velocity_y", 0.0)))
+		leg["capture_direction"] = Vector2(float(leg.get("capture_direction_x", 0.0)), float(leg.get("capture_direction_y", 0.0)))
+		for key in ["departure_direction_x", "departure_direction_y", "arrival_position_x", "arrival_position_y", "arrival_velocity_x", "arrival_velocity_y", "capture_direction_x", "capture_direction_y"]:
+			leg.erase(key)
+		loaded.append(leg)
+	return loaded
+
+
 func _saved_active_transfer_plan() -> Dictionary:
 	if autopilot_active_transfer_plan.is_empty():
 		return {}
@@ -4379,7 +4432,8 @@ func _saved_active_transfer_plan() -> Dictionary:
 		"arrival_velocity_y": arrival_velocity.y,
 		"capture_delta_v": float(autopilot_active_transfer_plan.get("capture_delta_v", 0.0)),
 		"capture_direction_x": capture_direction.x,
-		"capture_direction_y": capture_direction.y
+		"capture_direction_y": capture_direction.y,
+		"route_legs": _saved_transfer_route_legs(autopilot_transfer_route_legs)
 	}
 
 func _saved_departure_plan() -> Dictionary:
@@ -4401,7 +4455,8 @@ func _saved_departure_plan() -> Dictionary:
 		"departure_direction_x": direction.x,
 		"departure_direction_y": direction.y,
 		"departure_delta_v": float(plan.get("departure_delta_v", 0.0)),
-		"transfer_time": float(plan.get("transfer_time", 0.0))
+		"transfer_time": float(plan.get("transfer_time", 0.0)),
+		"route_legs": _saved_transfer_route_legs(plan.get("route_legs", []))
 	}
 
 func _saved_manual_flight_plan() -> Dictionary:
@@ -4480,6 +4535,7 @@ func get_save_data() -> Dictionary:
 		"autopilot_transfer_duration": autopilot_transfer_duration,
 		"autopilot_departure_plan": _saved_departure_plan(),
 		"autopilot_active_transfer_plan": _saved_active_transfer_plan(),
+		"autopilot_transfer_route_leg_index": autopilot_transfer_route_leg_index,
 		"autopilot_speed_priority": autopilot_speed_priority,
 		"autopilot_safety_margin": autopilot_safety_margin,
 		"autopilot_transfer_direction": autopilot_transfer_direction,
@@ -4705,6 +4761,8 @@ func load_save_data(data: Dictionary) -> bool:
 				"capture_delta_v": float(saved_active_plan.capture_delta_v),
 				"capture_direction": Vector2(float(saved_active_plan.capture_direction_x), float(saved_active_plan.capture_direction_y))
 			}
+			autopilot_transfer_route_legs = _loaded_transfer_route_legs(saved_active_plan.get("route_legs", []))
+			autopilot_transfer_route_leg_index = clampi(int(data.get("autopilot_transfer_route_leg_index", 0)), 0, autopilot_transfer_route_legs.size())
 	var saved_departure_plan: Variant = data.get("autopilot_departure_plan", {})
 	if saved_departure_plan is Dictionary and not saved_departure_plan.is_empty():
 		var departure_plan_valid := true
@@ -4724,7 +4782,8 @@ func load_save_data(data: Dictionary) -> bool:
 				"planned_velocity": Vector2(float(saved_departure_plan.planned_velocity_x), float(saved_departure_plan.planned_velocity_y)),
 				"departure_direction": Vector2(float(saved_departure_plan.departure_direction_x), float(saved_departure_plan.departure_direction_y)),
 				"departure_delta_v": float(saved_departure_plan.departure_delta_v),
-				"transfer_time": float(saved_departure_plan.transfer_time)
+				"transfer_time": float(saved_departure_plan.transfer_time),
+				"route_legs": _loaded_transfer_route_legs(saved_departure_plan.get("route_legs", []))
 			}
 	autopilot_speed_priority = clampf(float(data.get("autopilot_speed_priority", 0.35)), 0.0, 1.0)
 	autopilot_safety_margin = clampf(float(data.get("autopilot_safety_margin", 0.10)), 0.0, 0.4)
