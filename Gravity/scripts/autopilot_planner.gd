@@ -600,7 +600,7 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 	if world_position.size() < 2 or body_name.is_empty():
 		return {"valid": false, "reason": "The launch state is incomplete."}
 	var destination_is_local := destination_index == -2 or FlightComputer.target_body_name(destination_index) == body_name
-	var destination_is_local_transfer := destination_index == -1 or FlightComputer.target_host_name(destination_index) == body_name
+	var destination_is_local_transfer := FlightComputer.target_host_name(destination_index) == body_name and not destination_is_local
 	var ascent_plan: Dictionary
 	if bool(existing_ascent_plan.get("valid", false)):
 		ascent_plan = existing_ascent_plan.duplicate(true)
