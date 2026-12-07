@@ -17,6 +17,9 @@ func _initialize() -> void:
 	var first_satellite_id := int(first_satellite_target.get("id", -1))
 	assert(first_satellite_id >= FlightComputer.SATELLITE_TARGET_INDEX_BASE)
 	assert(FlightComputer.target_body_name(first_satellite_id) == str(first_satellite_target.get("name", "")))
+	assert(FlightComputer.target_host_name(-1) == "Earth")
+	assert(FlightComputer.target_host_name(-2) == "Earth")
+	assert(FlightComputer.target_host_name(first_satellite_id) == str(first_satellite_target.get("host_name", "")))
 	var modded_planets := PlanetarySystem.get_planet_catalog()
 	for planet_index in range(modded_planets.size()):
 		if str(modded_planets[planet_index].get("name", "")) == "Earth":
