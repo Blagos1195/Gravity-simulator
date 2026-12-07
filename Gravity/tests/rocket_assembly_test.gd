@@ -184,10 +184,10 @@ func _initialize() -> void:
 	var rcs_stage := RocketAssembly.add_component(assembled, "rcs_thruster_block")
 	assert(is_equal_approx(RocketDesign.stage_rcs_propellant_capacity(rcs_stage), 0.0))
 	rcs_stage = RocketAssembly.add_component(rcs_stage, "rcs_propellant_tank")
-	var rcs_tank_definition := RocketAssembly.component_definition("rcs_propellant_tank")
-	var rcs_thruster_definition := RocketAssembly.component_definition("rcs_thruster_block")
-	assert(is_equal_approx(RocketDesign.stage_rcs_propellant_capacity(rcs_stage), float(rcs_tank_definition.get("rcs_propellant_capacity", 0.0))))
-	assert(is_equal_approx(float(rcs_stage.rcs_thrust), float(rcs_thruster_definition.get("rcs_thrust", 0.0))))
+	var added_rcs_tank_definition := RocketAssembly.component_definition("rcs_propellant_tank")
+	var added_rcs_thruster_definition := RocketAssembly.component_definition("rcs_thruster_block")
+	assert(is_equal_approx(RocketDesign.stage_rcs_propellant_capacity(rcs_stage), float(added_rcs_tank_definition.get("rcs_propellant_capacity", 0.0))))
+	assert(is_equal_approx(float(rcs_stage.rcs_thrust), float(added_rcs_thruster_definition.get("rcs_thrust", 0.0))))
 	var rcs_attitude_design := RocketDesign.create_default()
 	rcs_attitude_design["stages"][0] = rcs_stage
 	simulation.set_rocket_design(rcs_attitude_design)
@@ -411,7 +411,7 @@ func _initialize() -> void:
 	var rcs_tank_definition := RocketAssembly.component_definition("rcs_propellant_tank")
 	assert(not rcs_tank_definition.is_empty() and str(rcs_tank_definition.get("kind", "")) == "tank", "Standalone RCS propellant tank is missing from the builder")
 	var rcs_tank_stage := RocketAssembly.add_component(assembled, "rcs_propellant_tank")
-	assert(is_equal_approx(RocketDesign.stage_rcs_propellant_capacity(rcs_tank_stage), RocketDesign.stage_rcs_propellant_capacity(assembled) + 1000.0), "Standalone RCS tank capacity was not included in the stage")
+	assert(is_equal_approx(RocketDesign.stage_rcs_propellant_capacity(rcs_tank_stage), RocketDesign.stage_rcs_propellant_capacity(assembled) + float(rcs_tank_definition.get("rcs_propellant_capacity", 0.0))), "Standalone RCS tank capacity was not included in the stage")
 
 	var mirrored_booster_stage := RocketAssembly.add_component(assembled, "solid_booster_pair", "radial", true, -1)
 	assert(not mirrored_booster_stage.is_empty())
