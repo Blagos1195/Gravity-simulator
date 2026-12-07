@@ -1098,8 +1098,7 @@ static func multi_flyby_transfer_search_precise(start_position_components: Packe
 				next_assists.append({
 					"body_name": str(assist_state.get("name", "")),
 					"closest_altitude": closest_altitude,
-					"incoming_speed": relative_velocity.length(),
-					"outgoing_speed": relative_velocity.length(),
+					"relative_speed_at_encounter": relative_velocity.length(),
 					"encounter_time_seconds": encounter_time
 				})
 				var next_trajectory: PackedVector2Array = node.get("trajectory", PackedVector2Array()).duplicate()
