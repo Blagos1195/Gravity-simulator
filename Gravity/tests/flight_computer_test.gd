@@ -145,6 +145,24 @@ func _initialize() -> void:
 	assert(float(landing_plan.get("fuel_remaining_percent", -1.0)) >= 0.0)
 	assert(int(landing_plan.get("search_candidates", 0)) == 36)
 	assert(landing_plan.get("trajectory", PackedVector2Array()).size() > 1)
+	var impossible_landing_profile: Array[Dictionary] = [{
+		"sea_level_thrust": 10000.0,
+		"vacuum_thrust": 10000.0,
+		"flow": 1.0,
+		"fuel": 10000.0,
+		"dry_mass": 15000.0
+	}]
+	var impossible_landing := AutopilotPlanner.optimize_landing_trajectory(
+		Vector2(FlightComputer.EARTH_RADIUS + 10000.0, 0.0),
+		Vector2(-150.0, 0.0),
+		"Earth",
+		FlightComputer.EARTH_RADIUS,
+		PlanetarySystem.EARTH_MASS,
+		PlanetarySystem.planetary_rotation_rate("Earth"),
+		impossible_landing_profile,
+		35000.0
+	)
+	assert(not bool(impossible_landing.get("valid", false)), "Landing optimiser accepted a vehicle without enough thrust or propellant.")
 	var recovery_position := Vector2(target_radius, 0.0)
 	var recovery_velocity := Vector2(0.0, FlightComputer.circular_orbit_speed(target_radius) * 1.5)
 	assert(not bool(FlightComputer.orbital_state(recovery_position, recovery_velocity).get("bound", true)))
