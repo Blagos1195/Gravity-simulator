@@ -50,6 +50,14 @@ class CircularisationPlanWorker extends RefCounted:
 		return {"request_id": request_id, "plan": plan}
 
 
+class LandingPlanWorker extends RefCounted:
+	const AutopilotPlanner = preload("res://scripts/autopilot_planner.gd")
+
+	func calculate(request_id: int, position_snapshot: Vector2, velocity_snapshot: Vector2, body_name_snapshot: String, body_radius_snapshot: float, body_mass_snapshot: float, rotation_rate_snapshot: float, stage_profile_snapshot: Array[Dictionary], mass_snapshot: float) -> Dictionary:
+		var plan := AutopilotPlanner.optimize_landing_trajectory(position_snapshot, velocity_snapshot, body_name_snapshot, body_radius_snapshot, body_mass_snapshot, rotation_rate_snapshot, stage_profile_snapshot, mass_snapshot)
+		return {"request_id": request_id, "plan": plan}
+
+
 class AscentPlanWorker extends RefCounted:
 	const AutopilotPlanner = preload("res://scripts/autopilot_planner.gd")
 
@@ -116,6 +124,10 @@ var guidance_enabled := false
 var autopilot_enabled := false
 var autopilot_target_altitude := 200000.0
 var autopilot_target_mode := "ORBIT"
+var autopilot_landing_plan: Dictionary = {}
+var autopilot_landing_thread: Thread
+var autopilot_landing_worker: LandingPlanWorker
+var autopilot_landing_request_id := 0
 var autopilot_planet_index := -1
 var autopilot_burn_remaining := 0.0
 var autopilot_apsis_correction_armed := true
@@ -2481,6 +2493,8 @@ func _exit_tree() -> void:
 		autopilot_circularisation_thread.wait_to_finish()
 	if autopilot_ascent_thread != null and autopilot_ascent_thread.is_started():
 		autopilot_ascent_thread.wait_to_finish()
+	if autopilot_landing_thread != null and autopilot_landing_thread.is_started():
+		autopilot_landing_thread.wait_to_finish()
 
 func _planner_stage_resource_amount(profile_stage_index: int, resource_type: String) -> float:
 	if resource_type == "liquid_propellant":
@@ -2496,16 +2510,50 @@ func _planner_stage_resource_amount(profile_stage_index: int, resource_type: Str
 	return total
 
 
-func _start_autopilot_ascent_search(guidance_body: Dictionary, position_snapshot: Vector2, velocity_snapshot: Vector2, existing_ascent_plan: Dictionary = {}) -> void:
-	if existing_ascent_plan.is_empty():
-		autopilot_resource_override_accepted = false
-	autopilot_ascent_max_altitude = maxf(0.0, position_snapshot.length() - float(guidance_body.get("radius", 0.0)))
-	if autopilot_ascent_thread != null and autopilot_ascent_thread.is_started():
-		if autopilot_ascent_thread.is_alive():
+func _start_autopilot_landing_search(target_state: Dictionary) -> void:
+	if autopilot_landing_thread != null and autopilot_landing_thread.is_started():
+		if autopilot_landing_thread.is_alive():
 			return
-		autopilot_ascent_thread.wait_to_finish()
-		autopilot_ascent_thread = null
-		autopilot_ascent_worker = null
+		autopilot_landing_thread.wait_to_finish()
+		autopilot_landing_thread = null
+		autopilot_landing_worker = null
+	var stage_profile := _build_autopilot_stage_profile()
+	if stage_profile.is_empty():
+		_fail_autopilot("LANDING PLANNER HAS NO REMAINING STAGES")
+		return
+	var body_name := str(target_state.get("name", ""))
+	var relative_position := _relative_position_to_body(target_state)
+	var relative_velocity: Vector2 = velocity - Vector2(target_state.get("velocity", Vector2.ZERO))
+	autopilot_landing_request_id += 1
+	autopilot_landing_worker = LandingPlanWorker.new()
+	autopilot_landing_thread = Thread.new()
+	var start_error := autopilot_landing_thread.start(Callable(autopilot_landing_worker, "calculate").bind(autopilot_landing_request_id, relative_position, relative_velocity, body_name, float(target_state.get("radius", 0.0)), float(target_state.get("mass", 0.0)), float(target_state.get("rotation_rate", 0.0)), stage_profile, _current_vehicle_mass()), Thread.PRIORITY_LOW)
+	if start_error != OK:
+		autopilot_landing_thread = null
+		autopilot_landing_worker = null
+		_fail_autopilot("LANDING PLANNER COULD NOT START")
+		return
+	status_message = "AUTOPILOT  •  CALCULATING POWERED LANDING TRAJECTORY"
+
+
+func _poll_autopilot_landing_search() -> bool:
+	if autopilot_landing_thread == null or autopilot_landing_thread.is_alive():
+		return false
+	var result: Dictionary = autopilot_landing_thread.wait_to_finish()
+	autopilot_landing_thread = null
+	autopilot_landing_worker = null
+	if int(result.get("request_id", -1)) != autopilot_landing_request_id:
+		return false
+	var plan: Dictionary = result.get("plan", {})
+	if not bool(plan.get("valid", false)):
+		_fail_autopilot(str(plan.get("reason", "No safe powered landing trajectory was found.")))
+		return false
+	autopilot_landing_plan = plan.duplicate(true)
+	status_message = "PREDICTIVE LANDING PLAN READY  •  %.1f M/S TOUCHDOWN  •  %.1f%% FUEL REMAINING" % [float(plan.get("touchdown_speed", INF)), float(plan.get("fuel_remaining_percent", 0.0))]
+	return true
+
+
+func _build_autopilot_stage_profile() -> Array[Dictionary]:
 	var stage_profile: Array[Dictionary] = []
 	for profile_stage_index in range(stage_index, rocket_stages.size()):
 		var profile_stage: Dictionary = rocket_stages[profile_stage_index]
@@ -2575,6 +2623,20 @@ func _start_autopilot_ascent_search(guidance_body: Dictionary, position_snapshot
 			"gimbal_limit_deg": maximum_gimbal_angle,
 			"dry_mass": RocketDesign.stage_total_dry_mass(profile_stage)
 		})
+	return stage_profile
+
+
+func _start_autopilot_ascent_search(guidance_body: Dictionary, position_snapshot: Vector2, velocity_snapshot: Vector2, existing_ascent_plan: Dictionary = {}) -> void:
+	if existing_ascent_plan.is_empty():
+		autopilot_resource_override_accepted = false
+	autopilot_ascent_max_altitude = maxf(0.0, position_snapshot.length() - float(guidance_body.get("radius", 0.0)))
+	if autopilot_ascent_thread != null and autopilot_ascent_thread.is_started():
+		if autopilot_ascent_thread.is_alive():
+			return
+		autopilot_ascent_thread.wait_to_finish()
+		autopilot_ascent_thread = null
+		autopilot_ascent_worker = null
+	var stage_profile := _build_autopilot_stage_profile()
 	if stage_profile.is_empty():
 		_fail_autopilot("ASCENT PLANNER HAS NO REMAINING STAGES")
 		return
