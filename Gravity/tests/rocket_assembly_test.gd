@@ -209,7 +209,12 @@ func _initialize() -> void:
 	module_design["stages"][1] = upper_stage_without_port
 	simulation.set_rocket_design(module_design)
 	assert(not simulation.stage_separation_is_dockable_module(), "A module should not detach as dockable without ports on both sides")
-	var upper_stage_without_rcs := RocketAssembly.remove_component(port_stage.duplicate(true), 3)
+	var rcs_thruster_index := -1
+	for component_index in range(port_stage.components.size()):
+		if str(port_stage.components[component_index].get("id", "")) == "rcs_thruster_block":
+			rcs_thruster_index = component_index
+	assert(rcs_thruster_index >= 0)
+	var upper_stage_without_rcs := RocketAssembly.remove_component(port_stage.duplicate(true), rcs_thruster_index)
 	module_design["stages"][1] = upper_stage_without_rcs
 	simulation.set_rocket_design(module_design)
 	assert(not simulation.stage_separation_is_dockable_module(), "A detached module without RCS should not be dockable")
