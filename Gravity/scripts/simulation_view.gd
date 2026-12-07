@@ -120,6 +120,7 @@ var autopilot_landing_plan: Dictionary = {}
 var autopilot_landing_thread: Thread
 var autopilot_landing_worker: LandingPlanWorker
 var autopilot_landing_request_id := 0
+var autopilot_landing_context: Dictionary = {}
 var autopilot_planet_index := -1
 var autopilot_burn_remaining := 0.0
 var autopilot_apsis_correction_armed := true
@@ -2518,6 +2519,7 @@ func _start_autopilot_landing_search(target_state: Dictionary) -> void:
 	var body_name := str(target_state.get("name", ""))
 	var relative_position := _relative_position_to_body(target_state)
 	var relative_velocity: Vector2 = velocity - Vector2(target_state.get("velocity", Vector2.ZERO))
+	autopilot_landing_context = {"body_name": body_name, "position": relative_position, "velocity": relative_velocity}
 	autopilot_landing_request_id += 1
 	autopilot_landing_worker = LandingPlanWorker.new()
 	autopilot_landing_thread = Thread.new()
@@ -2537,12 +2539,23 @@ func _poll_autopilot_landing_search() -> bool:
 	autopilot_landing_thread = null
 	autopilot_landing_worker = null
 	if int(result.get("request_id", -1)) != autopilot_landing_request_id:
+		autopilot_landing_context.clear()
+		return false
+	var target_state := _autopilot_target_state()
+	var current_position := _relative_position_to_body(target_state)
+	var current_velocity: Vector2 = velocity - Vector2(target_state.get("velocity", Vector2.ZERO))
+	var planned_position: Vector2 = autopilot_landing_context.get("position", current_position)
+	var planned_velocity: Vector2 = autopilot_landing_context.get("velocity", current_velocity)
+	if str(target_state.get("name", "")) != str(autopilot_landing_context.get("body_name", "")) or current_position.distance_to(planned_position) > 5000.0 or current_velocity.distance_to(planned_velocity) > 200.0:
+		autopilot_landing_context.clear()
+		_start_autopilot_landing_search(target_state)
 		return false
 	var plan: Dictionary = result.get("plan", {})
 	if not bool(plan.get("valid", false)):
 		_fail_autopilot(str(plan.get("reason", "No safe powered landing trajectory was found.")))
 		return false
 	autopilot_landing_plan = plan.duplicate(true)
+	autopilot_landing_context.clear()
 	status_message = "PREDICTIVE LANDING PLAN READY  •  %.1f M/S TOUCHDOWN  •  %.1f%% FUEL REMAINING" % [float(plan.get("touchdown_speed", INF)), float(plan.get("fuel_remaining_percent", 0.0))]
 	return true
 
