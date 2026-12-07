@@ -1037,12 +1037,42 @@ static func multi_flyby_transfer_search_precise(start_position_components: Packe
 		"position": start_position_components.duplicate(),
 		"velocity": start_velocity,
 		"time": start_time,
+		"departure_time": start_time,
+		"departure_wait_days": 0.0,
+		"departure_position": Vector2(start_position_components[0], start_position_components[1]),
+		"departure_position_precise": start_position_components.duplicate(),
+		"departure_velocity": start_velocity,
 		"departure_delta_v": 0.0,
 		"assist_indices": [],
 		"legs": [],
 		"assists": [],
 		"trajectory": PackedVector2Array()
 	}]
+	if not source_body_name.is_empty():
+		for wait_days in [90.0, 270.0]:
+			var wait_state := _propagate_wait_state(start_position_components, start_velocity, start_time, wait_days * 86400.0)
+			if not bool(wait_state.get("valid", false)):
+				continue
+			var waited_position: PackedFloat64Array = wait_state.get("position_components", PackedFloat64Array())
+			var waited_velocity: Vector2 = wait_state.get("velocity", Vector2.ZERO)
+			var waited_time := start_time + wait_days * 86400.0
+			if not _has_safe_parking_orbit_at(waited_position, waited_velocity, waited_time, source_body_name):
+				continue
+			beam.append({
+				"position": waited_position.duplicate(),
+				"velocity": waited_velocity,
+				"time": waited_time,
+				"departure_time": waited_time,
+				"departure_wait_days": wait_days,
+				"departure_position": Vector2(waited_position[0], waited_position[1]),
+				"departure_position_precise": waited_position.duplicate(),
+				"departure_velocity": waited_velocity,
+				"departure_delta_v": 0.0,
+				"assist_indices": [],
+				"legs": [],
+				"assists": [],
+				"trajectory": PackedVector2Array()
+			})
 	var best_plan: Dictionary = {}
 	var best_score := INF
 	var evaluated_candidates := 0
@@ -1109,6 +1139,11 @@ static func multi_flyby_transfer_search_precise(start_position_components: Packe
 					"position": encounter_position,
 					"velocity": encounter_velocity,
 					"time": encounter_time,
+					"departure_time": float(node.get("departure_time", start_time)),
+					"departure_wait_days": float(node.get("departure_wait_days", 0.0)),
+					"departure_position": Vector2(node.get("departure_position", Vector2(start_position_components[0], start_position_components[1]))),
+					"departure_position_precise": node.get("departure_position_precise", start_position_components).duplicate(),
+					"departure_velocity": Vector2(node.get("departure_velocity", start_velocity)),
 					"departure_delta_v": next_delta_v,
 					"assist_indices": visited.duplicate() + [assist_index],
 					"legs": next_legs,
@@ -1142,8 +1177,9 @@ static func multi_flyby_transfer_search_precise(start_position_components: Packe
 				}
 				var route_legs: Array = next_legs.duplicate(true)
 				route_legs.append(final_route_leg)
-				var total_time := final_encounter_time - start_time
-				var score := total_delta_v / maxf(1.0, maximum_delta_v) * fuel_weight + total_time / (30.0 * 365.25 * 86400.0) * time_weight
+				var total_time := final_encounter_time - float(node.get("departure_time", start_time))
+				var wait_seconds := maxf(0.0, float(node.get("departure_wait_days", 0.0))) * 86400.0
+				var score := total_delta_v / maxf(1.0, maximum_delta_v) * fuel_weight + (wait_seconds + total_time) / (30.0 * 365.25 * 86400.0) * time_weight
 				if score < best_score:
 					best_score = score
 					var combined_trajectory: PackedVector2Array = next_trajectory.duplicate()
@@ -1167,10 +1203,11 @@ static func multi_flyby_transfer_search_precise(start_position_components: Packe
 					"route_type": "MULTI_FLYBY",
 					"search_mode": "BOUNDED_GRAVITY_ASSIST",
 					"hierarchical_score": score,
-					"planned_position": Vector2(start_position_components[0], start_position_components[1]),
-					"planned_position_precise": start_position_components.duplicate(),
-					"planned_velocity": start_velocity,
-					"departure_time_seconds": start_time,
+					"planned_position": Vector2(node.get("departure_position", Vector2(start_position_components[0], start_position_components[1]))),
+					"planned_position_precise": node.get("departure_position_precise", start_position_components).duplicate(),
+					"planned_velocity": Vector2(node.get("departure_velocity", start_velocity)),
+					"departure_time_seconds": float(node.get("departure_time", start_time)),
+					"departure_wait_days": float(node.get("departure_wait_days", 0.0)),
 					"search_candidates": evaluated_candidates
 					}
 		if depth + 1 < clampi(maximum_assists, 1, 2):
