@@ -146,6 +146,10 @@ var autopilot_circularisation_target_periapsis := 0.0
 var autopilot_circularisation_target_apoapsis := 0.0
 var autopilot_circularisation_best_orbit_error := INF
 var autopilot_circularisation_stagnant_steps := 0
+var autopilot_circularisation_predicted_periapsis := 0.0
+var autopilot_circularisation_predicted_apoapsis := INF
+var autopilot_circularisation_predicted_duration := 0.0
+var autopilot_circularisation_predicted_delta_v := 0.0
 var autopilot_planning_started_usec := 0
 var autopilot_ascent_started_at := 0.0
 var autopilot_ascent_max_altitude := 0.0
@@ -2745,6 +2749,10 @@ func _poll_autopilot_circularisation_search() -> void:
 		autopilot_phase = "CIRCULARISE"
 		return
 	var plan: Dictionary = result.get("plan", {})
+	autopilot_circularisation_predicted_periapsis = float(plan.get("predicted_periapsis", 0.0))
+	autopilot_circularisation_predicted_apoapsis = float(plan.get("predicted_apoapsis", INF))
+	autopilot_circularisation_predicted_duration = float(plan.get("duration", 0.0))
+	autopilot_circularisation_predicted_delta_v = float(plan.get("delta_v", 0.0))
 	if not bool(plan.get("valid", false)) or float(plan.get("duration", 0.0)) <= 0.0001:
 		_fail_autopilot("NO FEASIBLE FINITE CIRCULARISATION BURN  •  " + str(plan.get("reason", "The available engine cannot complete the planned orbit correction.")))
 		return
