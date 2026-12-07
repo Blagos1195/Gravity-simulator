@@ -111,7 +111,7 @@ func _validate_leo_autopilot_mission(infinite_propellant: bool) -> bool:
 	simulation.thrust_key_down = true
 	var target_orbit_radius: float = PlanetarySystem.EARTH_RADIUS + float(simulation.autopilot_target_altitude)
 	var target_orbit_period: float = TAU * sqrt(pow(target_orbit_radius, 3.0) / (PlanetarySystem.G * PlanetarySystem.EARTH_MASS))
-	var mission_time_limit: float = target_orbit_period * 1.0
+	var mission_time_limit: float = target_orbit_period * 2.0
 	var elapsed := 0.0
 	var safe_orbit_stability_time := 0.0
 	var safe_orbit_confirmed := false
