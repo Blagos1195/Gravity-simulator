@@ -596,6 +596,135 @@ static func _remaining_profile(stage_profile: Array[Dictionary], remaining_fuel:
 	return result
 
 
+static func optimize_landing_trajectory(position: Vector2, velocity: Vector2, body_name: String, body_radius: float, body_mass: float, rotation_rate: float, stage_profile: Array[Dictionary], initial_mass: float, maximum_flight_time: float = 7200.0, touchdown_speed_limit: float = 8.0) -> Dictionary:
+	if position.length() <= body_radius or body_radius <= 0.0 or body_mass <= 0.0 or initial_mass <= 0.0 or stage_profile.is_empty():
+		return {"valid": false, "reason": "Landing state or vehicle resources are invalid."}
+	var best_plan: Dictionary = {}
+	var best_score := INF
+	var response_times := [6.0, 10.0, 16.0, 24.0]
+	var tangential_response_times := [30.0, 60.0, 120.0]
+	var descent_speed_limits := [15.0, 30.0, 45.0]
+	var candidate_count := 0
+	var rejected_fuel := 0
+	var rejected_impact := 0
+	for response_time in response_times:
+		for tangential_response_time in tangential_response_times:
+			for descent_speed_limit in descent_speed_limits:
+				candidate_count += 1
+				var candidate_position := position
+				var candidate_velocity := velocity
+				var candidate_mass := initial_mass
+				var remaining_resources := _initial_resource_state(stage_profile)
+				var active_stage := 0
+				var elapsed := 0.0
+				var trajectory := PackedVector2Array([candidate_position])
+				var fuel_used := 0.0
+				var touchdown_speed := INF
+				var landed := false
+				var failed_for_fuel := false
+				while elapsed < maximum_flight_time:
+					var altitude := candidate_position.length() - body_radius
+					if altitude <= 0.0:
+						var ground_tangent := Vector2(-candidate_position.normalized().y, candidate_position.normalized().x)
+						var ground_velocity := candidate_velocity - ground_tangent * rotation_rate * body_radius
+					touchdown_speed = ground_velocity.length()
+						landed = true
+						break
+					if active_stage >= stage_profile.size():
+						failed_for_fuel = true
+						break
+					var step_size := 0.25 if altitude < 10000.0 else (1.0 if altitude < 100000.0 else 2.0)
+					var radial := candidate_position.normalized()
+					var tangent := Vector2(-radial.y, radial.x)
+					var distance := maxf(body_radius, candidate_position.length())
+					var gravity := PlanetarySystem.G * body_mass / (distance * distance)
+					var radial_speed := candidate_velocity.dot(radial)
+					var tangential_speed := candidate_velocity.dot(tangent)
+					var target_radial_speed := -minf(float(descent_speed_limit), sqrt(2.0 * gravity * maxf(0.0, altitude)))
+					var radial_acceleration := gravity + (target_radial_speed - radial_speed) / float(response_time)
+					var tangential_acceleration := -tangential_speed / float(tangential_response_time)
+					var requested_acceleration := radial * radial_acceleration + tangent * tangential_acceleration
+					var density := PlanetarySystem.atmospheric_density(altitude) if body_name == "Earth" else PlanetarySystem.planetary_atmosphere_density(body_name, altitude)
+					var temperature := PlanetarySystem.atmospheric_temperature(altitude) if body_name == "Earth" else PlanetarySystem.planetary_atmosphere_temperature(body_name)
+					var gas_constant := PlanetarySystem.earth_atmosphere_gas_constant() if body_name == "Earth" else PlanetarySystem.planetary_atmosphere_gas_constant(body_name)
+					var pressure_ratio := clampf(density * gas_constant * temperature / 101325.0, 0.0, 1.0)
+					var stage: Dictionary = stage_profile[active_stage]
+					var stage_resources: Array = remaining_resources[active_stage]
+					var engine_state := _active_stage_engine_state(stage, stage_resources, pressure_ratio)
+					var available_thrust := maxf(0.0, float(engine_state.get("thrust", 0.0)))
+					var available_acceleration := available_thrust / maxf(1.0, candidate_mass)
+					if available_thrust <= 0.0 or float(engine_state.get("flow", 0.0)) <= 0.0:
+						candidate_mass -= maxf(0.0, float(stage.get("dry_mass", 0.0)))
+						active_stage += 1
+						continue
+					var throttle := clampf(requested_acceleration.length() / maxf(0.001, available_acceleration), 0.0, 1.0)
+					var thrust_direction := requested_acceleration.normalized() if requested_acceleration.length_squared() > 0.000001 else radial
+					var atmosphere_velocity := tangent * rotation_rate * distance
+					var relative_velocity := candidate_velocity - atmosphere_velocity
+					var drag_acceleration := Vector2.ZERO
+					if density > 0.0 and relative_velocity.length() > 0.01:
+						drag_acceleration = -relative_velocity.normalized() * (0.5 * density * relative_velocity.length_squared() * 0.35 * 0.45 / maxf(1.0, candidate_mass))
+					var acceleration := -radial * gravity + drag_acceleration + thrust_direction * (available_acceleration * throttle)
+					var half_velocity := candidate_velocity + acceleration * step_size * 0.5
+					var half_position := candidate_position + half_velocity * step_size * 0.5
+					var half_altitude := maxf(0.0, half_position.length() - body_radius)
+					var half_density := PlanetarySystem.atmospheric_density(half_altitude) if body_name == "Earth" else PlanetarySystem.planetary_atmosphere_density(body_name, half_altitude)
+					var half_radial := half_position.normalized()
+					var half_tangent := Vector2(-half_radial.y, half_radial.x)
+					var half_relative_velocity := half_velocity - half_tangent * rotation_rate * half_position.length()
+					var half_drag := Vector2.ZERO
+					if half_density > 0.0 and half_relative_velocity.length() > 0.01:
+						half_drag = -half_relative_velocity.normalized() * (0.5 * half_density * half_relative_velocity.length_squared() * 0.35 * 0.45 / maxf(1.0, candidate_mass))
+					var half_gravity := PlanetarySystem.G * body_mass / pow(maxf(body_radius, half_position.length()), 2.0)
+					var final_acceleration := -half_radial * half_gravity + half_drag + thrust_direction * (available_acceleration * throttle)
+					candidate_velocity += final_acceleration * step_size
+					candidate_position += candidate_velocity * step_size
+					var consumed_fuel := float(engine_state.get("flow", 0.0)) * throttle * step_size
+					remaining_resources[active_stage] = _consume_stage_resources(stage, stage_resources, throttle * step_size)
+					candidate_mass = maxf(1.0, candidate_mass - consumed_fuel)
+					fuel_used += consumed_fuel
+					elapsed += step_size
+					if int(elapsed / 10.0) > int((elapsed - step_size) / 10.0):
+						trajectory.append(candidate_position)
+					if _stage_remaining_fuel(stage, remaining_resources[active_stage]) <= 0.000001:
+						candidate_mass -= maxf(0.0, float(stage.get("dry_mass", 0.0)))
+						active_stage += 1
+				if candidate_mass <= 0.0:
+					failed_for_fuel = true
+					break
+			if not landed:
+				if failed_for_fuel:
+					rejected_fuel += 1
+				continue
+				continue
+			if touchdown_speed > touchdown_speed_limit:
+				rejected_impact += 1
+				continue
+			var fuel_fraction := fuel_used / maxf(1.0, _sum_profile_fuel(stage_profile))
+			var score := fuel_fraction + elapsed / maxf(1.0, maximum_flight_time) * 0.05 + touchdown_speed / maxf(0.1, touchdown_speed_limit) * 0.1
+			if score >= best_score:
+				continue
+			best_score = score
+			trajectory.append(candidate_position)
+			best_plan = {
+				"valid": true,
+				"response_time": float(response_time),
+				"tangential_response_time": float(tangential_response_time),
+				"maximum_descent_speed": float(descent_speed_limit),
+				"touchdown_speed": touchdown_speed,
+				"fuel_used": fuel_used,
+				"fuel_remaining_percent": clampf(100.0 * (1.0 - fuel_fraction), 0.0, 100.0),
+				"duration": elapsed,
+				"trajectory": trajectory,
+				"search_candidates": candidate_count,
+				"gravity_model": "LOCAL_BODY",
+				"atmosphere_model": "BODY_PROFILE"
+			}
+	if best_plan.is_empty():
+		return {"valid": false, "reason": "No candidate reached the surface within the touchdown speed and propellant limits.", "search_candidates": candidate_count, "rejected_fuel": rejected_fuel, "rejected_impact": rejected_impact}
+	return best_plan
+
+
 static func plan_mission(local_position: Vector2, local_velocity: Vector2, world_position: PackedFloat64Array, world_velocity: Vector2, start_time: float, body_name: String, body_radius: float, mu: float, rotation_rate: float, target_altitude: float, stage_profile: Array[Dictionary], initial_mass: float, minimum_safe_altitude: float, destination_index: int, destination_altitude: float, speed_priority: float, safety_margin: float, rcs_available: float, rcs_capacity: float, rcs_rotation_flow: float, initial_rotation_angle: float, initial_angular_velocity: float, existing_ascent_plan: Dictionary = {}) -> Dictionary:
 	if world_position.size() < 2 or body_name.is_empty():
 		return {"valid": false, "reason": "The launch state is incomplete."}
