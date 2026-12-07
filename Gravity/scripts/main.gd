@@ -4094,6 +4094,8 @@ func _show_autopilot_panel() -> void:
 		sim.autopilot_complete = false
 		sim.autopilot_target_mode = "LAND"
 		sim.autopilot_planet_index = planet_index
+		sim.autopilot_landing_request_id += 1
+		sim.autopilot_landing_plan.clear()
 		sim.autopilot_phase = "LANDING_DESCENT"
 		sim.autopilot_burn_remaining = 0.0
 		sim.autopilot_burn_direction = Vector2.ZERO
