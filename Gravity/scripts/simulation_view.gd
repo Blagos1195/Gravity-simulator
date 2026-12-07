@@ -24,8 +24,14 @@ const MAX_PHYSICS_STEPS_PER_FRAME := 4000
 class TransferPlanWorker extends RefCounted:
 	const FlightComputer = preload("res://scripts/flight_computer.gd")
 
-	func calculate(request_id: int, position_snapshot: PackedFloat64Array, velocity_snapshot: Vector2, time_snapshot: float, target_snapshot: int, available_delta_v: float, speed_priority_snapshot: float, altitude_snapshot: float) -> Dictionary:
-		var transfer_plan := FlightComputer.advanced_transfer_search_precise(position_snapshot, velocity_snapshot, time_snapshot, target_snapshot, available_delta_v, speed_priority_snapshot, altitude_snapshot, 540, 30, 4)
+	func calculate(request_id: int, position_snapshot: PackedFloat64Array, velocity_snapshot: Vector2, time_snapshot: float, target_snapshot: int, available_delta_v: float, speed_priority_snapshot: float, altitude_snapshot: float, source_body_name_snapshot: String) -> Dictionary:
+		var destination_is_local := FlightComputer.target_body_name(target_snapshot) == source_body_name_snapshot
+		var destination_host_is_local := FlightComputer.target_host_name(target_snapshot) == source_body_name_snapshot
+		var transfer_plan: Dictionary
+		if destination_is_local or destination_host_is_local:
+			transfer_plan = FlightComputer.local_transfer_search_precise(position_snapshot, velocity_snapshot, time_snapshot, target_snapshot, available_delta_v, speed_priority_snapshot, altitude_snapshot)
+		else:
+			transfer_plan = FlightComputer.advanced_transfer_search_precise(position_snapshot, velocity_snapshot, time_snapshot, target_snapshot, available_delta_v, speed_priority_snapshot, altitude_snapshot, 540, 30, 4)
 		if bool(transfer_plan.get("valid", false)):
 			transfer_plan["target_id"] = target_snapshot
 			transfer_plan["target_altitude"] = altitude_snapshot
@@ -2861,9 +2867,11 @@ func _start_autopilot_transfer_search() -> void:
 	var target_snapshot := autopilot_planet_index
 	var altitude_snapshot := autopilot_target_altitude
 	var speed_priority_snapshot := autopilot_speed_priority
+	var source_body_state := _nearest_body_state(rocket_position, rocket_position_precise)
+	var source_body_name_snapshot := str(source_body_state.get("name", ""))
 	autopilot_transfer_worker = TransferPlanWorker.new()
 	autopilot_transfer_thread = Thread.new()
-	var start_error := autopilot_transfer_thread.start(Callable(autopilot_transfer_worker, "calculate").bind(request_id, position_snapshot, velocity_snapshot, time_snapshot, target_snapshot, available_delta_v, speed_priority_snapshot, altitude_snapshot), Thread.PRIORITY_LOW)
+	var start_error := autopilot_transfer_thread.start(Callable(autopilot_transfer_worker, "calculate").bind(request_id, position_snapshot, velocity_snapshot, time_snapshot, target_snapshot, available_delta_v, speed_priority_snapshot, altitude_snapshot, source_body_name_snapshot), Thread.PRIORITY_LOW)
 	if start_error != OK:
 		autopilot_transfer_thread = null
 		_fail_autopilot("TRANSFER PLANNER COULD NOT START")
