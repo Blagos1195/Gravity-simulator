@@ -3304,7 +3304,22 @@ func _update_guidance(dt: float) -> void:
 				if not propellant_available and stage_index >= rocket_stages.size() - 1:
 					_fail_autopilot("OUT OF PROPELLANT DURING ARRIVAL CAPTURE")
 			"LANDING_DESCENT":
+				if landed:
+					autopilot_phase = "COMPLETE"
+					autopilot_complete = true
+					thrust_key_down = false
+					status_message = "AUTOPILOT  •  POWERED LANDING COMPLETE"
+					return
 				var landing_target_state := _autopilot_target_state()
+				if autopilot_landing_plan.is_empty():
+					if autopilot_landing_thread == null:
+						_start_autopilot_landing_search(landing_target_state)
+					_poll_autopilot_landing_search()
+					if autopilot_phase == "FAILED":
+						return
+				var landing_response_time := float(autopilot_landing_plan.get("response_time", 15.0))
+				var landing_tangential_response_time := float(autopilot_landing_plan.get("tangential_response_time", 180.0))
+				var landing_maximum_descent_speed := float(autopilot_landing_plan.get("maximum_descent_speed", 60.0))
 				var landing_relative_position := _relative_position_to_body(landing_target_state)
 				var landing_relative_velocity: Vector2 = velocity - landing_target_state.velocity
 				var landing_distance := landing_relative_position.length()
@@ -3314,9 +3329,9 @@ func _update_guidance(dt: float) -> void:
 				var landing_gravity := G * float(landing_target_state.mass) / (landing_distance * landing_distance)
 				var landing_radial_speed := landing_relative_velocity.dot(landing_up)
 				var landing_tangential_speed := landing_relative_velocity.dot(landing_tangent)
-				var landing_target_descent_speed := -maxf(1.5, minf(60.0, sqrt(2.0 * landing_gravity * maxf(0.0, landing_altitude - 2.0))))
-				var landing_radial_acceleration := maxf(0.0, landing_gravity + (landing_target_descent_speed - landing_radial_speed) / 15.0)
-				var landing_tangential_acceleration := -landing_tangential_speed / 180.0
+				var landing_target_descent_speed := -maxf(1.5, minf(landing_maximum_descent_speed, sqrt(2.0 * landing_gravity * maxf(0.0, landing_altitude - 2.0))))
+				var landing_radial_acceleration := maxf(0.0, landing_gravity + (landing_target_descent_speed - landing_radial_speed) / landing_response_time)
+				var landing_tangential_acceleration := -landing_tangential_speed / landing_tangential_response_time
 				var landing_required_acceleration := landing_up * landing_radial_acceleration + landing_tangent * landing_tangential_acceleration
 				var landing_available_acceleration := _engine_thrust(landing_altitude) / maxf(1.0, _current_vehicle_mass())
 				autopilot_throttle = clampf(landing_required_acceleration.length() / maxf(0.01, landing_available_acceleration), 0.0, 1.0)
@@ -3351,9 +3366,12 @@ func _update_guidance(dt: float) -> void:
 			var landing_direction_radial_speed := landing_direction_velocity.dot(landing_direction_up)
 			var landing_direction_tangential_speed := landing_direction_velocity.dot(landing_direction_tangent)
 			var landing_direction_altitude := landing_direction_position.length() - float(landing_direction_state.radius)
-			var landing_direction_target_speed := -maxf(1.5, minf(60.0, sqrt(2.0 * landing_direction_gravity * maxf(0.0, landing_direction_altitude - 2.0))))
-			var landing_direction_radial_acceleration := maxf(0.0, landing_direction_gravity + (landing_direction_target_speed - landing_direction_radial_speed) / 15.0)
-			var landing_direction_tangential_acceleration := -landing_direction_tangential_speed / 180.0
+			var landing_direction_maximum_speed := float(autopilot_landing_plan.get("maximum_descent_speed", 60.0))
+			var landing_direction_response_time := float(autopilot_landing_plan.get("response_time", 15.0))
+			var landing_direction_tangential_response_time := float(autopilot_landing_plan.get("tangential_response_time", 180.0))
+			var landing_direction_target_speed := -maxf(1.5, minf(landing_direction_maximum_speed, sqrt(2.0 * landing_direction_gravity * maxf(0.0, landing_direction_altitude - 2.0))))
+			var landing_direction_radial_acceleration := maxf(0.0, landing_direction_gravity + (landing_direction_target_speed - landing_direction_radial_speed) / landing_direction_response_time)
+			var landing_direction_tangential_acceleration := -landing_direction_tangential_speed / landing_direction_tangential_response_time
 			var landing_direction_vector := landing_direction_up * landing_direction_radial_acceleration + landing_direction_tangent * landing_direction_tangential_acceleration
 			autopilot_direction = landing_direction_vector.normalized() if landing_direction_vector.length_squared() > 0.001 else landing_direction_up
 		if autopilot_phase in ["FAILED", "COMPLETE"]:
