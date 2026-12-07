@@ -1259,7 +1259,7 @@ func apply_rcs_velocity_correction(velocity_correction: Vector2, delta: float) -
 func _current_vehicle_mass(fuel_amount: float = -1.0) -> float:
 	var active := _active_stage_data()
 	var mass := float(active.get("dry_mass", 0.0)) + _remaining_stack_mass()
-	mass += fuel if fuel_amount < 0.0 else fuel_amount
+	mass += (infinite_fuel_stage_remaining if infinite_weightless_fuel else fuel) if fuel_amount < 0.0 else fuel_amount
 	var attached_liquid_mass := 0.0
 	for tank in resource_tanks:
 		if str(tank.get("module_id", vehicle_name)) != vehicle_name:
