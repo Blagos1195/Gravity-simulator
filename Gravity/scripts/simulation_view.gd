@@ -3102,7 +3102,7 @@ func _update_guidance(dt: float) -> void:
 						G * float(guidance_body.mass),
 						target_radius,
 						burn_stage_profiles,
-						_current_vehicle_mass(),
+						_current_vehicle_mass(infinite_fuel_stage_remaining if infinite_weightless_fuel else -1.0),
 						1.0 if target_burn_vector.dot(tangent) >= 0.0 else -1.0
 					)
 
