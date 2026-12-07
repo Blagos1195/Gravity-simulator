@@ -521,7 +521,7 @@ static func simulated_transfer_search(start_position: Vector2, start_velocity: V
 	return simulated_transfer_search_precise(PackedFloat64Array([start_position.x, start_position.y]), start_velocity, start_time, target_index, maximum_delta_v, speed_priority, coarse_search, target_orbit_altitude)
 
 
-static func simulated_transfer_search_precise(start_position_components: PackedFloat64Array, start_velocity: Vector2, start_time: float, target_index: int, maximum_delta_v: float, speed_priority: float = 0.0, coarse_search: bool = false, target_orbit_altitude: float = 100000.0, refinement_center: Dictionary = {}) -> Dictionary:
+static func simulated_transfer_search_precise(start_position_components: PackedFloat64Array, start_velocity: Vector2, start_time: float, target_index: int, maximum_delta_v: float, speed_priority: float = 0.0, coarse_search: bool = false, target_orbit_altitude: float = 100000.0, refinement_center: Dictionary = {}, allow_flyby: bool = false) -> Dictionary:
 	if start_position_components.size() < 2 or not _is_valid_target_index(target_index) or maximum_delta_v <= 0.0:
 		return {"valid": false, "reason": "Invalid target, position or manoeuvre capability."}
 	var initial_target := _simulated_target_state(target_index, start_time)
@@ -733,13 +733,15 @@ static func simulated_transfer_search_precise(start_position_components: PackedF
 					continue
 				var target_mu := G * float(initial_target.mass)
 				var target_safe_altitude := minimum_safe_orbit_altitude(str(initial_target.get("name", "")), float(initial_target.radius))
-				var capture := arrival_capture_burn(closest_relative_position, closest_relative_velocity, target_mu, float(initial_target.radius), target_orbit_altitude, target_safe_altitude)
-				if not bool(capture.get("valid", false)):
-					rejected_capture += 1
-					if first_capture_failure.is_empty():
-						first_capture_failure = str(capture.get("reason", "Unspecified capture rejection"))
-					continue
-				var capture_delta_v := float(capture.get("total_delta_v", INF))
+				var capture: Dictionary = {"valid": true, "total_delta_v": 0.0, "burn_vector": Vector2.ZERO}
+				if not allow_flyby:
+					capture = arrival_capture_burn(closest_relative_position, closest_relative_velocity, target_mu, float(initial_target.radius), target_orbit_altitude, target_safe_altitude)
+					if not bool(capture.get("valid", false)):
+						rejected_capture += 1
+						if first_capture_failure.is_empty():
+							first_capture_failure = str(capture.get("reason", "Unspecified capture rejection"))
+						continue
+				var capture_delta_v := float(capture.get("total_delta_v", 0.0))
 				var total_delta_v := departure_delta_v + capture_delta_v
 				if total_delta_v > maximum_delta_v:
 					rejected_delta_v += 1
@@ -764,6 +766,7 @@ static func simulated_transfer_search_precise(start_position_components: PackedF
 					"capture_direction": Vector2(capture.get("burn_vector", Vector2.ZERO)).normalized(),
 					"capture_periapsis": float(capture.get("periapsis", 0.0)),
 					"capture_apoapsis": float(capture.get("apoapsis", 0.0)),
+					"flyby": allow_flyby,
 					"arrival_relative_position": closest_relative_position,
 					"arrival_relative_velocity": closest_relative_velocity,
 					"total_delta_v": total_delta_v,
@@ -784,7 +787,7 @@ static func simulated_transfer_search_precise(start_position_components: PackedF
 			"search_candidates": direction_count * magnitudes.size() * durations.size()
 		}
 	if not coarse_search and refinement_center.is_empty():
-		var refined_plan := simulated_transfer_search_precise(start_position_components, start_velocity, start_time, target_index, maximum_delta_v, speed_priority, false, target_orbit_altitude, best_plan)
+		var refined_plan := simulated_transfer_search_precise(start_position_components, start_velocity, start_time, target_index, maximum_delta_v, speed_priority, false, target_orbit_altitude, best_plan, allow_flyby)
 		if bool(refined_plan.get("valid", false)) and float(refined_plan.get("search_score", INF)) < float(best_plan.get("search_score", INF)):
 			refined_plan["search_candidates"] = int(best_plan.get("search_candidates", 0)) + int(refined_plan.get("search_candidates", 0))
 			return refined_plan
