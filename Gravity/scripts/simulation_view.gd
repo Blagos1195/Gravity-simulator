@@ -25,8 +25,8 @@ class TransferPlanWorker extends RefCounted:
 	const FlightComputer = preload("res://scripts/flight_computer.gd")
 
 	func calculate(request_id: int, position_snapshot: PackedFloat64Array, velocity_snapshot: Vector2, time_snapshot: float, target_snapshot: int, available_delta_v: float, speed_priority_snapshot: float, altitude_snapshot: float, source_body_name_snapshot: String) -> Dictionary:
-		var destination_is_local := FlightComputer.target_body_name(target_snapshot) == source_body_name_snapshot
-		var destination_host_is_local := FlightComputer.target_host_name(target_snapshot) == source_body_name_snapshot
+		var destination_is_local := not source_body_name_snapshot.is_empty() and FlightComputer.target_body_name(target_snapshot) == source_body_name_snapshot
+		var destination_host_is_local := not source_body_name_snapshot.is_empty() and FlightComputer.target_host_name(target_snapshot) == source_body_name_snapshot
 		var transfer_plan: Dictionary
 		if destination_is_local or destination_host_is_local:
 			transfer_plan = FlightComputer.local_transfer_search_precise(position_snapshot, velocity_snapshot, time_snapshot, target_snapshot, available_delta_v, speed_priority_snapshot, altitude_snapshot)
