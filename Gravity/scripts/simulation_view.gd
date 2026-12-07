@@ -3283,7 +3283,7 @@ func _update_guidance(dt: float) -> void:
 					var assist_velocity_tolerance := maxf(500.0, expected_assist_velocity.length() * 0.15)
 					var encounter_time := float(assist_leg.get("encounter_time_seconds", sim_time))
 					var encounter_window := maxf(120.0, autopilot_transfer_duration * 0.002)
-					status_message = "AUTOPILOT  •  GRAVITY ASSIST AT %s  •  %.1F DAYS" % [assist_name.to_upper(), transfer_remaining / 86400.0]
+					status_message = "AUTOPILOT  •  GRAVITY ASSIST AT %s  •  %.1f DAYS" % [assist_name.to_upper(), transfer_remaining / 86400.0]
 					var encounter_state_matches := str(current_nearest_body.get("name", "")) == assist_name and assist_relative_position.distance_to(expected_assist_position) <= assist_position_tolerance and assist_relative_velocity.distance_to(expected_assist_velocity) <= assist_velocity_tolerance
 					if encounter_state_matches and sim_time >= encounter_time - encounter_window:
 						autopilot_transfer_route_leg_index += 1
@@ -3307,7 +3307,7 @@ func _update_guidance(dt: float) -> void:
 					autopilot_phase = "PLAN_TRANSFER"
 					status_message = "AUTOPILOT  •  GRAVITY-ASSIST WINDOW MISSED  •  REPLANNING"
 				else:
-					status_message = "AUTOPILOT  •  COAST TO %s  •  %.1F DAYS" % [assist_name.to_upper(), transfer_remaining / 86400.0]
+					status_message = "AUTOPILOT  •  COAST TO %s  •  %.1f DAYS" % [assist_name.to_upper(), transfer_remaining / 86400.0]
 				else:
 					var transfer_destination_state := _autopilot_target_state()
 					var destination_distance := _relative_position_to_body(transfer_destination_state).length()
