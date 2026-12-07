@@ -3385,7 +3385,10 @@ func _update_guidance(dt: float) -> void:
 				var landing_available_acceleration := _engine_thrust(landing_altitude) / maxf(1.0, _current_vehicle_mass())
 				autopilot_throttle = clampf(landing_required_acceleration.length() / maxf(0.01, landing_available_acceleration), 0.0, 1.0)
 				thrust_key_down = autopilot_throttle > 0.001
-				status_message = "LANDING GUIDANCE  •  %s  •  ALT %.1f KM  •  V/S %.1f M/S" % [str(landing_target_state.name).to_upper(), landing_altitude / 1000.0, landing_radial_speed]
+				if autopilot_landing_plan.is_empty():
+					status_message = "LANDING GUIDANCE  •  OPTIMISING  •  %s  •  ALT %.1f KM" % [str(landing_target_state.name).to_upper(), landing_altitude / 1000.0]
+				else:
+					status_message = "LANDING GUIDANCE  •  %s  •  ALT %.1f KM  •  V/S %.1f M/S" % [str(landing_target_state.name).to_upper(), landing_altitude / 1000.0, landing_radial_speed]
 				if not propellant_available and stage_index >= rocket_stages.size() - 1:
 					_fail_autopilot("OUT OF PROPELLANT DURING LANDING")
 			"ARRIVAL_PENDING":
