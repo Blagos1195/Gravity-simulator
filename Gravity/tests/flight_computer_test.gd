@@ -123,6 +123,9 @@ func _initialize() -> void:
 	assert(bool(lunar_ascent.get("valid", false)), "Multi-stage ascent optimiser failed: %s" % str(lunar_ascent))
 	assert(float(lunar_ascent.get("predicted_apoapsis", 0.0)) >= FlightComputer.MOON_RADIUS + 45000.0)
 	assert(float(lunar_ascent.get("burnout_time", 0.0)) > 0.0)
+	var landing_rotation_rate := PlanetarySystem.planetary_rotation_rate("Earth")
+	var landing_position := Vector2(FlightComputer.EARTH_RADIUS + 10000.0, 0.0)
+	var landing_velocity := Vector2(-150.0, landing_rotation_rate * landing_position.length())
 	var landing_profile: Array[Dictionary] = [{
 		"sea_level_thrust": 1500000.0,
 		"vacuum_thrust": 1500000.0,
@@ -131,12 +134,12 @@ func _initialize() -> void:
 		"dry_mass": 15000.0
 	}]
 	var landing_plan := AutopilotPlanner.optimize_landing_trajectory(
-		Vector2(FlightComputer.EARTH_RADIUS + 10000.0, 0.0),
-		Vector2(-150.0, 0.0),
+		landing_position,
+		landing_velocity,
 		"Earth",
 		FlightComputer.EARTH_RADIUS,
 		PlanetarySystem.EARTH_MASS,
-		PlanetarySystem.planetary_rotation_rate("Earth"),
+		landing_rotation_rate,
 		landing_profile,
 		35000.0
 	)
@@ -153,12 +156,12 @@ func _initialize() -> void:
 		"dry_mass": 15000.0
 	}]
 	var impossible_landing := AutopilotPlanner.optimize_landing_trajectory(
-		Vector2(FlightComputer.EARTH_RADIUS + 10000.0, 0.0),
-		Vector2(-150.0, 0.0),
+		landing_position,
+		landing_velocity,
 		"Earth",
 		FlightComputer.EARTH_RADIUS,
 		PlanetarySystem.EARTH_MASS,
-		PlanetarySystem.planetary_rotation_rate("Earth"),
+		landing_rotation_rate,
 		impossible_landing_profile,
 		35000.0
 	)
