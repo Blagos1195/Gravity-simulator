@@ -51,15 +51,16 @@ func _initialize() -> void:
 	multi_engine["stages"][0]["flow"] = float(multi_engine["stages"][0]["flow"]) / 3.0
 	assert(RocketDesign.validation_errors(multi_engine).is_empty())
 	assert(is_equal_approx(RocketDesign.total_delta_v(multi_engine), RocketDesign.total_delta_v(design)))
+	var medium_booster_base := RocketDesign.create_stage_part("medium_booster")
 	var configured_first_stage := RocketDesign.configure_stage("medium_booster", 1, 1.25)
 	assert(not configured_first_stage.is_empty())
 	assert(int(configured_first_stage.engine_count) == 1)
-	assert(is_equal_approx(float(configured_first_stage.fuel_capacity), 900000.0))
-	assert(is_equal_approx(float(configured_first_stage.dry_mass), 97500.0))
+	assert(is_equal_approx(float(configured_first_stage.fuel_capacity), float(medium_booster_base.fuel_capacity) * 1.25))
+	assert(is_equal_approx(float(configured_first_stage.dry_mass), float(medium_booster_base.dry_mass) * 1.25))
 	var reconfigured_stage := RocketDesign.reconfigure_stage(configured_first_stage, 3, 2.0)
 	assert(not reconfigured_stage.is_empty())
 	assert(int(reconfigured_stage.engine_count) == 3)
-	assert(is_equal_approx(float(reconfigured_stage.dry_mass), 156000.0))
+	assert(is_equal_approx(float(reconfigured_stage.dry_mass), float(medium_booster_base.dry_mass) * 2.0))
 	assert(is_equal_approx(float(reconfigured_stage.thrust) * 3.0, float(configured_first_stage.thrust)))
 	assert(is_equal_approx(float(reconfigured_stage.flow) * 3.0, float(configured_first_stage.flow)))
 	var configured_upper_stage := RocketDesign.configure_stage("medium_upper", 2, 1.0)
@@ -191,7 +192,7 @@ func _initialize() -> void:
 	var high_engine_stage := RocketDesign.configure_stage("medium_booster", 12, 10.0)
 	assert(not high_engine_stage.is_empty())
 	assert(int(high_engine_stage.engine_count) == 12)
-	assert(is_equal_approx(float(high_engine_stage.fuel_capacity), 7200000.0))
+	assert(is_equal_approx(float(high_engine_stage.fuel_capacity), float(medium_booster_base.fuel_capacity) * 10.0))
 	assert(RocketDesign.engine_count_options().has(5) == false)
 	assert(RocketDesign.payload_options().size() >= 5)
 	var physical_payload_ids := ["scout_telescope_bus", "communications_satellite_bus", "survey_satellite_bus", "deep_space_telescope_bus", "science_probe_bus", "crew_capsule", "cargo_module", "heavy_cargo_module", "avionics_control_module"]
@@ -335,7 +336,6 @@ func _initialize() -> void:
 		if is_equal_approx(float(tank_option.scale), 2.5):
 			has_test_tank_scale = true
 	assert(has_test_tank_scale)
-	var medium_booster_base := RocketDesign.create_stage_part("medium_booster")
 	var modded_stage := RocketDesign.configure_stage("medium_booster", 5, 1.5)
 	assert(not modded_stage.is_empty())
 	assert(int(modded_stage.engine_count) == 5)
