@@ -2902,9 +2902,15 @@ func _begin_autopilot_transfer(transfer_plan: Dictionary) -> void:
 		return
 	autopilot_precomputed_transfer_plan.clear()
 	autopilot_active_transfer_plan = transfer_plan.duplicate(true)
-	autopilot_burn_direction = Vector2(transfer_plan.get("departure_direction", Vector2.ZERO)).normalized()
-	autopilot_burn_remaining = float(transfer_plan.get("departure_delta_v", 0.0))
-	autopilot_transfer_duration = float(transfer_plan.get("transfer_time", 0.0))
+	autopilot_transfer_route_legs.clear()
+	for leg_variant in transfer_plan.get("route_legs", []):
+		if leg_variant is Dictionary:
+			autopilot_transfer_route_legs.append(leg_variant.duplicate(true))
+	autopilot_transfer_route_leg_index = 0
+	var first_leg: Dictionary = autopilot_transfer_route_legs[0] if not autopilot_transfer_route_legs.is_empty() else transfer_plan
+	autopilot_burn_direction = Vector2(first_leg.get("departure_direction", transfer_plan.get("departure_direction", Vector2.ZERO))).normalized()
+	autopilot_burn_remaining = float(first_leg.get("departure_delta_v", transfer_plan.get("departure_delta_v", 0.0)))
+	autopilot_transfer_duration = float(first_leg.get("transfer_time", transfer_plan.get("transfer_time", 0.0)))
 	autopilot_transfer_start_time = -1.0
 	if autopilot_burn_remaining <= FlightComputer.BURN_COMPLETION_TOLERANCE:
 		autopilot_transfer_start_time = sim_time
@@ -3264,14 +3270,52 @@ func _update_guidance(dt: float) -> void:
 				thrust_key_down = false
 				var transfer_elapsed := maxf(0.0, sim_time - autopilot_transfer_start_time)
 				var transfer_remaining := maxf(0.0, autopilot_transfer_duration - transfer_elapsed)
-				var transfer_destination_state := _autopilot_target_state()
-				var destination_distance := _relative_position_to_body(transfer_destination_state).length()
-				var encounter_radius := float(transfer_destination_state.soi)
-				status_message = "AUTOPILOT  •  TRANSFER TO %s  •  %.1f DAYS REMAINING" % [str(transfer_destination_state.name).to_upper(), transfer_remaining / 86400.0]
 				var current_nearest_body := _nearest_body_state(rocket_position, rocket_position_precise)
-				if destination_distance <= encounter_radius and str(current_nearest_body.get("name", "")) == str(transfer_destination_state.get("name", "")):
-					autopilot_phase = "ARRIVAL_APPROACH"
-				elif transfer_elapsed > autopilot_transfer_duration * 0.4 and autopilot_transfer_corrections < 2:
+				if not autopilot_transfer_route_legs.is_empty() and autopilot_transfer_route_leg_index < autopilot_transfer_route_legs.size() - 1:
+					var assist_leg: Dictionary = autopilot_transfer_route_legs[autopilot_transfer_route_leg_index]
+					var assist_name := str(assist_leg.get("target_name", ""))
+					var assist_state := _surface_body_state(assist_name)
+					var assist_relative_position := _relative_position_to_body(assist_state)
+					var assist_relative_velocity: Vector2 = velocity - Vector2(assist_state.get("velocity", Vector2.ZERO))
+					var expected_assist_position: Vector2 = assist_leg.get("arrival_relative_position", Vector2.ZERO)
+					var expected_assist_velocity: Vector2 = assist_leg.get("arrival_relative_velocity", Vector2.ZERO)
+					var assist_position_tolerance := maxf(1000000.0, minf(50000000.0, float(assist_state.get("soi", 0.0)) * 0.03))
+					var assist_velocity_tolerance := maxf(500.0, expected_assist_velocity.length() * 0.15)
+					var encounter_time := float(assist_leg.get("encounter_time_seconds", sim_time))
+					var encounter_window := maxf(120.0, autopilot_transfer_duration * 0.002)
+					status_message = "AUTOPILOT  •  GRAVITY ASSIST AT %s  •  %.1F DAYS" % [assist_name.to_upper(), transfer_remaining / 86400.0]
+					var encounter_state_matches := str(current_nearest_body.get("name", "")) == assist_name and assist_relative_position.distance_to(expected_assist_position) <= assist_position_tolerance and assist_relative_velocity.distance_to(expected_assist_velocity) <= assist_velocity_tolerance
+					if encounter_state_matches and sim_time >= encounter_time - encounter_window:
+						autopilot_transfer_route_leg_index += 1
+						var next_leg: Dictionary = autopilot_transfer_route_legs[autopilot_transfer_route_leg_index]
+						autopilot_burn_direction = Vector2(next_leg.get("departure_direction", Vector2.ZERO)).normalized()
+						autopilot_burn_remaining = float(next_leg.get("departure_delta_v", 0.0))
+						autopilot_transfer_duration = float(next_leg.get("transfer_time", 0.0))
+						autopilot_transfer_start_time = -1.0
+						if autopilot_burn_remaining <= FlightComputer.BURN_COMPLETION_TOLERANCE:
+							autopilot_transfer_start_time = sim_time
+							autopilot_phase = "TRANSFER_COAST"
+						else:
+							autopilot_phase = "TRANSFER_BURN"
+						status_message = "AUTOPILOT  •  EXECUTING GRAVITY-ASSIST DEPARTURE"
+					elif sim_time > encounter_time + encounter_window and str(current_nearest_body.get("name", "")) == assist_name:
+						autopilot_transfer_route_legs.clear()
+						autopilot_phase = "PLAN_TRANSFER"
+						status_message = "AUTOPILOT  •  GRAVITY-ASSIST ENCOUNTER DEVIATED  •  REPLANNING"
+				elif transfer_elapsed > autopilot_transfer_duration * 1.5:
+					autopilot_transfer_route_legs.clear()
+					autopilot_phase = "PLAN_TRANSFER"
+					status_message = "AUTOPILOT  •  GRAVITY-ASSIST WINDOW MISSED  •  REPLANNING"
+				else:
+					status_message = "AUTOPILOT  •  COAST TO %s  •  %.1F DAYS" % [assist_name.to_upper(), transfer_remaining / 86400.0]
+				else:
+					var transfer_destination_state := _autopilot_target_state()
+					var destination_distance := _relative_position_to_body(transfer_destination_state).length()
+					var encounter_radius := float(transfer_destination_state.soi)
+					status_message = "AUTOPILOT  •  TRANSFER TO %s  •  %.1f DAYS REMAINING" % [str(transfer_destination_state.name).to_upper(), transfer_remaining / 86400.0]
+					if destination_distance <= encounter_radius and str(current_nearest_body.get("name", "")) == str(transfer_destination_state.get("name", "")):
+						autopilot_phase = "ARRIVAL_APPROACH"
+				elif autopilot_transfer_route_legs.is_empty() and transfer_elapsed > autopilot_transfer_duration * 0.4 and autopilot_transfer_corrections < 2:
 					var trajectory_deviation := _planned_transfer_deviation(transfer_elapsed)
 					var correction_threshold := maxf(10000000.0, rocket_position.length() * 0.00001)
 					if trajectory_deviation > correction_threshold:
