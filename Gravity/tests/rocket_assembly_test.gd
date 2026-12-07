@@ -7,6 +7,13 @@ const SimulationView = preload("res://scripts/simulation_view.gd")
 const StagingSystem = preload("res://scripts/staging_system.gd")
 const ResourceNetwork = preload("res://scripts/resource_network.gd")
 
+func _find_component_index(stage: Dictionary, part_uid: String) -> int:
+	for component_index in range(stage.get("components", []).size()):
+		if str(stage.components[component_index].get("part_uid", "")) == part_uid:
+			return component_index
+	return -1
+
+
 func _initialize() -> void:
 	var design := RocketDesign.create_default()
 	var original: Dictionary = design["stages"][0]
@@ -97,6 +104,7 @@ func _initialize() -> void:
 	var independent_action_stages := StagingSystem.create_plan([{"staging_stage_count":1,"stages":[{}, {}, {}]}])
 	assert(independent_action_stages.size() == 1, "Action stages should be independent of physical stage count")
 	var with_tank := RocketAssembly.add_component(assembled, "medium_tank")
+	var medium_tank_uid := str(with_tank.components.back().get("part_uid", ""))
 	assert(not with_tank.is_empty())
 	assert(is_equal_approx(RocketDesign.stage_total_dry_mass(with_tank), original_dry_mass + 6000.0))
 	assert(is_equal_approx(RocketDesign.stage_total_fuel_capacity(with_tank), original_fuel + 80000.0))
@@ -399,8 +407,9 @@ func _initialize() -> void:
 	assert(is_equal_approx(RocketDesign.stage_total_flow(with_engine), original_flow + 85.0))
 	var without_engine := RocketAssembly.remove_component(with_engine, with_engine.components.size() - 1)
 	assert(is_equal_approx(RocketDesign.stage_total_thrust(without_engine, true), original_vacuum_thrust))
-	var reordered := RocketAssembly.move_component(with_engine, 3, -1)
-	assert(str(reordered.components[2].get("id", "")) == "medium_tank", "Component stack order was not updated")
+	var medium_tank_index := _find_component_index(with_engine, medium_tank_uid)
+	var reordered := RocketAssembly.move_component(with_engine, medium_tank_index, -1)
+	assert(str(reordered.components.back().get("part_uid", "")) == medium_tank_uid, "Component stack order was not updated")
 	assert(is_equal_approx(RocketDesign.stage_total_dry_mass(reordered), RocketDesign.stage_total_dry_mass(with_engine)))
 	assert(RocketAssembly.move_component(with_engine, 0, -1).is_empty())
 	assert(RocketAssembly.move_component(with_engine, with_engine.components.size() - 1, 1).is_empty())
