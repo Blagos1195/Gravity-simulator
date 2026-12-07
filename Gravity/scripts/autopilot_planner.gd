@@ -627,7 +627,7 @@ static func optimize_landing_trajectory(position: Vector2, velocity: Vector2, bo
 					if altitude <= 0.0:
 						var ground_tangent := Vector2(-candidate_position.normalized().y, candidate_position.normalized().x)
 						var ground_velocity := candidate_velocity - ground_tangent * rotation_rate * body_radius
-					touchdown_speed = ground_velocity.length()
+						touchdown_speed = ground_velocity.length()
 						landed = true
 						break
 					if active_stage >= stage_profile.size():
@@ -689,37 +689,36 @@ static func optimize_landing_trajectory(position: Vector2, velocity: Vector2, bo
 					if _stage_remaining_fuel(stage, remaining_resources[active_stage]) <= 0.000001:
 						candidate_mass -= maxf(0.0, float(stage.get("dry_mass", 0.0)))
 						active_stage += 1
-				if candidate_mass <= 0.0:
-					failed_for_fuel = true
-					break
-			if not landed:
-				if failed_for_fuel:
-					rejected_fuel += 1
-				continue
-				continue
-			if touchdown_speed > touchdown_speed_limit:
-				rejected_impact += 1
-				continue
-			var fuel_fraction := fuel_used / maxf(1.0, _sum_profile_fuel(stage_profile))
-			var score := fuel_fraction + elapsed / maxf(1.0, maximum_flight_time) * 0.05 + touchdown_speed / maxf(0.1, touchdown_speed_limit) * 0.1
-			if score >= best_score:
-				continue
-			best_score = score
-			trajectory.append(candidate_position)
-			best_plan = {
-				"valid": true,
-				"response_time": float(response_time),
-				"tangential_response_time": float(tangential_response_time),
-				"maximum_descent_speed": float(descent_speed_limit),
-				"touchdown_speed": touchdown_speed,
-				"fuel_used": fuel_used,
-				"fuel_remaining_percent": clampf(100.0 * (1.0 - fuel_fraction), 0.0, 100.0),
-				"duration": elapsed,
-				"trajectory": trajectory,
-				"search_candidates": candidate_count,
-				"gravity_model": "LOCAL_BODY",
-				"atmosphere_model": "BODY_PROFILE"
-			}
+					if candidate_mass <= 0.0:
+						failed_for_fuel = true
+						break
+				if not landed:
+					if failed_for_fuel:
+						rejected_fuel += 1
+					continue
+				if touchdown_speed > touchdown_speed_limit:
+					rejected_impact += 1
+					continue
+				var fuel_fraction := fuel_used / maxf(1.0, _sum_profile_fuel(stage_profile))
+				var score := fuel_fraction + elapsed / maxf(1.0, maximum_flight_time) * 0.05 + touchdown_speed / maxf(0.1, touchdown_speed_limit) * 0.1
+				if score >= best_score:
+					continue
+				best_score = score
+				trajectory.append(candidate_position)
+				best_plan = {
+					"valid": true,
+					"response_time": float(response_time),
+					"tangential_response_time": float(tangential_response_time),
+					"maximum_descent_speed": float(descent_speed_limit),
+					"touchdown_speed": touchdown_speed,
+					"fuel_used": fuel_used,
+					"fuel_remaining_percent": clampf(100.0 * (1.0 - fuel_fraction), 0.0, 100.0),
+					"duration": elapsed,
+					"trajectory": trajectory,
+					"search_candidates": candidate_count,
+					"gravity_model": "LOCAL_BODY",
+					"atmosphere_model": "BODY_PROFILE"
+				}
 	if best_plan.is_empty():
 		return {"valid": false, "reason": "No candidate reached the surface within the touchdown speed and propellant limits.", "search_candidates": candidate_count, "rejected_fuel": rejected_fuel, "rejected_impact": rejected_impact}
 	return best_plan
