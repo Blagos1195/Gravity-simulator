@@ -4742,6 +4742,11 @@ func load_save_data(data: Dictionary) -> bool:
 	autopilot_throttle = float(data.get("autopilot_throttle", 0.0))
 	autopilot_transfer_start_time = float(data.get("autopilot_transfer_start_time", sim_time if str(data.get("autopilot_phase", "IDLE")) == "TRANSFER_COAST" else -1.0))
 	autopilot_transfer_duration = float(data.get("autopilot_transfer_duration", 0.0))
+	autopilot_transfer_route_legs.clear()
+	autopilot_transfer_route_leg_index = 0
+	autopilot_landing_plan.clear()
+	autopilot_landing_context.clear()
+	autopilot_landing_request_id += 1
 	autopilot_precomputed_transfer_plan.clear()
 	autopilot_active_transfer_plan.clear()
 	var saved_active_plan: Variant = data.get("autopilot_active_transfer_plan", {})
