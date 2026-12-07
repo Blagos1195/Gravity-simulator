@@ -947,7 +947,7 @@ static func advanced_transfer_search_precise(start_position_components: PackedFl
 				candidate["route_source"] = "DEPARTURE_WINDOW_REFINED"
 				candidates.append(candidate)
 	if candidates.is_empty():
-		var fallback_multi_flyby := multi_flyby_transfer_search_precise(start_position_components, start_velocity, start_time, target_index, maximum_delta_v, speed_priority, target_orbit_altitude, 2, 2)
+		var fallback_multi_flyby := multi_flyby_transfer_search_precise(start_position_components, start_velocity, start_time, target_index, maximum_delta_v, speed_priority, target_orbit_altitude, 3, 2, 0.0)
 		if bool(fallback_multi_flyby.get("valid", false)):
 			return fallback_multi_flyby
 		return {"valid": false, "reason": "No feasible direct, departure-window or bounded gravity-assist route was found.", "dates_checked": int(window_search.get("dates_checked", 0)), "multi_flyby": fallback_multi_flyby}
@@ -997,12 +997,16 @@ static func advanced_transfer_search_precise(start_position_components: PackedFl
 	best_plan["gravity_assists"] = _gravity_assist_encounters(best_plan.get("trajectory", PackedVector2Array()), float(best_plan.get("departure_time_seconds", start_time)), float(best_plan.get("transfer_time", 0.0)), target_index)
 	best_plan["route_type"] = "GRAVITY_ASSIST" if not best_plan.gravity_assists.is_empty() else "DIRECT"
 	if target_index >= 0 and (float(best_plan.get("total_delta_v", 0.0)) >= maximum_delta_v * 0.7 or float(best_plan.get("transfer_time", 0.0)) >= 540.0 * 86400.0 or float(best_plan.get("departure_wait_days", 0.0)) >= 180.0):
-		var multi_flyby := multi_flyby_transfer_search_precise(start_position_components, start_velocity, start_time, target_index, maximum_delta_v, speed_priority, target_orbit_altitude, 2, 2)
+		var multi_flyby_position: PackedFloat64Array = best_plan.get("planned_position_precise", start_position_components)
+		var multi_flyby_velocity: Vector2 = best_plan.get("planned_velocity", start_velocity)
+		var multi_flyby_departure_time := float(best_plan.get("departure_time_seconds", start_time))
+		var multi_flyby_wait_days := maxf(0.0, float(best_plan.get("departure_wait_days", 0.0)))
+		var multi_flyby := multi_flyby_transfer_search_precise(multi_flyby_position, multi_flyby_velocity, multi_flyby_departure_time, target_index, maximum_delta_v, speed_priority, target_orbit_altitude, 3, 2, multi_flyby_wait_days)
 		if bool(multi_flyby.get("valid", false)) and float(multi_flyby.get("hierarchical_score", INF)) < best_score:
 			return multi_flyby
 	return best_plan
 
-static func multi_flyby_transfer_search_precise(start_position_components: PackedFloat64Array, start_velocity: Vector2, start_time: float, target_index: int, maximum_delta_v: float, speed_priority: float = 0.0, target_orbit_altitude: float = 100000.0, maximum_assists: int = 2, beam_width: int = 2) -> Dictionary:
+static func multi_flyby_transfer_search_precise(start_position_components: PackedFloat64Array, start_velocity: Vector2, start_time: float, target_index: int, maximum_delta_v: float, speed_priority: float = 0.0, target_orbit_altitude: float = 100000.0, maximum_assists: int = 3, beam_width: int = 2, departure_wait_days: float = 0.0) -> Dictionary:
 	if target_index < 0 or target_index >= PLANET_TARGETS.size() or start_position_components.size() < 2 or maximum_delta_v <= 0.0:
 		return {"valid": false, "reason": "Multi-flyby search requires a planetary destination and a valid departure state."}
 	var initial_states := PlanetarySystem.gravity_body_states(start_time)
@@ -1038,7 +1042,7 @@ static func multi_flyby_transfer_search_precise(start_position_components: Packe
 		"velocity": start_velocity,
 		"time": start_time,
 		"departure_time": start_time,
-		"departure_wait_days": 0.0,
+		"departure_wait_days": departure_wait_days,
 		"departure_position": Vector2(start_position_components[0], start_position_components[1]),
 		"departure_position_precise": start_position_components.duplicate(),
 		"departure_velocity": start_velocity,
@@ -1048,37 +1052,12 @@ static func multi_flyby_transfer_search_precise(start_position_components: Packe
 		"assists": [],
 		"trajectory": PackedVector2Array()
 	}]
-	if not source_body_name.is_empty():
-		for wait_days in [90.0, 270.0]:
-			var wait_state := _propagate_wait_state(start_position_components, start_velocity, start_time, wait_days * 86400.0)
-			if not bool(wait_state.get("valid", false)):
-				continue
-			var waited_position: PackedFloat64Array = wait_state.get("position_components", PackedFloat64Array())
-			var waited_velocity: Vector2 = wait_state.get("velocity", Vector2.ZERO)
-			var waited_time: float = start_time + float(wait_days) * 86400.0
-			if not _has_safe_parking_orbit_at(waited_position, waited_velocity, waited_time, source_body_name):
-				continue
-			beam.append({
-				"position": waited_position.duplicate(),
-				"velocity": waited_velocity,
-				"time": waited_time,
-				"departure_time": waited_time,
-				"departure_wait_days": wait_days,
-				"departure_position": Vector2(waited_position[0], waited_position[1]),
-				"departure_position_precise": waited_position.duplicate(),
-				"departure_velocity": waited_velocity,
-				"departure_delta_v": 0.0,
-				"assist_indices": [],
-				"legs": [],
-				"assists": [],
-				"trajectory": PackedVector2Array()
-			})
 	var best_plan: Dictionary = {}
 	var best_score := INF
 	var evaluated_candidates := 0
 	var fuel_weight := 1.0 - clampf(speed_priority, 0.0, 1.0)
 	var time_weight := 1.0 - fuel_weight
-	for depth in range(clampi(maximum_assists, 1, 2)):
+	for depth in range(clampi(maximum_assists, 1, 3)):
 		var expanded: Array[Dictionary] = []
 		for node in beam:
 			var node_position: PackedFloat64Array = node.get("position", PackedFloat64Array())
@@ -1210,7 +1189,7 @@ static func multi_flyby_transfer_search_precise(start_position_components: Packe
 					"departure_wait_days": float(node.get("departure_wait_days", 0.0)),
 					"search_candidates": evaluated_candidates
 					}
-		if depth + 1 < clampi(maximum_assists, 1, 2):
+		if depth + 1 < clampi(maximum_assists, 1, 3):
 			expanded.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 				return float(a.get("departure_delta_v", INF)) < float(b.get("departure_delta_v", INF))
 			)
@@ -1220,7 +1199,7 @@ static func multi_flyby_transfer_search_precise(start_position_components: Packe
 			if beam.is_empty():
 				break
 	if best_plan.is_empty():
-		return {"valid": false, "reason": "No bounded one- or two-assist route survived encounter and final-capture checks.", "search_candidates": evaluated_candidates}
+		return {"valid": false, "reason": "No bounded one-, two- or three-assist route survived encounter and final-capture checks.", "search_candidates": evaluated_candidates}
 	best_plan["coarse_candidates"] = evaluated_candidates
 	best_plan["refined_candidates"] = 0
 	best_plan["gravity_model"] = "FULL_N_BODY"
