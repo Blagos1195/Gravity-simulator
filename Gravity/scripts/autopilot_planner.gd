@@ -600,6 +600,7 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 	if world_position.size() < 2 or body_name.is_empty():
 		return {"valid": false, "reason": "The launch state is incomplete."}
 	var destination_is_local := destination_index == -2 or FlightComputer.target_body_name(destination_index) == body_name
+	var destination_is_local_transfer := destination_index == -1 or FlightComputer.target_host_name(destination_index) == body_name
 	var ascent_plan: Dictionary
 	if bool(existing_ascent_plan.get("valid", false)):
 		ascent_plan = existing_ascent_plan.duplicate(true)
@@ -666,18 +667,29 @@ static func plan_mission(local_position: Vector2, local_velocity: Vector2, world
 	if not destination_is_local:
 		if transfer_budget <= 0.0:
 			return {"valid": false, "reason": "No propellant remains for the destination transfer after reaching parking orbit.", "ascent": ascent_plan, "insertion": insertion_plan}
-		transfer_plan = FlightComputer.advanced_transfer_search_precise(
-			insertion_end_world.position_components,
-			insertion_end_world.velocity,
-			insertion_end_time,
-			destination_index,
-			transfer_budget,
-			speed_priority,
-			destination_altitude,
-			540,
-			30,
-			4
-		)
+		if destination_is_local_transfer:
+			transfer_plan = FlightComputer.local_transfer_search_precise(
+				insertion_end_world.position_components,
+				insertion_end_world.velocity,
+				insertion_end_time,
+				destination_index,
+				transfer_budget,
+				speed_priority,
+				destination_altitude
+			)
+		else:
+			transfer_plan = FlightComputer.advanced_transfer_search_precise(
+				insertion_end_world.position_components,
+				insertion_end_world.velocity,
+				insertion_end_time,
+				destination_index,
+				transfer_budget,
+				speed_priority,
+				destination_altitude,
+				540,
+				30,
+				4
+			)
 		
 		if not bool(transfer_plan.get("valid", false)):
 			return {"valid": false, "reason": "The ascent and insertion are feasible, but no destination transfer fits the remaining propellant: " + str(transfer_plan.get("reason", "No transfer candidate.")), "ascent": ascent_plan, "insertion": insertion_plan}
