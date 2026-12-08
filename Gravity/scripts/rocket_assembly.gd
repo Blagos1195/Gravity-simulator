@@ -200,7 +200,7 @@ static func add_preset_hardware(source_design: Dictionary) -> Dictionary:
 		var rcs_tank_count := 0
 		for component in components:
 			if str(component.get("id", "")) == "rcs_propellant_tank":
-				rcs_tank_count += 1
+				rcs_tank_count += 2 if str(component.get("attachment", "")) == "side" and bool(component.get("mirror", false)) else 1
 		var required_rcs_tank_count := 2 if stage_index == stages.size() - 1 else 1
 		while rcs_tank_count < required_rcs_tank_count:
 			stage = add_component(stage, "rcs_propellant_tank", "side", true, 1, tank_mount_index)
