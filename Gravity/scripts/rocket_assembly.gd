@@ -211,7 +211,7 @@ static func add_preset_hardware(source_design: Dictionary) -> Dictionary:
 			components[components.size() - 1] = rcs_tank
 			stage = compile_stage(stage, components)
 			components = stage.get("components", []).duplicate(true)
-			rcs_tank_count += 1
+			rcs_tank_count += 2 if str(rcs_tank.get("attachment", "")) == "side" and bool(rcs_tank.get("mirror", false)) else 1
 		var updated_mounts := false
 		for component_index in range(components.size()):
 			var component: Dictionary = components[component_index]
