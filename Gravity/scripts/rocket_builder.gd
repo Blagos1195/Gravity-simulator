@@ -1455,16 +1455,8 @@ func _add_component(component_id: String, attachment: String, mirrored: bool, si
 		free_component["position_m"] = [position_m.x, position_m.y]
 		components[components.size() - 1] = free_component
 		updated = RocketAssembly.compile_stage(updated, components)
-	if attachment == "stack" and insert_index < 0 and str(components.back().get("kind", "")) != "engine":
-		insert_index = components.size() - 1
-		for index in range(components.size() - 1):
-			var existing_component: Dictionary = components[index]
-			if str(existing_component.get("attachment", "stack")) != "stack":
-				insert_index = index
-				break
-			if str(existing_component.get("kind", "")) == "engine":
-				insert_index = index
-				break
+	if attachment == "stack" and insert_index < 0:
+		insert_index = mini(1, components.size() - 1)
 	if attachment in ["radial", "side"]:
 		var axial_indices: Array[int] = []
 		for index in range(components.size() - 1):
