@@ -117,7 +117,7 @@ func _initialize() -> void:
 	assert(str(stage.components[radial_booster_index].attachment) == "radial")
 	assert(int(stage.components[radial_booster_index].mount_index) == 1)
 	assert(is_equal_approx(float(RocketDesign.stage_booster_stats(stage).dry_mass), float(RocketAssembly.component_definition("solid_booster_pair").dry_mass) * 2.0))
-	assert(is_equal_approx(float(RocketDesign.stage_booster_stats(stage).fuel_capacity), float(RocketAssembly.component_definition("solid_booster_pair").solid_propellant_capacity) * 2.0))
+	assert(is_equal_approx(float(RocketDesign.stage_booster_stats(stage).fuel_capacity), float(RocketAssembly.component_definition("solid_booster_pair").fuel_capacity) * 2.0))
 	builder._update_component_property("mirror", false)
 	stage = builder.design.stages[0]
 	assert(not bool(stage.components[_find_component_index(stage, radial_booster_uid)].mirror))
