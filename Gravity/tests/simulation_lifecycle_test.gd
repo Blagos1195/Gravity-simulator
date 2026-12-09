@@ -79,7 +79,7 @@ func _validate_infinite_weightless_fuel() -> void:
 	simulation.landed_body_name = "Earth"
 	simulation.landed_surface_normal = Vector2.UP
 	simulation._set_rocket_position_components(0.0, -PlanetarySystem.EARTH_RADIUS - 0.5)
-	var initial_mass: float = simulation._current_vehicle_mass()
+	var initial_mass: float = simulation._current_vehicle_mass(simulation.fuel)
 	var initial_virtual_mass: float = simulation._current_vehicle_mass(simulation.infinite_fuel_stage_remaining)
 	var initial_fuel: float = simulation.fuel
 	assert(is_equal_approx(initial_mass, RocketDesign.total_initial_mass(design)))
@@ -87,7 +87,7 @@ func _validate_infinite_weightless_fuel() -> void:
 	simulation._physics_step(0.05)
 	assert(not simulation.landed)
 	assert(is_equal_approx(simulation.fuel, initial_fuel))
-	assert(is_equal_approx(simulation._current_vehicle_mass(), initial_mass))
+	assert(is_equal_approx(simulation._current_vehicle_mass(simulation.fuel), initial_mass))
 	assert(simulation._current_vehicle_mass(simulation.infinite_fuel_stage_remaining) < initial_virtual_mass)
 	assert(simulation.velocity.length() > 0.0)
 	assert(not is_finite(simulation._remaining_ideal_delta_v(initial_mass)))
