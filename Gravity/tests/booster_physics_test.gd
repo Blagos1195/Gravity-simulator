@@ -13,12 +13,20 @@ func _initialize() -> void:
 	var first_stage: Dictionary = design.stages[0]
 	var expected_dry_mass := RocketDesign.stage_total_dry_mass(first_stage)
 	var expected_fuel := RocketDesign.stage_total_fuel_capacity(first_stage)
+	var expected_booster_fuel := float(RocketDesign.stage_booster_stats(first_stage).fuel_capacity)
+	var expected_liquid_fuel := expected_fuel - expected_booster_fuel
 	var expected_thrust := RocketDesign.stage_total_thrust(first_stage)
 	var expected_flow := RocketDesign.stage_total_flow(first_stage)
 	assert(RocketDesign.total_initial_mass(design) > original_mass)
 	var sim := SimulationView.new()
 	sim.set_rocket_design(design)
-	assert(is_equal_approx(sim.stage_fuel_remaining[0], expected_fuel))
+	assert(is_equal_approx(sim.stage_fuel_remaining[0], expected_liquid_fuel))
+	assert(is_equal_approx(sim.resource_amount("solid_propellant"), expected_booster_fuel))
+	var booster_engines := RocketAssembly.stage_engine_elements(first_stage, 0.0).filter(func(engine: Dictionary) -> bool:
+		return str(engine.get("fuel_type", "")) == "solid_propellant"
+	)
+	assert(not booster_engines.is_empty())
+	assert(is_equal_approx(float(booster_engines[0].get("flow", 0.0)) * 2.0, expected_flow - float(first_stage.get("flow", 0.0)) * float(first_stage.get("engine_count", 1))))
 	var active_stage := sim._active_stage_data()
 	assert(is_equal_approx(float(active_stage.dry_mass), expected_dry_mass))
 	assert(is_equal_approx(float(active_stage.fuel_capacity), expected_fuel))
