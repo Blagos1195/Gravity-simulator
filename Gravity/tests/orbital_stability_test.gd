@@ -61,6 +61,7 @@ func _validate_orbit(orbit_name: String, altitude: float, orbit_count: int) -> b
 	var speed: float = FlightComputer.circular_orbit_speed(radius)
 	var period: float = TAU * sqrt(radius * radius * radius / (FlightComputer.G * PlanetarySystem.EARTH_MASS))
 	var duration: float = period * float(orbit_count)
+	var test_step := _stable_orbit_test_step(radius, FlightComputer.G * PlanetarySystem.EARTH_MASS)
 	var simulation: Variant = SimulationView.new()
 	simulation.set_rocket_design(RocketDesign.create_default())
 	simulation.realism = "Realistic"
@@ -69,10 +70,10 @@ func _validate_orbit(orbit_name: String, altitude: float, orbit_count: int) -> b
 	simulation.velocity = Vector2(speed, 0.0)
 	simulation.sim_time = 0.0
 	var elapsed := 0.0
-	var maximum_step_count := int(ceil(duration / 5.0)) + 10
+	var maximum_step_count := int(ceil(duration / test_step)) + 10
 	var step_count := 0
 	while elapsed < duration:
-		var step: float = minf(5.0, duration - elapsed)
+		var step: float = minf(test_step, duration - elapsed)
 		if not _check(step > 0.000001, "%s produced a zero physics step" % orbit_name):
 			simulation.free()
 			return false
@@ -94,6 +95,14 @@ func _validate_orbit(orbit_name: String, altitude: float, orbit_count: int) -> b
 	simulation.free()
 	return valid
 
+func _stable_orbit_test_step(radius: float, mu: float) -> float:
+	var gravity := mu / (radius * radius)
+	var orbital_limit := 0.002 * sqrt(radius / maxf(0.001, gravity))
+	var travel_distance_limit := maxf(1000.0, radius * 0.002)
+	var travel_limit := travel_distance_limit / maxf(100.0, sqrt(mu / radius))
+	return minf(5.0, minf(orbital_limit, travel_limit))
+
+
 func _check(condition: bool, message: String) -> bool:
 	if condition:
 		return true
@@ -113,6 +122,7 @@ func _validate_local_orbit(body_name: String, altitude: float, orbit_count: int,
 	var speed := sqrt(mu / radius)
 	var period := TAU * sqrt(radius * radius * radius / mu)
 	var duration := period * float(orbit_count)
+	var test_step := _stable_orbit_test_step(radius, mu)
 	simulation._set_rocket_position_relative_to_body(body_state, Vector2(radius, 0.0))
 	simulation.velocity = Vector2(body_state.velocity) + Vector2(0.0, speed)
 	if body_name == "Moon":
@@ -128,11 +138,11 @@ func _validate_local_orbit(body_name: String, altitude: float, orbit_count: int,
 		for gravity_body in initial_states.get("bodies", []):
 			print("Gravity body %s position=%s precise=%s mass=%s" % [gravity_body.get("name", ""), gravity_body.get("position", Vector2.ZERO), gravity_body.get("position_components", PackedFloat64Array()), gravity_body.get("mass", 0.0)])
 	var elapsed := 0.0
-	var maximum_step_count := int(ceil(duration / 5.0)) + 10
+	var maximum_step_count := int(ceil(duration / test_step)) + 10
 	var step_count := 0
 	var next_checkpoint := 0.25
 	while elapsed < duration:
-		var step: float = minf(5.0, duration - elapsed)
+		var step: float = minf(test_step, duration - elapsed)
 		if not _check(step > 0.000001, "%s orbit produced a zero physics step" % body_name):
 			simulation.free()
 			return false
