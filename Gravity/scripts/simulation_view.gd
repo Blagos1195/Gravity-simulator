@@ -294,7 +294,8 @@ func set_rocket_design(design: Dictionary) -> void:
 	fuel = stage_fuel_remaining[0]
 	resource_tanks.clear()
 	for physical_stage_index in range(rocket_stages.size()):
-		var tank_states := ResourceNetwork.create_tank_states(rocket_stages[physical_stage_index].get("components", []))
+		var stage: Dictionary = rocket_stages[physical_stage_index]
+		var tank_states := ResourceNetwork.create_tank_states(stage.get("components", []))
 		for tank_state in tank_states:
 			var resources: Dictionary = tank_state.get("resources", {}).duplicate(true)
 			resources.erase("rcs_propellant")
@@ -306,6 +307,27 @@ func set_rocket_design(design: Dictionary) -> void:
 			tank_state["module_id"] = vehicle_name
 			if not resources.is_empty():
 				resource_tanks.append(tank_state)
+		for booster_index in range(stage.get("boosters", []).size()):
+			var booster_entry: Variant = stage.boosters[booster_index]
+			if not booster_entry is Dictionary:
+				continue
+			var booster_definition := RocketDesign.booster_definition_for_entry(booster_entry)
+			if booster_definition.is_empty():
+				continue
+			var pair_count := maxi(1, int(booster_definition.get("pair_count", 2)))
+			var fuel_type := str(booster_definition.get("fuel_type", "solid_propellant" if str(booster_entry.get("id", "")).begins_with("solid_") else "liquid_propellant"))
+			var capacity := maxf(0.0, float(booster_definition.get("fuel_capacity", 0.0))) * pair_count
+			if capacity <= 0.0:
+				continue
+			resource_tanks.append({
+				"part_uid": "%s::booster_%d_%d" % [vehicle_name, physical_stage_index, booster_index],
+				"resources": {fuel_type: capacity},
+				"resource_capacities": {fuel_type: capacity},
+				"fuel_supply_enabled": true,
+				"transfer_enabled": false,
+				"stage_index": physical_stage_index,
+				"module_id": vehicle_name
+			})
 	for physical_stage_index in range(stage_fuel_remaining.size()):
 		var loaded_liquid_propellant := 0.0
 		for tank_state in resource_tanks:
@@ -733,6 +755,7 @@ func total_propellant_remaining() -> float:
 	var total := 0.0
 	for i in range(stage_index, rocket_stages.size()):
 		total += fuel if i == stage_index else (stage_fuel_remaining[i] if i < stage_fuel_remaining.size() else RocketDesign.stage_total_fuel_capacity(rocket_stages[i]))
+	total += resource_amount("solid_propellant", false)
 	for tank in resource_tanks:
 		if str(tank.get("module_id", vehicle_name)) != vehicle_name:
 			total += maxf(0.0, float(tank.get("resources", {}).get("liquid_propellant", 0.0)))
@@ -1437,16 +1460,19 @@ func _physics_step(dt: float) -> void:
 	var solid_motor_burning := _has_ignited_solid_motor() and resource_amount("solid_propellant") > 0.0
 	var finite_burn_throttle := clampf(autopilot_finite_burn_time_remaining / maxf(dt, 0.0001), 0.0, 1.0) if autopilot_enabled and autopilot_phase == "CIRCULARISE_BURN" else 1.0
 	throttle = 1.0 if solid_motor_burning else (autopilot_throttle if not crashed and autopilot_enabled and autopilot_phase == "LANDING_DESCENT" and propellant_available else (finite_burn_throttle if not crashed and autopilot_enabled and autopilot_phase == "CIRCULARISE_BURN" and thrust_key_down and propellant_available else (1.0 if not crashed and thrust_key_down and propellant_available else 0.0)))
+	var initial_atmosphere: Dictionary = {}
+	if realism != "Arcade" or throttle > 0.0:
+		initial_atmosphere = _atmosphere_at(rocket_position, velocity, start_time, rocket_position_precise)
+	var initial_pressure_ratio := float(initial_atmosphere.get("density", 0.0)) * float(initial_atmosphere.get("gas_constant", PlanetarySystem.earth_atmosphere_gas_constant())) * float(initial_atmosphere.get("temperature", 250.0)) / 101325.0
+	var initial_engine_profile := _engine_force_profile(Vector2(initial_rcs_mass_properties.center_of_mass), initial_pressure_ratio, throttle)
+	var liquid_flow := float(initial_engine_profile.get("resource_flows", {}).get("liquid_propellant", 0.0))
 	var available_liquid := resource_amount("liquid_propellant")
-	var fuel_used := minf(infinite_fuel_stage_remaining, total_flow * throttle * dt) if infinite_weightless_fuel and total_flow > 0.0 else (minf(available_liquid, total_flow * throttle * dt) if total_flow > 0.0 else 0.0)
+	var fuel_used := minf(infinite_fuel_stage_remaining, liquid_flow * throttle * dt) if infinite_weightless_fuel and liquid_flow > 0.0 else (minf(available_liquid, liquid_flow * throttle * dt) if liquid_flow > 0.0 else 0.0)
 	var effective_fuel := infinite_fuel_stage_remaining if infinite_weightless_fuel else -1.0
 	var mass_before := maxf(1.0, _current_vehicle_mass(effective_fuel))
 	var mass_after := maxf(1.0, mass_before - fuel_used - rcs_fuel_used)
 	var engine_mass_after: float = maxf(1.0, mass_before - fuel_used)
 	var mass_mid := (mass_before + mass_after) * 0.5
-	var initial_atmosphere: Dictionary = {}
-	if realism != "Arcade" or throttle > 0.0:
-		initial_atmosphere = _atmosphere_at(rocket_position, velocity, start_time, rocket_position_precise)
 	var thrust_force_vector_local := Vector2.ZERO
 	var angular_acceleration := 0.0
 	var initial_rotation_angle := rotation_angle
@@ -1480,7 +1506,9 @@ func _physics_step(dt: float) -> void:
 	angular_velocity = initial_angular_velocity + angular_acceleration * dt
 	rotation_angle = wrapf(initial_rotation_angle + initial_angular_velocity * dt + 0.5 * angular_acceleration * dt * dt, -PI, PI)
 	var thrust_delta_v := 0.0
-	if fuel_used > 0.0 and total_flow > 0.0 and thrust_force > 0.0:
+	var total_engine_propellant_used := fuel_used + additional_propellant_used
+	engine_mass_after = maxf(1.0, mass_before - total_engine_propellant_used)
+	if total_engine_propellant_used > 0.0 and total_flow > 0.0 and thrust_force > 0.0:
 		thrust_delta_v = thrust_force / total_flow * log(mass_before / engine_mass_after)
 	elif throttle > 0.0 and thrust_force > 0.0:
 		thrust_delta_v = thrust_force / mass_mid * dt
@@ -1903,7 +1931,7 @@ func _separate_stage() -> void:
 		"separation_speed": relative_separation_speed
 	})
 	discarded_stage_mass += separated_dry_mass
-	discarded_propellant_mass += separated_fuel
+	discarded_propellant_mass += separated_fuel + separated_resource_mass
 	if stage_index < stage_fuel_remaining.size():
 		stage_fuel_remaining[stage_index] = 0.0
 	rcs_propellant_remaining = maxf(0.0, rcs_propellant_remaining - separated_rcs_fuel)
