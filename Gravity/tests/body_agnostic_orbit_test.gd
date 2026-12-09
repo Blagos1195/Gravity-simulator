@@ -239,7 +239,7 @@ func _validate_local_orbit_autopilot(body_name: String) -> void:
 				var phase_position: Vector2 = phase_body.relative_position
 				var phase_velocity: Vector2 = simulation.velocity - Vector2(phase_body.velocity)
 				var phase_orbit := FlightComputer.orbital_state(phase_position, phase_velocity, body_mu)
-				phase_transitions.append("%.1f %s>%s alt=%.1f radial=%.3f peri=%.1f apo=%.1f burn=%.3f" % [elapsed, previous_phase, simulation.autopilot_phase, float(phase_body.distance) - body_radius, float(phase_orbit.get("radial_speed", INF)), float(phase_orbit.get("periapsis", 0.0)) - body_radius, float(phase_orbit.get("apoapsis", INF)) - body_radius, simulation.autopilot_burn_remaining])
+				phase_transitions.append("%.1f %s>%s alt=%.1f radial=%.3f peri=%.1f apo=%.1f burn=%.3f plan=%.1f/%.1f/%.2f/%.3f rotation=%.3f direction=%s" % [elapsed, previous_phase, simulation.autopilot_phase, float(phase_body.distance) - body_radius, float(phase_orbit.get("radial_speed", INF)), float(phase_orbit.get("periapsis", 0.0)) - body_radius, float(phase_orbit.get("apoapsis", INF)) - body_radius, simulation.autopilot_burn_remaining, simulation.autopilot_circularisation_predicted_periapsis - body_radius, simulation.autopilot_circularisation_predicted_apoapsis - body_radius, simulation.autopilot_circularisation_predicted_duration, simulation.autopilot_circularisation_predicted_delta_v, simulation.rotation_angle, str(simulation.autopilot_burn_direction)])
 			elif phase_transitions.size() == 30:
 				phase_transitions.append("Further phase transitions omitted")
 			previous_phase = simulation.autopilot_phase
