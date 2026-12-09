@@ -721,6 +721,7 @@ static func optimize_landing_trajectory(position: Vector2, velocity: Vector2, bo
 				}
 	if best_plan.is_empty():
 		return {"valid": false, "reason": "No candidate reached the surface within the touchdown speed and propellant limits.", "search_candidates": candidate_count, "rejected_fuel": rejected_fuel, "rejected_impact": rejected_impact}
+	best_plan["search_candidates"] = candidate_count
 	return best_plan
 
 
