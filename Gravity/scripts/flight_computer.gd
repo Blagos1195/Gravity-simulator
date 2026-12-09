@@ -741,8 +741,9 @@ static func simulated_transfer_search_precise(start_position_components: PackedF
 						if first_capture_failure.is_empty():
 							first_capture_failure = str(capture.get("reason", "Unspecified capture rejection"))
 						continue
-				var capture_delta_v := float(capture.get("total_delta_v", 0.0))
-				var total_delta_v := departure_delta_v + capture_delta_v
+				var capture_delta_v := float(capture.get("delta_v", capture.get("total_delta_v", 0.0)))
+				var capture_total_delta_v := float(capture.get("total_delta_v", capture_delta_v))
+				var total_delta_v := departure_delta_v + capture_total_delta_v
 				if total_delta_v > maximum_delta_v:
 					rejected_delta_v += 1
 					continue
