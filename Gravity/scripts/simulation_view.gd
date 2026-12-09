@@ -1898,10 +1898,13 @@ func _separate_stage() -> void:
 	var separated_resource_tanks: Array = []
 	var remaining_resource_tanks: Array = []
 	var separated_resource_mass := 0.0
+	var separated_solid_propellant := 0.0
 	for tank in resource_tanks:
 		if str(tank.get("module_id", vehicle_name)) == vehicle_name and int(tank.get("stage_index", -1)) == stage_index:
 			separated_resource_tanks.append(tank.duplicate(true))
-			separated_resource_mass += float(tank.get("resources", {}).get("xenon", 0.0)) + float(tank.get("resources", {}).get("solid_propellant", 0.0))
+			var tank_resources: Dictionary = tank.get("resources", {})
+			separated_resource_mass += float(tank_resources.get("xenon", 0.0)) + float(tank_resources.get("solid_propellant", 0.0))
+			separated_solid_propellant += float(tank_resources.get("solid_propellant", 0.0))
 		else:
 			remaining_resource_tanks.append(tank.duplicate(true))
 	var dockable_module := stage_separation_is_dockable_module()
@@ -1931,7 +1934,7 @@ func _separate_stage() -> void:
 		"separation_speed": relative_separation_speed
 	})
 	discarded_stage_mass += separated_dry_mass
-	discarded_propellant_mass += separated_fuel + separated_resource_mass
+	discarded_propellant_mass += separated_fuel + separated_solid_propellant
 	if stage_index < stage_fuel_remaining.size():
 		stage_fuel_remaining[stage_index] = 0.0
 	rcs_propellant_remaining = maxf(0.0, rcs_propellant_remaining - separated_rcs_fuel)
