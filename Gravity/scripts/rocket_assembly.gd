@@ -536,6 +536,9 @@ static func stage_engine_elements(stage: Dictionary, pressure_ratio: float, stag
 			elements.append({
 				"position": position + Vector2(0.0, stage_center_y),
 				"thrust": thrust,
+				"flow": maxf(0.0, float(definition.get("flow", 0.0))),
+				"fuel_type": str(definition.get("fuel_type", "solid_propellant" if str(booster_entry.get("id", "")).begins_with("solid_") else "liquid_propellant")),
+				"solid_motor": str(definition.get("fuel_type", "solid_propellant" if str(booster_entry.get("id", "")).begins_with("solid_") else "liquid_propellant")) == "solid_propellant",
 				"gimballed": false
 			})
 	return elements
