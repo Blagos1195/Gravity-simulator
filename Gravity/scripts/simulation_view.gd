@@ -3088,11 +3088,16 @@ func _update_guidance(dt: float) -> void:
 				var angular_distance_since_correction := absf(wrapf(guidance_position.angle() - autopilot_apsis_correction_angle, -PI, PI))
 				if not autopilot_apsis_correction_armed and angular_distance_since_correction > deg_to_rad(150.0):
 					autopilot_apsis_correction_armed = true
-				var target_apsis_reached: bool = autopilot_apsis_correction_armed and target_distance_error <= orbit_completion_tolerance and target_radial_speed <= apsis_speed_tolerance and altitude > minimum_safe_altitude
+				var target_apsis_reached: bool = autopilot_apsis_correction_armed and target_radial_speed <= apsis_speed_tolerance and altitude > minimum_safe_altitude
 				var target_correction_needed := false
 				if target_apsis_reached:
 					var coast_correction_plan: Dictionary = FlightComputer.target_radius_burn(guidance_position, guidance_velocity, target_radius, G * float(guidance_body.mass))
-					target_correction_needed = bool(coast_correction_plan.get("valid", false)) and float(coast_correction_plan.get("delta_v", INF)) > FlightComputer.BURN_COMPLETION_TOLERANCE
+					var predicted_periapsis := float(coast_correction_plan.get("periapsis", 0.0))
+					var predicted_apoapsis := float(coast_correction_plan.get("apoapsis", INF))
+					var predicted_orbit_error := absf(predicted_periapsis - target_radius) + absf(predicted_apoapsis - target_radius)
+					var current_orbit_error := periapsis_target_error + apoapsis_target_error
+					var meaningful_orbit_improvement := current_orbit_error - predicted_orbit_error > maxf(100.0, target_radius * 0.00001)
+					target_correction_needed = bool(coast_correction_plan.get("valid", false)) and float(coast_correction_plan.get("delta_v", INF)) > FlightComputer.BURN_COMPLETION_TOLERANCE and meaningful_orbit_improvement
 				if target_orbit_complete:
 					autopilot_phase = "COMPLETE"
 					autopilot_complete = true
