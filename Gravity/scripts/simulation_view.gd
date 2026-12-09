@@ -3013,7 +3013,7 @@ func _update_guidance(dt: float) -> void:
 				var ascent_signed_radial_speed := float(orbit.get("radial_speed", 0.0))
 				var ascent_orbit_radial_speed := absf(ascent_signed_radial_speed)
 				var ascent_radial_speed_tolerance := maxf(0.1, minf(10.0, target_orbit_speed * 0.01))
-				var target_apoapsis_reached := bool(orbit.get("bound", false)) and ascent_orbit_apoapsis >= target_radius - maxf(orbit_target_tolerance, minf(25000.0, target_radius * 0.002))
+				var target_apoapsis_reached := bool(orbit.get("bound", false)) and ascent_orbit_apoapsis >= target_radius - maxf(orbit_target_tolerance, minf(25000.0, target_radius * 0.002)) and ascent_orbit_apoapsis < float(guidance_body.radius) + maximum_stable_altitude
 				var ascent_angular_momentum := absf(guidance_position.cross(guidance_velocity))
 				var ascent_capture_delta_v := absf(sqrt(G * float(guidance_body.mass) / maxf(1.0, ascent_orbit_apoapsis)) - ascent_angular_momentum / maxf(1.0, ascent_orbit_apoapsis))
 				var ascent_available_delta_v := INF if infinite_weightless_fuel else FlightComputer.available_delta_v({"payload_mass": payload_mass, "stages": rocket_stages}, stage_index, fuel)
