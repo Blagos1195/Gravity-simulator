@@ -603,7 +603,7 @@ static func optimize_landing_trajectory(position: Vector2, velocity: Vector2, bo
 	var best_score := INF
 	var response_times := [6.0, 10.0, 16.0, 24.0]
 	var tangential_response_times := [30.0, 60.0, 120.0]
-	var descent_speed_limits := [15.0, 30.0, 45.0]
+	var descent_speed_limits := [8.0, 15.0, 30.0]
 	var candidate_count := 0
 	var rejected_fuel := 0
 	var rejected_impact := 0
