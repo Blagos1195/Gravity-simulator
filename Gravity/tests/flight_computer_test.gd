@@ -760,6 +760,16 @@ func _initialize() -> void:
 	unstable_sim.autopilot_planet_index = -1
 	unstable_sim.autopilot_target_altitude = 300000.0
 	unstable_sim.autopilot_phase = "ASCENT"
+	unstable_sim.autopilot_ascent_plan = {
+		"target_altitude": 300000.0,
+		"body_name": "Earth",
+		"turn_start_altitude": 3000.0,
+		"turn_end_altitude": 50000.0,
+		"turn_exponent": 1.0,
+		"final_pitch_deg": 5.0,
+		"pitch_rate_deg_per_sec": 0.45,
+		"elapsed": INF
+	}
 	var unstable_orbit := FlightComputer.orbital_state(Vector2(0.0, -unstable_radius), unstable_sim.velocity)
 	assert(bool(unstable_orbit.get("bound", false)))
 	assert(float(unstable_orbit.get("apoapsis", 0.0)) > unstable_radius + FlightComputer.maximum_stable_orbit_altitude(PlanetarySystem.EARTH_RADIUS, PlanetarySystem.EARTH_SOI_RADIUS))
