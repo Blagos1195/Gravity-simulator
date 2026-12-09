@@ -402,7 +402,7 @@ func _initialize() -> void:
 	assert(rotated_docked_jet_found, "Docked RCS directions should follow the attached module rotation")
 	simulation.free()
 	var with_engine := RocketAssembly.add_component(with_tank, "vacuum_engine")
-	assert(is_equal_approx(RocketDesign.stage_total_dry_mass(with_engine), original_dry_mass + float(RocketAssembly.component_definition("vacuum_engine").dry_mass)))
+	assert(is_equal_approx(RocketDesign.stage_total_dry_mass(with_engine), original_dry_mass + float(RocketAssembly.component_definition("medium_tank").dry_mass) + float(RocketAssembly.component_definition("vacuum_engine").dry_mass)))
 	assert(is_equal_approx(RocketDesign.stage_total_thrust(with_engine, true), original_vacuum_thrust + float(RocketAssembly.component_definition("vacuum_engine").vacuum_thrust)))
 	assert(is_equal_approx(RocketDesign.stage_total_flow(with_engine), original_flow + float(RocketAssembly.component_definition("vacuum_engine").flow)))
 	var without_engine := RocketAssembly.remove_component(with_engine, with_engine.components.size() - 1)
