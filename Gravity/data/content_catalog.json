@@ -1526,6 +1526,7 @@
         {
           "id": "solid_booster_pair",
           "label": "Solid strap-on booster pair",
+          "fuel_type": "solid_propellant",
           "dry_mass": 8000,
           "fuel_capacity": 42000,
           "thrust": 550000,
@@ -1544,6 +1545,7 @@
         {
           "id": "liquid_booster_pair",
           "label": "Liquid strap-on booster pair",
+          "fuel_type": "liquid_propellant",
           "dry_mass": 11000,
           "fuel_capacity": 65000,
           "thrust": 800000,
