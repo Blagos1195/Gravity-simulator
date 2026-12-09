@@ -11,6 +11,7 @@ func _initialize() -> void:
 	root.add_child(main)
 	var docking_design := RocketDesign.create_default()
 	var docking_stage := RocketAssembly.add_component(docking_design.stages[0], "rcs_thruster_block")
+	docking_stage = RocketAssembly.add_component(docking_stage, "rcs_propellant_tank")
 	docking_stage = RocketAssembly.add_component(docking_stage, "standard_docking_port")
 	docking_design["stages"][0] = docking_stage
 	main.rocket_design = docking_design
