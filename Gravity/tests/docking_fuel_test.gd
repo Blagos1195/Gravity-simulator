@@ -58,7 +58,9 @@ func _initialize() -> void:
 	child.rocket_position = parent.rocket_position + Vector2(10000.0, 0.0)
 	main.docking_assists[parent.vehicle_name] = child.vehicle_name
 	main._apply_docking_assists(1.0)
-	assert(parent.velocity.x < 12.0 and parent.velocity.x > 0.0, "Rendezvous assist did not brake relative closing speed")
+	var docking_rcs_mass_properties := parent._vehicle_mass_properties()
+	var docking_rcs_profile := parent._rcs_force_profile(Vector2.LEFT, 0.0, Vector2(docking_rcs_mass_properties.center_of_mass))
+	assert(parent.velocity.x < 12.0 and parent.velocity.x > 0.0, "Rendezvous assist did not brake relative closing speed: velocity=%s rcs=%.2f has_rcs=%s profile=%s assist=%s" % [str(parent.velocity), parent.rcs_propellant_remaining, str(parent.has_rcs()), str(docking_rcs_profile), str(main.docking_assists)])
 	parent.velocity = Vector2.ZERO
 	var expected_assist_delta_v := minf(0.15, 1800.0 / parent._current_vehicle_mass())
 	var rcs_fuel_before_assist := parent.rcs_propellant_remaining
