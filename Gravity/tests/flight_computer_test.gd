@@ -729,6 +729,16 @@ func _initialize() -> void:
 	escape_sim.autopilot_planet_index = -1
 	escape_sim.autopilot_target_altitude = 300000.0
 	escape_sim.autopilot_phase = "ASCENT"
+	escape_sim.autopilot_ascent_plan = {
+		"target_altitude": 300000.0,
+		"body_name": "Earth",
+		"turn_start_altitude": 3000.0,
+		"turn_end_altitude": 50000.0,
+		"turn_exponent": 1.0,
+		"final_pitch_deg": 5.0,
+		"pitch_rate_deg_per_sec": 0.45,
+		"elapsed": INF
+	}
 	var escaping_orbit := FlightComputer.orbital_state(Vector2(0.0, -PlanetarySystem.EARTH_RADIUS - 500000.0), escape_sim.velocity)
 	assert(not bool(escaping_orbit.get("bound", true)), "Direct-escape ascent regression did not begin on an unbound trajectory")
 	escape_sim._update_guidance(0.1)
