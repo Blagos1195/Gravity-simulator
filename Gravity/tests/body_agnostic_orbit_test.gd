@@ -127,6 +127,16 @@ func _validate_earth_to_moon_transfer() -> void:
 	var target_radius := float(moon_state.get("radius", 0.0)) + 300000.0
 	_expect(float(plan.get("closest_approach", INF)) <= float(plan.get("target_soi", 0.0)))
 	_expect(absf(float(plan.get("capture_periapsis", 0.0)) - target_radius) <= FlightComputer.orbit_radius_tolerance(target_radius), "Moon capture periapsis missed the requested altitude: %s" % str(plan))
+	var expected_capture := FlightComputer.arrival_capture_burn(
+		Vector2(plan.get("arrival_relative_position", Vector2.ZERO)),
+		Vector2(plan.get("arrival_relative_velocity", Vector2.ZERO)),
+		FlightComputer.G * float(moon_state.get("mass", 0.0)),
+		float(moon_state.get("radius", 0.0)),
+		300000.0
+	)
+	_expect(bool(expected_capture.get("valid", false)), "Planned Moon encounter has no valid capture solution")
+	_expect(absf(float(plan.get("capture_delta_v", INF)) - float(expected_capture.get("delta_v", 0.0))) < 0.1, "Transfer executor burn includes the later periapsis circularisation cost")
+	_expect(absf(float(plan.get("total_delta_v", 0.0)) - float(plan.get("departure_delta_v", 0.0)) - float(expected_capture.get("total_delta_v", 0.0))) < 0.1, "Transfer fuel budget omitted the later orbit circularisation cost")
 	_expect(plan.get("arrival_relative_position", Vector2.ZERO).length() > target_radius)
 	var impossible_plan := FlightComputer.simulated_transfer_search_precise(PackedFloat64Array([0.0, -parking_radius]), Vector2(parking_speed, 0.0), departure_time, -1, 1.0, 0.0, true, 300000.0)
 	_expect(not bool(impossible_plan.get("valid", false)), "Transfer search accepted an impossible one-metre-per-second budget")
