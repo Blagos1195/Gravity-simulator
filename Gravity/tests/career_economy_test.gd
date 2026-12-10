@@ -9,6 +9,7 @@ const SimulationView = preload("res://scripts/simulation_view.gd")
 func _initialize() -> void:
 	var main := Main.new()
 	root.add_child(main)
+	main.game_mode = "Career"
 	main.career_enabled = true
 	main.funds = 100000000.0
 	main._start_flight()
@@ -52,9 +53,13 @@ func _initialize() -> void:
 	var saved_data: Dictionary = JSON.parse_string(file.get_as_text())
 	file.close()
 	assert(is_equal_approx(float(saved_data.get("funds", 0.0)), 1234567.0))
+	assert(str(saved_data.get("game_mode", "")) == "Career")
 	main.funds = 0.0
+	main.game_mode = "Simulator"
+	main.career_enabled = false
 	main._load_game_from_path(save_path)
 	assert(is_equal_approx(main.funds, 1234567.0), "Career funds were not restored from the save")
+	assert(main.game_mode == "Career" and main.career_enabled, "Saved game mode was not restored")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
 	main.queue_free()
 	print("Career economy tests passed.")

@@ -101,9 +101,6 @@ jobs:
           fi
           if echo "$changed_files" | grep -Eq 'main.gd'; then
             run_check rocket_builder_ui_test
-          run_check ui_theme_test
-          run_check flight_hud_ui_test
-          run_check main_runtime_smoke_test
           fi
           if echo "$changed_files" | grep -Eq 'main.gd|ui_theme'; then
             run_check ui_theme_test
@@ -111,6 +108,12 @@ jobs:
           fi
           if echo "$changed_files" | grep -Eq 'main.gd|simulation_view.gd|ui_theme|main_runtime_smoke_test.gd'; then
             run_check main_runtime_smoke_test
+          fi
+          if echo "$changed_files" | grep -Eq 'main.gd|simulation_view.gd|flight_recorder'; then
+            run_check flight_recorder_test
+          fi
+          if echo "$changed_files" | grep -Eq 'main.gd|scenario_lab'; then
+            run_check scenario_lab_test
           fi
           if echo "$changed_files" | grep -Eq 'main.gd|simulation_view|space_object_physics|rocket_design'; then
             run_check multi_vehicle_test
@@ -125,6 +128,7 @@ jobs:
           fi
           if echo "$changed_files" | grep -Eq 'simulation_view|planetary_system'; then
             run_check simulation_lifecycle_test
+            run_check flight_recorder_test
           fi
           if echo "$changed_files" | grep -Eq 'orbital_propagator'; then
             run_check orbital_propagator_test
@@ -132,7 +136,7 @@ jobs:
           if echo "$changed_files" | grep -Eq 'space_discovery|content_catalog|rocket_design'; then
             run_check space_discovery_test
           fi
-          if echo "$changed_files" | grep -Eq 'main.gd|rocket_design|content_catalog'; then
+          if echo "$changed_files" | grep -Eq 'main.gd|rocket_design|content_catalog|career_economy_test.gd'; then
             run_check career_economy_test
           fi
           if echo "$changed_files" | grep -Eq 'mission_system|content_catalog|main.gd'; then
@@ -140,7 +144,7 @@ jobs:
           fi
           if echo "$changed_files" | grep -Eq 'flight_computer|route_planner|leo_autopilot_mission_test' || git diff -U0 "origin/$BASE_REF...HEAD" -- Gravity/scripts/simulation_view.gd | grep -Eq '^[+].*(autopilot|gimbal|guidance|thrust_key_down)'; then
             run_check flight_computer_test
-            fi
+          fi
           if echo "$changed_files" | grep -Eq 'flight_computer|route_planner|planetary_system' || git diff -U0 "origin/$BASE_REF...HEAD" -- Gravity/scripts/simulation_view.gd | grep -Eq '^[+].*(autopilot|gimbal|guidance|thrust_key_down)'; then
             run_check body_agnostic_orbit_test
           fi
@@ -175,6 +179,9 @@ jobs:
           run_check rocket_builder_test
           run_check spacecraft_systems_test
           run_check rocket_builder_ui_test
+          run_check ui_theme_test
+          run_check flight_hud_ui_test
+          run_check main_runtime_smoke_test
           run_check booster_physics_test
           run_check rocket_visual_scale_test
           run_check multi_vehicle_test
@@ -185,3 +192,4 @@ jobs:
           run_check simulation_lifecycle_test
           run_check leo_autopilot_mission_test
           run_check body_agnostic_orbit_test
+          run_check scenario_lab_test

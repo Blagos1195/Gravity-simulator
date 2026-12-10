@@ -12,6 +12,7 @@ const RocketVisual = preload("res://scripts/rocket_visual.gd")
 const StagingSystem = preload("res://scripts/staging_system.gd")
 const ResourceNetwork = preload("res://scripts/resource_network.gd")
 const FlightComputer = preload("res://scripts/flight_computer.gd")
+const FlightRecorder = preload("res://scripts/flight_recorder.gd")
 static var G := PlanetarySystem.G
 static var EARTH_MASS := PlanetarySystem.EARTH_MASS
 static var EARTH_RADIUS := PlanetarySystem.EARTH_RADIUS
@@ -87,6 +88,7 @@ var sim_time := 0.0
 var launch_time := 0.0
 var time_warp := 1.0
 var simulation_time_backlog := 0.0
+var flight_recorder = FlightRecorder.new()
 var ephemeris_cache_time := -INF
 var ephemeris_cache: Dictionary = {}
 var ephemeris_output_cache_time := -INF
@@ -250,6 +252,7 @@ func _set_rocket_position_components(position_x: float, position_y: float) -> vo
 	_rocket_position_display = Vector2(position_x, position_y)
 
 func set_rocket_design(design: Dictionary) -> void:
+	flight_recorder.reset()
 	autopilot_ascent_request_id += 1
 	autopilot_circularisation_request_id += 1
 	autopilot_ascent_context.clear()
@@ -1344,25 +1347,10 @@ func _prepare_small_body_belts() -> void:
 
 func _process(delta: float) -> void:
 	_update_collision_effects(delta)
-	if not paused and not crashed:
-		var current_body := _nearest_body_state(rocket_position)
-		var altitude: float = maxf(0.0, float(current_body.distance) - float(current_body.radius))
-		var atmosphere_height: float = PlanetarySystem.planetary_atmosphere_height(str(current_body.get("name", "Earth")))
-		var near_atmosphere: bool = float(current_body.distance) < float(current_body.soi) and altitude < atmosphere_height
-		var effective_warp: float = minf(time_warp, 100.0) if near_atmosphere else time_warp
-		simulation_time_backlog = effective_warp * delta
-		var iterations := 0
-		var physics_budget_start_usec: int = Time.get_ticks_usec()
-		while simulation_time_backlog > 0.000001 and iterations < MAX_PHYSICS_STEPS_PER_FRAME and Time.get_ticks_usec() - physics_budget_start_usec < MAX_PHYSICS_BUDGET_USEC:
-			var step_delta: float = minf(simulation_time_backlog, _adaptive_step_size())
-			if step_delta <= 0.000001:
-				break
-			_physics_step(step_delta)
-			simulation_time_backlog = maxf(0.0, simulation_time_backlog - step_delta)
-			iterations += 1
+	_advance_simulation_time(delta)
+	if crashed:
 		simulation_time_backlog = 0.0
-	else:
-		simulation_time_backlog = 0.0
+	_record_flight_sample()
 	if show_predicted_trajectory:
 		prediction_timer += delta
 		if prediction_timer >= 0.35:
@@ -1375,6 +1363,65 @@ func _process(delta: float) -> void:
 		if trail.size() > 450:
 			trail.pop_front()
 	queue_redraw()
+
+func _record_flight_sample() -> void:
+	var is_terminal: bool = crashed or (landed and flight_recorder.has_launched)
+	if is_debris or not flight_recorder.sample_due(sim_time, is_terminal):
+		return
+	var local_body := _nearest_body_state(rocket_position, rocket_position_precise)
+	var local_position: Vector2 = local_body.get("relative_position", Vector2.ZERO)
+	var local_velocity := velocity - Vector2(local_body.get("velocity", Vector2.ZERO))
+	var orbit := FlightComputer.orbital_state(local_position, local_velocity, G * float(local_body.get("mass", EARTH_MASS)))
+	var body_radius := float(local_body.get("radius", EARTH_RADIUS))
+	var flight_state: String = "CRASHED" if crashed else ("LANDED" if is_terminal else ("IN FLIGHT" if not landed else "READY"))
+	flight_recorder.record_sample({
+		"sim_time": sim_time,
+		"elapsed_time": maxf(0.0, sim_time - launch_time),
+		"position_x_m": rocket_position_precise[0],
+		"position_y_m": rocket_position_precise[1],
+		"body_name": str(local_body.get("name", "Unknown")),
+		"flight_state": flight_state,
+		"autopilot_phase": autopilot_phase,
+		"terminal": is_terminal,
+		"altitude_m": maxf(0.0, float(local_body.get("distance", body_radius)) - body_radius),
+		"speed_m_s": local_velocity.length(),
+		"radial_speed_m_s": local_velocity.dot(local_position.normalized()) if local_position.length_squared() > 0.0 else 0.0,
+		"periapsis_altitude_m": float(orbit.get("periapsis", 0.0)) - body_radius,
+		"apoapsis_altitude_m": float(orbit.get("apoapsis", INF)) - body_radius,
+		"fuel_kg": fuel,
+		"throttle": throttle,
+		"stage_index": stage_index,
+		"dynamic_pressure_pa": dynamic_pressure_pa,
+		"heat_flux_mw": heat_flux_mw
+	})
+
+func _advance_simulation_time(delta: float, max_steps: int = MAX_PHYSICS_STEPS_PER_FRAME, budget_usec: int = MAX_PHYSICS_BUDGET_USEC) -> int:
+	if crashed:
+		simulation_time_backlog = 0.0
+		return 0
+	if paused:
+		return 0
+	var requested_delta := maxf(0.0, time_warp * maxf(0.0, delta))
+	var queued_time := simulation_time_backlog + requested_delta
+	if not is_finite(queued_time):
+		push_error("Simulation time backlog exceeded the finite time range.")
+		return 0
+	simulation_time_backlog = queued_time
+	var iterations := 0
+	var physics_budget_start_usec: int = Time.get_ticks_usec()
+	while simulation_time_backlog > 0.000001 and iterations < max_steps and Time.get_ticks_usec() - physics_budget_start_usec < budget_usec:
+		var step_delta: float = minf(simulation_time_backlog, _adaptive_step_size())
+		if step_delta <= 0.000001:
+			break
+		_physics_step(step_delta)
+		simulation_time_backlog = maxf(0.0, simulation_time_backlog - step_delta)
+		iterations += 1
+	if simulation_time_backlog <= 0.000001:
+		simulation_time_backlog = 0.0
+	return iterations
+
+func is_catching_up() -> bool:
+	return simulation_time_backlog > 0.001
 
 func next_autopilot_event_time() -> float:
 	if autopilot_enabled:
@@ -1681,6 +1728,9 @@ func _adaptive_step_size() -> float:
 	if bool(local_orbit.get("bound", false)) and not in_atmosphere:
 		if coast_to_target:
 			travel_distance_limit = maxf(travel_distance_limit, radius * 0.02)
+		elif not autopilot_enabled and not thrust_key_down:
+			maximum_step = minf(maximum_step, 5.0)
+			travel_distance_limit = minf(travel_distance_limit, maxf(1000.0, radius * 0.002))
 		else:
 			maximum_step = minf(maximum_step, 0.5)
 			travel_distance_limit = minf(travel_distance_limit, maxf(1000.0, radius * 0.002))
@@ -3496,6 +3546,8 @@ func _update_guidance(dt: float) -> void:
 		var attitude_ready := _autopilot_attitude_control(autopilot_target_rotation, dt, burn_expected)
 		if burn_expected and not attitude_ready:
 			thrust_key_down = false
+			if status_message.contains("THRUST TORQUE NEEDS RCS"):
+				_fail_autopilot("ATTITUDE CONTROL REQUIRES RCS FOR THIS BURN")
 		return
 	elif guidance_velocity.length() > 1500.0:
 		pitch_above_horizon = minf(pitch_above_horizon, 12.0)
@@ -4335,7 +4387,7 @@ func _draw_hud() -> void:
 		"PERIAPSIS      %s" % _format_distance(periapsis),
 		"APOAPSIS       %s" % _format_distance(apoapsis),
 		"MISSION TIME   %s" % _format_time(sim_time),
-		"TIME WARP      x%s%s" % [str(snappedf(time_warp, 0.01)), "  •  CATCHING UP" if simulation_time_backlog > 1.0 else ""]
+		"TIME WARP      x%s%s" % [str(snappedf(time_warp, 0.01)), "  •  CATCHING UP (%s QUEUED)" % _format_time(simulation_time_backlog) if is_catching_up() else ""]
 	]
 	if autopilot_enabled:
 		var target_state: Dictionary = _autopilot_target_state()

@@ -14,12 +14,17 @@ func _initialize() -> void:
 	assert(main.mode == "editor")
 	assert(is_instance_valid(main.active_builder))
 	assert(_find_label(main.active_builder, "VEHICLE BUILDER"))
+	assert(main.active_builder._undo_button.disabled)
+	assert(main.active_builder._redo_button.disabled)
 	var payload_mass_label: Label = main.active_builder._payload_mass_input
 	assert(is_instance_valid(payload_mass_label))
 	assert(payload_mass_label.text.begins_with("PAYLOAD MASS"))
 	assert(is_equal_approx(float(main.rocket_design.payload_mass), 500.0))
 	for button_text in ["PRESETS", "EDIT PAYLOAD DETAILS", "SAVE", "LOAD", "LAUNCH", "BACK"]:
 		assert(is_instance_valid(_find_button(main.active_builder, button_text)))
+	main.active_builder._search_input.text_changed.emit("no-part-has-this-name")
+	await process_frame
+	assert(_find_label(main.active_builder, "No parts match this search. Try another term or category."))
 	print("Replacement vehicle builder integration tests passed.")
 	main.active_builder.free()
 	main.queue_free()

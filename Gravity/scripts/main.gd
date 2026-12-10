@@ -16,6 +16,7 @@ const OrbitalPropagator = preload("res://scripts/orbital_propagator.gd")
 const SpaceDiscovery = preload("res://scripts/space_discovery.gd")
 const MissionSystem = preload("res://scripts/mission_system.gd")
 const SpaceObjectPhysics = preload("res://scripts/space_object_physics.gd")
+const ScenarioLab = preload("res://scripts/scenario_lab.gd")
 const STARTING_FUNDS := 150000000.0
 const LAUNCH_BASE_COST := 1000000.0
 const LAUNCH_COST_PER_KG := 75.0
@@ -30,8 +31,17 @@ const DOCKING_ASSIST_MAX_CLOSING_SPEED := 8.0
 var mode := "menu"
 var realism := "Realistic"
 var world_scale := "Compressed"
+var game_mode := "Sandbox"
 var career_enabled := false
 var infinite_weightless_fuel := false
+var simulator_scenario := {
+	"body": "Earth",
+	"altitude_km": 200.0,
+	"radial_speed_m_s": 0.0,
+	"tangential_speed_m_s": 7784.0,
+	"preset": "Custom",
+	"rendezvous_target": false
+}
 var simulate_belt_collisions := false
 var save_slot := 1
 var new_game_slot := 1
@@ -52,6 +62,7 @@ var mission_state: Dictionary = MissionSystem.new_state()
 var orbited_body_names: Dictionary = {}
 var vehicle_selector: OptionButton
 var telescope_button: Button
+var missions_button: Button
 var docking_links: Array[Dictionary] = []
 var docking_assists: Dictionary = {}
 var docking_assist_modes: Dictionary = {}
@@ -223,19 +234,8 @@ func _advance_fleet(delta: float) -> void:
 			vehicle.trail.append(vehicle.rocket_position)
 			if vehicle.trail.size() > 450:
 				vehicle.trail.pop_front()
-	if sim.paused:
-		fleet_time_backlog = 0.0
-	else:
-		var effective_warp: float = sim.time_warp
-		for vehicle in fleet_sims:
-			if vehicle.passive_orbit_active:
-				continue
-			var body: Dictionary = vehicle._nearest_body_state(vehicle.rocket_position)
-			var altitude: float = maxf(0.0, float(body.distance) - float(body.radius))
-			var atmosphere_height: float = PlanetarySystem.planetary_atmosphere_height(str(body.get("name", "Earth")))
-			if float(body.distance) < float(body.soi) and altitude < atmosphere_height:
-				effective_warp = minf(effective_warp, 100.0)
-		fleet_time_backlog = effective_warp * delta
+	if not sim.paused:
+		_queue_fleet_simulation_time(delta)
 		var iterations := 0
 		var physics_budget_start_usec: int = Time.get_ticks_usec()
 		_update_docked_masses()
@@ -270,7 +270,10 @@ func _advance_fleet(delta: float) -> void:
 			_scan_active_telescopes()
 			fleet_time_backlog = maxf(0.0, fleet_time_backlog - step_delta)
 			iterations += 1
-		fleet_time_backlog = 0.0
+		if fleet_time_backlog <= 0.000001:
+			fleet_time_backlog = 0.0
+	for vehicle in fleet_sims:
+		vehicle._record_flight_sample()
 	var separated_stages := pending_debris.duplicate(true)
 	pending_debris.clear()
 	for stage_data in separated_stages:
@@ -331,6 +334,16 @@ func _advance_fleet(delta: float) -> void:
 		_update_economy()
 		_update_missions()
 		sim.queue_redraw()
+
+func _queue_fleet_simulation_time(delta: float) -> void:
+	if not is_instance_valid(sim) or sim.paused:
+		return
+	var requested_delta := maxf(0.0, sim.time_warp * maxf(0.0, delta))
+	var queued_time := fleet_time_backlog + requested_delta
+	if not is_finite(queued_time):
+		push_error("Fleet simulation time backlog exceeded the finite time range.")
+		return
+	fleet_time_backlog = queued_time
 
 func _resolve_spacecraft_collisions(positions_before: Dictionary) -> void:
 	for first_index in range(fleet_sims.size()):
@@ -706,6 +719,8 @@ func _refresh_economy_display() -> void:
 		funds_label.text = "FUNDS  •  %.1f M CREDITS" % (funds / 1000000.0)
 
 func _update_missions() -> void:
+	if game_mode == "Simulator":
+		return
 	var planet_names: Array[String] = []
 	for planet in PlanetarySystem.PLANETS:
 		var planet_name := str(planet.get("name", ""))
@@ -1176,58 +1191,129 @@ func _build_menu() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 	var screen_size := DisplayServer.screen_get_size()
-	var menu_width := minf(480.0, maxf(280.0, screen_size.x - 48.0))
-	var menu_height := minf(640.0, maxf(240.0, screen_size.y - 48.0))
+	var menu_width := minf(1040.0, maxf(300.0, screen_size.x - 48.0))
+	var menu_height := minf(680.0, maxf(300.0, screen_size.y - 48.0))
 	var menu_panel := PanelContainer.new()
 	menu_panel.custom_minimum_size = Vector2(menu_width, menu_height)
 	menu_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	menu_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	center.add_child(menu_panel)
+	var panel_margin := MarginContainer.new()
+	panel_margin.add_theme_constant_override("margin_left", 24)
+	panel_margin.add_theme_constant_override("margin_right", 24)
+	panel_margin.add_theme_constant_override("margin_top", 20)
+	panel_margin.add_theme_constant_override("margin_bottom", 20)
+	menu_panel.add_child(panel_margin)
 	var menu_scroll := ScrollContainer.new()
-	menu_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	menu_scroll.offset_left = 14
-	menu_scroll.offset_right = -14
-	menu_scroll.offset_top = 14
-	menu_scroll.offset_bottom = -14
-	menu_scroll.custom_minimum_size = Vector2(menu_width - 28.0, menu_height - 28.0)
+	menu_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	menu_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	menu_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	menu_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	menu_panel.add_child(menu_scroll)
+	panel_margin.add_child(menu_scroll)
 	menu_root = VBoxContainer.new()
-	menu_root.custom_minimum_size = Vector2(menu_width - 28.0, 0)
 	menu_root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	menu_root.add_theme_constant_override("separation", 18)
+	menu_root.add_theme_constant_override("separation", 16)
 	menu_scroll.add_child(menu_root)
 
+	var masthead := HBoxContainer.new()
+	masthead.alignment = BoxContainer.ALIGNMENT_CENTER
+	masthead.add_theme_constant_override("separation", 16)
+	menu_root.add_child(masthead)
 	var title := Label.new()
-	title.text = "G R A V I T Y"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 54)
+	title.text = "GRAVITY"
+	title.add_theme_font_size_override("font_size", 52)
 	title.add_theme_color_override("font_color", Color(0.78, 0.9, 1.0))
-	menu_root.add_child(title)
+	masthead.add_child(title)
 
 	var subtitle := Label.new()
-	subtitle.text = "2D SPACEFLIGHT SIMULATOR"
+	subtitle.text = "2D SPACEFLIGHT  /  DESIGN • FLY • EXPLORE"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override("font_size", 13)
 	subtitle.add_theme_color_override("font_color", Color(0.35, 0.66, 0.82))
 	menu_root.add_child(subtitle)
-	_add_spacer(menu_root, 18)
 
+	var columns: Control = HBoxContainer.new() if menu_width >= 760.0 else VBoxContainer.new()
+	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	columns.add_theme_constant_override("separation", 16)
+	menu_root.add_child(columns)
+	var welcome_panel := PanelContainer.new()
+	welcome_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	welcome_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	columns.add_child(welcome_panel)
+	var welcome := VBoxContainer.new()
+	welcome.add_theme_constant_override("separation", 12)
+	welcome_panel.add_child(welcome)
+	var welcome_kicker := Label.new()
+	welcome_kicker.text = "YOUR SPACE PROGRAM STARTS HERE"
+	welcome_kicker.add_theme_font_size_override("font_size", 13)
+	welcome_kicker.add_theme_color_override("font_color", Color(0.35, 0.75, 0.95))
+	welcome.add_child(welcome_kicker)
+	var welcome_title := Label.new()
+	welcome_title.text = "Build a rocket.\nFind your orbit."
+	welcome_title.add_theme_font_size_override("font_size", 31)
+	welcome_title.add_theme_color_override("font_color", Color(0.88, 0.94, 1.0))
+	welcome.add_child(welcome_title)
+	var welcome_copy := Label.new()
+	welcome_copy.text = "A hands-on 2D spaceflight sandbox with staged vehicles, orbital navigation, and missions from Earth to the outer planets."
+	welcome_copy.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	welcome_copy.add_theme_color_override("font_color", Color(0.62, 0.74, 0.86))
+	welcome.add_child(welcome_copy)
+	var separator := HSeparator.new()
+	welcome.add_child(separator)
+	var mode_summary := Label.new()
+	mode_summary.text = "SIMULATOR  •  Start from a custom body-relative state\nSANDBOX  •  Explore with the full flight model\nCAREER  •  Build a program through contracts and funds"
+	mode_summary.add_theme_font_size_override("font_size", 12)
+	mode_summary.add_theme_color_override("font_color", Color(0.66, 0.81, 0.93))
+	welcome.add_child(mode_summary)
+	var version_note := Label.new()
+	version_note.text = "2D ORBITAL PHYSICS  •  VEHICLE DATA IN SI UNITS"
+	version_note.add_theme_font_size_override("font_size", 10)
+	version_note.add_theme_color_override("font_color", Color(0.36, 0.5, 0.64))
+	welcome.add_child(version_note)
+
+	var action_panel := PanelContainer.new()
+	action_panel.custom_minimum_size.x = 280.0
+	action_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	columns.add_child(action_panel)
+	var actions := VBoxContainer.new()
+	actions.add_theme_constant_override("separation", 7)
+	action_panel.add_child(actions)
+	var action_heading := Label.new()
+	action_heading.text = "FLIGHT DESK"
+	action_heading.add_theme_font_size_override("font_size", 16)
+	action_heading.add_theme_color_override("font_color", Color(0.55, 0.82, 1.0))
+	actions.add_child(action_heading)
 	if _latest_save_slot() > 0:
-		_add_button(menu_root, "CONTINUE", _continue_game)
-	_add_button(menu_root, "NEW GAME", _begin_new_game)
-	_add_button(menu_root, "GAME LOAD", _show_game_load)
-	_add_button(menu_root, "SETTINGS", _show_settings)
-	_add_button(menu_root, "QUIT", _quit_game)
+		_add_menu_action(actions, "CONTINUE", "Resume the latest flight", _continue_game)
+	_add_menu_action(actions, "NEW GAME", "Choose a mode and build a vehicle", _begin_new_game)
+	_add_menu_action(actions, "GAME LOAD", "Browse your saved flights", _show_game_load)
+	_add_menu_action(actions, "SETTINGS", "Controls, display, and simulation options", _show_settings)
+	_add_spacer(actions, 6)
+	_add_menu_action(actions, "QUIT", "Close the simulator", _quit_game)
 
 	var footer := Label.new()
-	footer.text = "BUILD 0.1.0  •  PROCEDURAL SPACE SIMULATION"
+	footer.text = "GRAVITY  •  A 2D SPACEFLIGHT SIMULATOR"
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	footer.add_theme_font_size_override("font_size", 10)
 	footer.add_theme_color_override("font_color", Color(0.28, 0.38, 0.5))
 	menu_root.add_child(footer)
 
+func _add_menu_action(parent: VBoxContainer, title: String, description: String, callback: Callable) -> void:
+	var action := VBoxContainer.new()
+	action.add_theme_constant_override("separation", 3)
+	parent.add_child(action)
+	var button := Button.new()
+	button.text = title
+	button.custom_minimum_size = Vector2(0, 44)
+	button.add_theme_font_size_override("font_size", 15)
+	button.pressed.connect(callback)
+	action.add_child(button)
+	var detail := Label.new()
+	detail.text = description
+	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detail.add_theme_font_size_override("font_size", 11)
+	detail.add_theme_color_override("font_color", Color(0.54, 0.67, 0.8))
+	action.add_child(detail)
 
 func _show_vehicle_editor() -> void:
 	for child in get_children():
@@ -1905,11 +1991,114 @@ func _show_new_game_setup() -> void:
 	scale.item_selected.connect(func(index: int): world_scale = scale.get_item_text(index))
 	root.add_child(scale)
 	_add_setting_label(root, "GAME MODE")
-	var career := CheckButton.new()
-	career.text = "Enable career progression"
-	career.button_pressed = career_enabled
-	career.toggled.connect(func(value: bool): career_enabled = value)
-	root.add_child(career)
+	var game_mode_selector := OptionButton.new()
+	for option in ["Simulator", "Sandbox", "Career"]:
+		game_mode_selector.add_item(option)
+	game_mode_selector.select(maxi(0, ["Simulator", "Sandbox", "Career"].find(game_mode)))
+	root.add_child(game_mode_selector)
+	var scenario_panel := VBoxContainer.new()
+	scenario_panel.add_theme_constant_override("separation", 8)
+	scenario_panel.visible = game_mode == "Simulator"
+	root.add_child(scenario_panel)
+	_add_setting_label(scenario_panel, "SIMULATOR START STATE")
+	var scenario_note := Label.new()
+	scenario_note.text = "Choose a modeled body and body-relative altitude and velocity. Positive radial speed points outward; positive tangential speed is prograde."
+	scenario_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	scenario_note.add_theme_color_override("font_color", Color(0.58, 0.68, 0.8))
+	scenario_panel.add_child(scenario_note)
+	var body_names := ScenarioLab.body_names()
+	var body_selector := OptionButton.new()
+	for body_name in body_names:
+		body_selector.add_item(body_name)
+		body_selector.set_item_metadata(body_selector.item_count - 1, body_name)
+	var selected_body_index := body_names.find(str(simulator_scenario.get("body", "Earth")))
+	body_selector.select(maxi(0, selected_body_index))
+	scenario_panel.add_child(body_selector)
+	_add_setting_label(scenario_panel, "STARTING ORBIT PRESET")
+	var preset_selector := OptionButton.new()
+	for preset_name in ScenarioLab.preset_names():
+		preset_selector.add_item(preset_name)
+	scenario_panel.add_child(preset_selector)
+	var altitude_input := _add_scenario_spinbox(scenario_panel, "Altitude (km)", 0.0, 1000000000.0, 1.0, float(simulator_scenario.get("altitude_km", 200.0)))
+	var radial_speed_input := _add_scenario_spinbox(scenario_panel, "Radial speed (m/s)", -100000000.0, 100000000.0, 1.0, float(simulator_scenario.get("radial_speed_m_s", 0.0)))
+	var tangential_speed_input := _add_scenario_spinbox(scenario_panel, "Tangential speed (m/s)", -100000000.0, 100000000.0, 1.0, float(simulator_scenario.get("tangential_speed_m_s", 7784.0)))
+	var scenario_preview := Label.new()
+	scenario_preview.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	scenario_preview.add_theme_color_override("font_color", Color(0.7, 0.82, 0.95))
+	scenario_panel.add_child(scenario_preview)
+	var refresh_scenario_preview := func() -> void:
+		var body_name := str(body_selector.get_item_metadata(body_selector.selected))
+		var body_state := ScenarioLab.body_state(body_name)
+		if body_state.is_empty():
+			scenario_preview.text = "No ephemeris data is available for %s." % body_name
+			return
+		var state := ScenarioLab.create_state(body_state, altitude_input.value * 1000.0, radial_speed_input.value, tangential_speed_input.value)
+		if not bool(state.get("valid", false)):
+			scenario_preview.text = str(state.get("reason", "Invalid starting state."))
+			return
+		var orbit: Dictionary = state.orbit
+		var classification := "BOUND ORBIT" if bool(orbit.get("bound", false)) else "UNBOUND TRAJECTORY"
+		var periapsis := float(orbit.get("periapsis", 0.0))
+		var apoapsis := float(orbit.get("apoapsis", 0.0))
+		if periapsis <= float(body_state.radius):
+			classification = "BODY-INTERSECTING ORBIT" if bool(orbit.get("bound", false)) else "BODY-INTERSECTING ESCAPE"
+		var circularisation := float(FlightComputer.circularisation_burn(
+			state.relative_position, state.relative_velocity, true, FlightComputer.G * float(body_state.mass)
+		).get("delta_v", 0.0))
+		var vehicle_delta_v := RocketDesign.total_delta_v(rocket_design)
+		var vehicle_delta_v_line := "Vehicle ideal Δv: %.2f km/s (before finite-burn and steering losses)" % (vehicle_delta_v / 1000.0) if vehicle_delta_v > 0.01 else "Vehicle Δv estimate: build a vehicle to see its ideal capability."
+		var rendezvous_note := "\nA target craft starts 5 km ahead in a matching circular orbit." if preset_selector.get_item_text(preset_selector.selected) == "Rendezvous orbit" else ""
+		scenario_preview.text = "%s  •  %s\nPeriapsis: %s   Apoapsis: %s\nIdeal impulsive Δv to circularize here: %.2f km/s\n%s%s" % [
+			body_name,
+			classification,
+			_format_scenario_distance(periapsis),
+			_format_scenario_distance(apoapsis) if bool(orbit.get("bound", false)) else "not bound",
+			circularisation / 1000.0,
+			vehicle_delta_v_line,
+			rendezvous_note
+		]
+	var apply_starting_preset := func(preset_name: String) -> void:
+		if preset_name == "Custom":
+			refresh_scenario_preview.call()
+			return
+		var body_name := str(body_selector.get_item_metadata(body_selector.selected))
+		var body_state := ScenarioLab.body_state(body_name)
+		var state := ScenarioLab.create_preset_state(body_state, altitude_input.value * 1000.0, preset_name)
+		if not bool(state.get("valid", false)):
+			scenario_preview.text = str(state.get("reason", "Invalid starting-state preset."))
+			return
+		radial_speed_input.set_value_no_signal(float(state.relative_velocity.x))
+		tangential_speed_input.set_value_no_signal(float(state.relative_velocity.y))
+		refresh_scenario_preview.call()
+	preset_selector.item_selected.connect(func(index: int):
+		apply_starting_preset.call(preset_selector.get_item_text(index))
+	)
+	body_selector.item_selected.connect(func(index: int):
+		if preset_selector.selected == 0:
+			preset_selector.select(1)
+		apply_starting_preset.call(preset_selector.get_item_text(preset_selector.selected))
+	)
+	altitude_input.value_changed.connect(func(_value: float):
+		if preset_selector.selected != 0:
+			apply_starting_preset.call(preset_selector.get_item_text(preset_selector.selected))
+		else:
+			refresh_scenario_preview.call()
+	)
+	var select_custom_preset := func(_value: float) -> void:
+		if preset_selector.selected != 0:
+			preset_selector.select(0)
+		refresh_scenario_preview.call()
+	radial_speed_input.value_changed.connect(select_custom_preset)
+	tangential_speed_input.value_changed.connect(select_custom_preset)
+	var saved_preset_index := ScenarioLab.preset_names().find(str(simulator_scenario.get("preset", "Custom")))
+	preset_selector.select(maxi(0, saved_preset_index))
+	if preset_selector.selected != 0:
+		apply_starting_preset.call(preset_selector.get_item_text(preset_selector.selected))
+	else:
+		refresh_scenario_preview.call()
+	game_mode_selector.item_selected.connect(func(index: int):
+		scenario_panel.visible = game_mode_selector.get_item_text(index) == "Simulator"
+	)
 	var infinite_fuel := CheckButton.new()
 	infinite_fuel.text = "Infinite propellant (fuel mass retained)"
 	infinite_fuel.button_pressed = infinite_weightless_fuel
@@ -1920,7 +2109,24 @@ func _show_new_game_setup() -> void:
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_color_override("font_color", Color(0.58, 0.68, 0.8))
 	root.add_child(note)
-	_add_button(root, "CONTINUE TO ROCKET BUILDER", _confirm_new_game_slot)
+	var continue_button := Button.new()
+	continue_button.text = "CONTINUE TO ROCKET BUILDER"
+	continue_button.custom_minimum_size = Vector2(0, 48)
+	continue_button.add_theme_font_size_override("font_size", 15)
+	continue_button.pressed.connect(func():
+		game_mode = game_mode_selector.get_item_text(game_mode_selector.selected)
+		career_enabled = game_mode == "Career"
+		simulator_scenario = {
+			"body": str(body_selector.get_item_metadata(body_selector.selected)),
+			"altitude_km": altitude_input.value,
+			"radial_speed_m_s": radial_speed_input.value,
+			"tangential_speed_m_s": tangential_speed_input.value,
+			"preset": preset_selector.get_item_text(preset_selector.selected),
+			"rendezvous_target": preset_selector.get_item_text(preset_selector.selected) == "Rendezvous orbit"
+		}
+		_confirm_new_game_slot()
+	)
+	root.add_child(continue_button)
 	_add_button(root, "BACK", _build_menu)
 
 func _save_exists(slot: int) -> bool:
@@ -1951,12 +2157,12 @@ func _continue_game() -> void:
 	if save_slot <= 0:
 		_build_menu()
 		return
-	_start_flight()
+	_start_flight(false)
 	_load_game()
 
 func _load_menu_slot(slot: int) -> void:
 	save_slot = slot
-	_start_flight()
+	_start_flight(false)
 	_load_game()
 
 func _show_game_load() -> void:
@@ -2223,7 +2429,21 @@ func _spawn_discarded_stage(stage_data: Dictionary) -> void:
 	fleet_sims.append(debris)
 	_refresh_vehicle_selector()
 
-func _start_flight() -> void:
+func _start_flight(apply_initial_scenario: bool = true) -> void:
+	var scenario_body: Dictionary = {}
+	var scenario_state: Dictionary = {}
+	if apply_initial_scenario and game_mode == "Simulator":
+		var body_name := str(simulator_scenario.get("body", ""))
+		scenario_body = ScenarioLab.body_state(body_name)
+		scenario_state = ScenarioLab.create_state(
+			scenario_body,
+			float(simulator_scenario.get("altitude_km", 0.0)) * 1000.0,
+			float(simulator_scenario.get("radial_speed_m_s", 0.0)),
+			float(simulator_scenario.get("tangential_speed_m_s", 0.0))
+		)
+		if not bool(scenario_state.get("valid", false)):
+			push_error("Could not start simulator scenario: %s" % str(scenario_state.get("reason", "Invalid initial state.")))
+			return
 	if is_instance_valid(active_builder):
 		active_builder.free()
 		active_builder = null
@@ -2237,7 +2457,36 @@ func _start_flight() -> void:
 	mode = "flight"
 	autosave_elapsed = 0.0
 	var first_vehicle := _create_vehicle(rocket_design, "Vehicle 1")
+	if apply_initial_scenario and game_mode == "Simulator":
+		var relative_position: Vector2 = scenario_state.relative_position
+		var relative_velocity: Vector2 = scenario_state.relative_velocity
+		first_vehicle._set_rocket_position_relative_to_body(scenario_body, relative_position)
+		first_vehicle.velocity = Vector2(scenario_body.get("velocity", Vector2.ZERO)) + relative_velocity
+		first_vehicle.landed = false
+		first_vehicle.crashed = false
+		if relative_velocity.length_squared() > 0.000001:
+			first_vehicle.rotation_angle = relative_velocity.angle() - Vector2.UP.angle()
+		first_vehicle.status_message = "SIMULATOR SCENARIO  •  %s  •  ALT %.1f KM" % [str(scenario_state.body_name).to_upper(), float(scenario_state.altitude_m) / 1000.0]
 	fleet_sims.append(first_vehicle)
+	if apply_initial_scenario and game_mode == "Simulator" and bool(simulator_scenario.get("rendezvous_target", false)):
+		var target_design := RocketAssembly.add_preset_hardware(RocketDesign.create_default())
+		var target_vehicle := _create_vehicle(target_design, "Rendezvous Target")
+		var target_radius: float = scenario_state.relative_position.length()
+		var target_angle := 5000.0 / maxf(1.0, target_radius)
+		var target_radial: Vector2 = scenario_state.relative_position.normalized().rotated(target_angle)
+		var target_position := target_radial * target_radius
+		var target_velocity := Vector2(-target_radial.y, target_radial.x) * FlightComputer.circular_orbit_speed(
+			target_radius, FlightComputer.G * float(scenario_body.get("mass", 0.0))
+		)
+		target_vehicle.sim_time = first_vehicle.sim_time
+		target_vehicle.launch_time = first_vehicle.launch_time
+		target_vehicle._set_rocket_position_relative_to_body(scenario_body, target_position)
+		target_vehicle.velocity = Vector2(scenario_body.get("velocity", Vector2.ZERO)) + target_velocity
+		target_vehicle.rotation_angle = target_velocity.angle() - Vector2.UP.angle()
+		target_vehicle.landed = false
+		target_vehicle.crashed = false
+		target_vehicle.status_message = "RENDEZVOUS TARGET  •  5 KM AHEAD"
+		fleet_sims.append(target_vehicle)
 	_build_flight_hud()
 	_switch_vehicle(0)
 
@@ -3809,9 +4058,17 @@ func _build_flight_hud() -> void:
 
 	_add_button(right, "SOLAR SYSTEM VIEW  [M]", func(): sim.show_solar_system = not sim.show_solar_system)
 	_add_button(right, "VELOCITY VECTOR  [V]", func(): sim.show_vectors = not sim.show_vectors)
-	_add_button(right, "MISSIONS / CONTRACTS", _show_missions_panel)
+	missions_button = Button.new()
+	missions_button.text = "MISSIONS / CONTRACTS"
+	missions_button.custom_minimum_size = Vector2(0, 48)
+	missions_button.add_theme_font_size_override("font_size", 15)
+	missions_button.visible = game_mode != "Simulator"
+	missions_button.pressed.connect(_show_missions_panel)
+	right.add_child(missions_button)
 	_add_button(right, "AUTOPILOT", _show_autopilot_panel)
 	_add_button(right, "FLIGHT COMPUTER", _show_flight_computer)
+	_add_button(right, "FLIGHT RECORDER / DEBRIEF", _show_flight_debrief)
+	_add_button(right, "EXPORT FLIGHT DATA  [CSV]", _export_flight_recorder)
 	_add_button(right, "PREDICTED PATH  [P]", func():
 		sim.show_predicted_trajectory = not sim.show_predicted_trajectory
 		if sim.show_predicted_trajectory:
@@ -3837,6 +4094,135 @@ func _build_flight_hud() -> void:
 	hud_root.add_child(bottom)
 	hud_root.resized.connect(_layout_flight_hud)
 	_layout_flight_hud()
+
+func _show_flight_debrief() -> void:
+	if not is_instance_valid(sim):
+		return
+	var recording_vehicle: SimulationView = sim
+	var recorder = recording_vehicle.flight_recorder
+	if recorder.samples.is_empty():
+		var empty_dialog := AcceptDialog.new()
+		empty_dialog.title = "FLIGHT DEBRIEF"
+		empty_dialog.dialog_text = "No flight telemetry has been recorded yet."
+		add_child(empty_dialog)
+		empty_dialog.confirmed.connect(empty_dialog.queue_free)
+		empty_dialog.close_requested.connect(empty_dialog.queue_free)
+		empty_dialog.popup_centered()
+		return
+	var samples: Array[Dictionary] = recorder.samples.duplicate(true)
+	var summary: Dictionary = recorder.summary()
+	var summary_text := "Outcome: %s  •  Samples: %d  •  Events: %d  •  Duration: %.1f minutes\nMax altitude: %.1f km  •  Max speed: %.2f km/s  •  Max-Q: %.1f kPa  •  Peak heat flux: %.2f MW/m²" % [
+		str(summary.get("outcome", "UNKNOWN")),
+		int(summary.get("sample_count", 0)),
+		int(summary.get("event_count", 0)),
+		float(summary.get("duration_seconds", 0.0)) / 60.0,
+		float(summary.get("maximum_altitude_m", 0.0)) / 1000.0,
+		float(summary.get("maximum_speed_m_s", 0.0)) / 1000.0,
+		float(summary.get("maximum_dynamic_pressure_pa", 0.0)) / 1000.0,
+		float(summary.get("maximum_heat_flux_mw", 0.0))
+	]
+	var window := Window.new()
+	window.title = "FLIGHT DEBRIEF  •  %s" % recording_vehicle.vehicle_name.to_upper()
+	window.size = Vector2i(1040, 760)
+	window.min_size = Vector2i(720, 600)
+	add_child(window)
+	var layout := VBoxContainer.new()
+	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layout.add_theme_constant_override("separation", 10)
+	window.add_child(layout)
+	var summary_label := Label.new()
+	summary_label.text = summary_text
+	summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	layout.add_child(summary_label)
+	var plot := FlightRecorderPlot.new()
+	plot.samples = samples
+	plot.custom_minimum_size = Vector2(700, 410)
+	plot.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	plot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	layout.add_child(plot)
+	var sample_details := Label.new()
+	sample_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	layout.add_child(sample_details)
+	var timeline := HSlider.new()
+	timeline.min_value = 0.0
+	timeline.max_value = float(samples.size() - 1)
+	timeline.step = 1.0
+	timeline.value = timeline.max_value
+	layout.add_child(timeline)
+	var actions := HBoxContainer.new()
+	layout.add_child(actions)
+	var playback_button := Button.new()
+	playback_button.text = "PLAYBACK"
+	playback_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions.add_child(playback_button)
+	var close_button := Button.new()
+	close_button.text = "CLOSE"
+	close_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	close_button.pressed.connect(window.queue_free)
+	actions.add_child(close_button)
+	var playback_timer := Timer.new()
+	playback_timer.wait_time = 0.12
+	playback_timer.timeout.connect(func():
+		if timeline.value >= timeline.max_value:
+			playback_timer.stop()
+			playback_button.text = "PLAYBACK"
+		else:
+			timeline.value += 1.0
+	)
+	window.add_child(playback_timer)
+	playback_button.pressed.connect(func():
+		if playback_timer.is_stopped():
+			if timeline.value >= timeline.max_value:
+				timeline.value = 0.0
+			playback_button.text = "PAUSE PLAYBACK"
+			playback_timer.start()
+		else:
+			playback_timer.stop()
+			playback_button.text = "PLAYBACK"
+	)
+	timeline.value_changed.connect(func(value: float):
+		var sample_index := clampi(roundi(value), 0, samples.size() - 1)
+		plot.selected_index = sample_index
+		plot.queue_redraw()
+		var sample: Dictionary = samples[sample_index]
+		sample_details.text = "%s  •  %s  •  %s  •  Altitude %.1f km  •  Speed %.2f km/s  •  Pe %s km  •  Ap %s km  •  Propellant %.1f t  •  Throttle %d%%  •  Stage %d  •  Max-Q %.1f kPa  •  Heat %.2f MW/m²  •  AP %s" % [
+			recording_vehicle._format_time(float(sample.get("elapsed_time", 0.0))),
+			str(sample.get("body_name", "Unknown")),
+			str(sample.get("flight_state", "UNKNOWN")),
+			float(sample.get("altitude_m", 0.0)) / 1000.0,
+			float(sample.get("speed_m_s", 0.0)) / 1000.0,
+			"%.1f" % (float(sample.get("periapsis_altitude_m", 0.0)) / 1000.0),
+			"%.1f" % (float(sample.get("apoapsis_altitude_m", 0.0)) / 1000.0) if is_finite(float(sample.get("apoapsis_altitude_m", INF))) else "open",
+			float(sample.get("fuel_kg", 0.0)) / 1000.0,
+			roundi(float(sample.get("throttle", 0.0)) * 100.0),
+			int(sample.get("stage_index", 0)) + 1,
+			float(sample.get("dynamic_pressure_pa", 0.0)) / 1000.0,
+			float(sample.get("heat_flux_mw", 0.0)),
+			str(sample.get("autopilot_phase", "IDLE")).replace("_", " ")
+		]
+	)
+	window.close_requested.connect(window.queue_free)
+	window.popup_centered()
+	timeline.value = timeline.max_value
+
+func _export_flight_recorder() -> void:
+	if not is_instance_valid(sim):
+		return
+	var dialog := FileDialog.new()
+	dialog.title = "EXPORT FLIGHT RECORDER DATA"
+	dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+	dialog.access = FileDialog.ACCESS_FILESYSTEM
+	dialog.add_filter("*.csv", "CSV telemetry")
+	dialog.current_file = "%s_flight_data.csv" % sim.vehicle_name.to_snake_case()
+	add_child(dialog)
+	dialog.file_selected.connect(func(path: String):
+		var error: Error = sim.flight_recorder.save_csv(path)
+		if error == OK and is_instance_valid(status_label):
+			status_label.text = "FLIGHT DATA EXPORTED  •  %s" % path.get_file()
+		dialog.queue_free()
+	)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered_ratio(0.7)
 
 func _layout_flight_hud() -> void:
 	if not is_instance_valid(hud_root) or not is_instance_valid(flight_hud_top) or not is_instance_valid(flight_hud_right_panel) or not is_instance_valid(flight_hud_right_scroll) or not is_instance_valid(flight_hud_bottom) or not is_instance_valid(flight_hud_right):
@@ -4650,9 +5036,10 @@ func _save_game(automatic: bool) -> void:
 	data["docking_assist_modes"] = docking_assist_modes.duplicate(true)
 	data["realism"] = realism
 	data["world_scale"] = world_scale
+	data["game_mode"] = game_mode
 	data["career_enabled"] = career_enabled
 	data["slot"] = save_slot
-	data["save_version"] = 2
+	data["save_version"] = 3
 	data["saved_at_unix"] = int(Time.get_unix_time_from_system())
 	data["save_name"] = str(sim.vehicle_name)
 	data["discovery_state"] = discovery_state.duplicate(true)
@@ -4700,7 +5087,7 @@ func _save_game(automatic: bool) -> void:
 
 func _load_menu_path(slot: int, path: String) -> void:
 	save_slot = slot
-	_start_flight()
+	_start_flight(false)
 	_load_game_from_path(path)
 
 func _load_game() -> void:
@@ -4725,7 +5112,13 @@ func _load_game_from_path(path: String) -> void:
 		return
 	var loaded_realism := str(parsed.get("realism", realism))
 	var loaded_world_scale := str(parsed.get("world_scale", world_scale))
-	var loaded_career := bool(parsed.get("career_enabled", career_enabled))
+	var legacy_career := bool(parsed.get("career_enabled", career_enabled))
+	var loaded_game_mode := str(parsed.get("game_mode", "Career" if legacy_career else "Sandbox"))
+	if loaded_game_mode not in ["Simulator", "Sandbox", "Career"]:
+		if status_label:
+			status_label.text = "SAVE CONTAINS AN INVALID GAME MODE"
+		return
+	var loaded_career := loaded_game_mode == "Career"
 	var saved_vehicles: Variant = parsed.get("vehicles", null)
 	if saved_vehicles is Array and not saved_vehicles.is_empty():
 		var loaded_fleet: Array = []
@@ -4746,6 +5139,7 @@ func _load_game_from_path(path: String) -> void:
 				return
 			realism = loaded_realism
 			world_scale = loaded_world_scale
+			game_mode = loaded_game_mode
 			career_enabled = loaded_career
 			var vehicle := _create_vehicle(saved_design, str(entry.get("name", "Vehicle %d" % (loaded_fleet.size() + 1))), state)
 			if vehicle == null:
@@ -4753,7 +5147,8 @@ func _load_game_from_path(path: String) -> void:
 					loaded_vehicle.queue_free()
 				realism = str(parsed.get("realism", realism))
 				world_scale = str(parsed.get("world_scale", world_scale))
-				career_enabled = bool(parsed.get("career_enabled", career_enabled))
+				game_mode = loaded_game_mode
+				career_enabled = loaded_career
 				if status_label:
 					status_label.text = "SAVE CONTAINS INVALID VEHICLE STATE"
 				return
@@ -4764,6 +5159,7 @@ func _load_game_from_path(path: String) -> void:
 		active_vehicle_index = clampi(int(parsed.get("active_vehicle_index", 0)), 0, fleet_sims.size() - 1)
 		realism = loaded_realism
 		world_scale = loaded_world_scale
+		game_mode = loaded_game_mode
 		career_enabled = loaded_career
 		fleet_time_backlog = 0.0
 		_switch_vehicle(active_vehicle_index)
@@ -4779,6 +5175,7 @@ func _load_game_from_path(path: String) -> void:
 			return
 		realism = loaded_realism
 		world_scale = loaded_world_scale
+		game_mode = loaded_game_mode
 		career_enabled = loaded_career
 		rocket_design = saved_design
 		sim.vehicle_name = str(parsed.get("vehicle_name", "Vehicle 1"))
@@ -4889,6 +5286,8 @@ func _load_game_from_path(path: String) -> void:
 		vehicle.world_scale = world_scale
 		vehicle.career_enabled = career_enabled
 		vehicle.time_warp = sim.time_warp
+	if is_instance_valid(missions_button):
+		missions_button.visible = game_mode != "Simulator"
 	if status_label:
 		status_label.text = "LOADED  •  SLOT %02d  •  %d VEHICLES" % [save_slot, fleet_sims.size()]
 
@@ -4905,6 +5304,25 @@ func _add_setting_label(parent: Node, value: String) -> void:
 	label.text = value
 	label.add_theme_color_override("font_color", Color(0.4, 0.72, 0.94))
 	parent.add_child(label)
+
+func _add_scenario_spinbox(parent: Node, label_text: String, minimum: float, maximum: float, step_value: float, initial_value: float) -> SpinBox:
+	var row := HBoxContainer.new()
+	var label := Label.new()
+	label.text = label_text
+	label.custom_minimum_size.x = 170.0
+	row.add_child(label)
+	var input := SpinBox.new()
+	input.min_value = minimum
+	input.max_value = maximum
+	input.step = step_value
+	input.value = clampf(initial_value, minimum, maximum)
+	input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(input)
+	parent.add_child(row)
+	return input
+
+func _format_scenario_distance(distance_m: float) -> String:
+	return "%.0f km" % (distance_m / 1000.0)
 
 func _add_spacer(parent: Node, amount: float) -> void:
 	var spacer := Control.new()
@@ -4925,6 +5343,95 @@ class RocketPreview:
 		var scale := minf(1.0, maxf(0.55, (size.y - 52.0) / 190.0))
 		RocketVisual.draw_vehicle(self, design, Vector2(size.x * 0.5, size.y * 0.48), 0.0, scale, 0, 0.0, false, true)
 		draw_string(ThemeDB.fallback_font, Vector2(12.0, size.y - 12.0), str(design.get("name", "CUSTOM VEHICLE")).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.65, 0.8, 0.92))
+
+class FlightRecorderPlot:
+	extends Control
+
+	var samples: Array[Dictionary] = []
+	var selected_index := -1
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.025, 0.04, 0.065))
+		if samples.is_empty():
+			draw_string(ThemeDB.fallback_font, Vector2(18, 30), "No flight samples", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.75, 0.82, 0.9))
+			return
+		var padding := 12.0
+		var plot_top := Rect2(Vector2(padding, padding), Vector2(size.x * 0.34 - padding * 1.5, size.y - padding * 2.0))
+		var chart_left := plot_top.end.x + padding
+		var chart_width := maxf(180.0, size.x - chart_left - padding)
+		draw_trajectory(plot_top)
+		var row_gap := 7.0
+		var chart_height := (size.y - padding * 2.0 - row_gap * 3.0) / 4.0
+		draw_chart(Rect2(chart_left, padding, chart_width, chart_height), "ALTITUDE / PERIAPSIS / APOAPSIS (km)", ["altitude_m", "periapsis_altitude_m", "apoapsis_altitude_m"], [Color(0.3, 0.82, 1.0), Color(0.45, 0.88, 0.55), Color(1.0, 0.72, 0.3)], 1000.0)
+		draw_chart(Rect2(chart_left, padding + chart_height + row_gap, chart_width, chart_height), "INERTIAL SPEED (km/s)", ["speed_m_s"], [Color(0.75, 0.58, 1.0)], 1000.0)
+		draw_chart(Rect2(chart_left, padding + (chart_height + row_gap) * 2.0, chart_width, chart_height), "PROPELLANT REMAINING (tonnes)", ["fuel_kg"], [Color(0.95, 0.78, 0.35)], 1000.0)
+		draw_chart(Rect2(chart_left, padding + (chart_height + row_gap) * 3.0, chart_width, chart_height), "MAX-Q (kPa) / HEAT FLUX (MW/m²)", ["dynamic_pressure_pa", "heat_flux_mw"], [Color(1.0, 0.45, 0.35), Color(0.95, 0.64, 0.3)], 1000.0)
+
+	func draw_trajectory(rect: Rect2) -> void:
+		draw_rect(rect, Color(0.045, 0.07, 0.1))
+		draw_rect(rect, Color(0.22, 0.34, 0.45), false, 1.0)
+		draw_string(ThemeDB.fallback_font, rect.position + Vector2(8, 18), "RECORDED 2D PATH", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.72, 0.82, 0.92))
+		var origin_x := float(samples[0].get("position_x_m", 0.0))
+		var origin_y := float(samples[0].get("position_y_m", 0.0))
+		var x_values: Array[float] = []
+		var y_values: Array[float] = []
+		for sample in samples:
+			x_values.append(float(sample.get("position_x_m", origin_x)) - origin_x)
+			y_values.append(float(sample.get("position_y_m", origin_y)) - origin_y)
+		var min_x: float = x_values.min()
+		var max_x: float = x_values.max()
+		var min_y: float = y_values.min()
+		var max_y: float = y_values.max()
+		var range_x := maxf(1.0, max_x - min_x)
+		var range_y := maxf(1.0, max_y - min_y)
+		var inner := Rect2(rect.position + Vector2(10, 28), rect.size - Vector2(20, 38))
+		var points := PackedVector2Array()
+		for index in range(samples.size()):
+			points.append(Vector2(
+				inner.position.x + (x_values[index] - min_x) / range_x * inner.size.x,
+				inner.position.y + inner.size.y - (y_values[index] - min_y) / range_y * inner.size.y
+			))
+		if points.size() > 1:
+			draw_polyline(points, Color(0.3, 0.82, 1.0, 0.9), 2.0, true)
+		for index in range(samples.size()):
+			if int(samples[index].get("stage_index", 0)) != int(samples[maxi(0, index - 1)].get("stage_index", 0)):
+				draw_circle(points[index], 3.0, Color(1.0, 0.75, 0.28))
+		var marker_index := clampi(selected_index, 0, points.size() - 1)
+		draw_circle(points[marker_index], 5.0, Color(1.0, 0.42, 0.32))
+
+	func draw_chart(rect: Rect2, title: String, keys: Array[String], colors: Array[Color], divisor: float) -> void:
+		draw_rect(rect, Color(0.045, 0.07, 0.1))
+		draw_rect(rect, Color(0.22, 0.34, 0.45), false, 1.0)
+		draw_string(ThemeDB.fallback_font, rect.position + Vector2(8, 16), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.72, 0.82, 0.92))
+		var graph := Rect2(rect.position + Vector2(8, 22), Vector2(rect.size.x - 16, maxf(8.0, rect.size.y - 28)))
+		for grid_index in range(1, 3):
+			var grid_y := graph.position.y + graph.size.y * float(grid_index) / 3.0
+			draw_line(Vector2(graph.position.x, grid_y), Vector2(graph.end.x, grid_y), Color(0.22, 0.32, 0.42, 0.65), 1.0)
+		for series_index in range(keys.size()):
+			var key := keys[series_index]
+			var minimum := INF
+			var maximum := -INF
+			for sample in samples:
+				var value := float(sample.get(key, 0.0)) / divisor
+				if not is_finite(value):
+					continue
+				minimum = minf(minimum, value)
+				maximum = maxf(maximum, value)
+			if not is_finite(minimum) or not is_finite(maximum):
+				continue
+			var value_range := maxf(0.000001, maximum - minimum)
+			var points := PackedVector2Array()
+			for index in range(samples.size()):
+				var value := float(samples[index].get(key, 0.0)) / divisor
+				if not is_finite(value):
+					continue
+				var x_fraction := float(index) / float(maxi(1, samples.size() - 1))
+				var y_fraction := (value - minimum) / value_range
+				points.append(Vector2(graph.position.x + x_fraction * graph.size.x, graph.position.y + (1.0 - y_fraction) * graph.size.y))
+			if points.size() > 1:
+				draw_polyline(points, colors[series_index], 1.6, true)
+		var selected_x := graph.position.x + float(clampi(selected_index, 0, samples.size() - 1)) / float(maxi(1, samples.size() - 1)) * graph.size.x
+		draw_line(Vector2(selected_x, graph.position.y), Vector2(selected_x, graph.end.y), Color(1.0, 0.9, 0.55, 0.7), 1.0)
 
 
 class Starfield:

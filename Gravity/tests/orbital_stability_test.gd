@@ -69,6 +69,10 @@ func _validate_orbit(orbit_name: String, altitude: float, orbit_count: int) -> b
 	simulation.rocket_position = Vector2(0.0, -radius)
 	simulation.velocity = Vector2(speed, 0.0)
 	simulation.sim_time = 0.0
+	var adaptive_step: float = simulation._adaptive_step_size()
+	if not _check(adaptive_step > 0.5 and adaptive_step <= test_step + 0.000001, "%s passive coast step %.3f s was not bounded by the validated adaptive interval %.3f s" % [orbit_name, adaptive_step, test_step]):
+		simulation.free()
+		return false
 	var elapsed := 0.0
 	var maximum_step_count := int(ceil(duration / test_step)) + 10
 	var step_count := 0

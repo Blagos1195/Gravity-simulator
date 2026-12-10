@@ -40,12 +40,24 @@ func _initialize() -> void:
 		quit(1)
 		return
 	print("Body-agnostic check: Mars local orbit passed")
+	print("Body-agnostic check: starting attitude-control feasibility")
+	_validate_attitude_control_feasibility()
+	if test_failed:
+		quit(1)
+		return
+	print("Body-agnostic check: attitude-control feasibility passed")
 	print("Body-agnostic check: starting unbound recovery")
 	_validate_unbound_recovery_to_orbit()
 	if test_failed:
 		quit(1)
 		return
 	print("Body-agnostic check: unbound recovery passed")
+	print("Body-agnostic check: starting radial high-speed recovery")
+	_validate_radial_high_speed_recovery()
+	if test_failed:
+		quit(1)
+		return
+	print("Body-agnostic check: radial high-speed recovery passed")
 	print("Body-agnostic orbital guidance tests passed.")
 	quit(0)
 
@@ -148,7 +160,7 @@ func _validate_earth_to_moon_transfer() -> void:
 
 func _validate_moon_arrival_capture() -> void:
 	var simulation: Variant = SimulationView.new()
-	simulation.set_rocket_design(RocketDesign.create_default())
+	simulation.set_rocket_design(RocketAssembly.add_preset_hardware(RocketDesign.create_default()))
 	simulation.realism = "Realistic"
 	simulation.infinite_weightless_fuel = true
 	simulation.landed = false
@@ -179,7 +191,7 @@ func _validate_moon_arrival_capture() -> void:
 	simulation.free()
 
 	var missed_simulation: Variant = SimulationView.new()
-	missed_simulation.set_rocket_design(RocketDesign.create_default())
+	missed_simulation.set_rocket_design(RocketAssembly.add_preset_hardware(RocketDesign.create_default()))
 	missed_simulation.landed = false
 	missed_simulation.autopilot_enabled = true
 	missed_simulation.guidance_enabled = true
@@ -202,7 +214,7 @@ func _validate_local_orbit_autopilot(body_name: String) -> void:
 	var target_index := _target_index_for_body(body_name)
 	_expect(target_index != -999999, "%s has no autopilot target identifier" % body_name)
 	var simulation: Variant = SimulationView.new()
-	simulation.set_rocket_design(RocketDesign.create_default())
+	simulation.set_rocket_design(RocketAssembly.add_preset_hardware(RocketDesign.create_default()))
 	simulation.realism = "Realistic"
 	simulation.infinite_weightless_fuel = true
 	simulation.landed = false
@@ -260,6 +272,14 @@ func _validate_local_orbit_autopilot(body_name: String) -> void:
 	var diagnostic_orbit := FlightComputer.orbital_state(diagnostic_position, diagnostic_velocity, body_mu)
 	print("%s autopilot trace: phase=%s elapsed=%.1f alt=%.1f radial=%.3f peri=%.1f apo=%.1f burn=%.3f transitions=%s" % [body_name, simulation.autopilot_phase, elapsed, float(diagnostic_body.distance) - body_radius, float(diagnostic_orbit.get("radial_speed", INF)), float(diagnostic_orbit.get("periapsis", 0.0)) - body_radius, float(diagnostic_orbit.get("apoapsis", INF)) - body_radius, simulation.autopilot_burn_remaining, "; ".join(PackedStringArray(phase_transitions))])
 	_expect(simulation.autopilot_complete, "%s local orbit autopilot failed: phase=%s status=%s altitude=%.1f fuel=%.1f" % [body_name, simulation.autopilot_phase, simulation.status_message, float(simulation._nearest_body_state(simulation.rocket_position).get("distance", 0.0)) - body_radius, simulation.fuel])
+	if simulation.autopilot_complete:
+		var verification_elapsed := 0.0
+		while verification_elapsed < orbital_period and not simulation.crashed:
+			var verification_step := minf(simulation._adaptive_step_size(), orbital_period - verification_elapsed)
+			_expect(verification_step > 0.000001, "%s post-autopilot stability check produced a zero physics step" % body_name)
+			simulation._physics_step(verification_step)
+			verification_elapsed += verification_step
+		_expect(not simulation.crashed, "%s autopilot orbit did not remain safe for one revolution" % body_name)
 	var final_body: Dictionary = simulation._nearest_body_state(simulation.rocket_position, simulation.rocket_position_precise)
 	_expect(str(final_body.get("name", "")) == body_name, "%s autopilot left its local reference body" % body_name)
 	var final_position: Vector2 = final_body.relative_position
@@ -270,6 +290,44 @@ func _validate_local_orbit_autopilot(body_name: String) -> void:
 	_expect(absf(float(final_orbit.get("apoapsis", 0.0)) - target_radius) < maxf(5000.0, FlightComputer.orbit_radius_tolerance(target_radius) * 2.0), "%s apoapsis missed its target" % body_name)
 
 	simulation.free()
+
+
+func _validate_attitude_control_feasibility() -> void:
+	var simulation: Variant = SimulationView.new()
+	simulation.set_rocket_design(RocketDesign.create_default())
+	simulation.realism = "Realistic"
+	simulation.infinite_weightless_fuel = true
+	simulation.landed = false
+	var body_state: Dictionary = simulation._surface_body_state("Moon")
+	var body_radius := float(body_state.get("radius", 0.0))
+	var body_mu := FlightComputer.G * float(body_state.get("mass", 0.0))
+	var target_altitude := FlightComputer.minimum_safe_orbit_altitude("Moon", body_radius) + 20000.0
+	var initial_radius := body_radius + target_altitude
+	var semi_major_axis := initial_radius + 15000.0
+	var initial_speed := sqrt(body_mu * (2.0 / initial_radius - 1.0 / semi_major_axis))
+	simulation._set_rocket_position_relative_to_body(body_state, Vector2(initial_radius, 0.0))
+	simulation.velocity = Vector2(body_state.get("velocity", Vector2.ZERO)) + Vector2(0.0, initial_speed)
+	simulation.autopilot_enabled = true
+	simulation.guidance_enabled = true
+	simulation.autopilot_target_mode = "ORBIT"
+	simulation.autopilot_target_altitude = target_altitude
+	simulation.autopilot_planet_index = _target_index_for_body("Moon")
+	simulation.autopilot_phase = "CIRCULARISE"
+	_expect(not simulation.has_rcs_installed(), "No-RCS feasibility case unexpectedly has attitude-control hardware")
+	for _step_index in range(600):
+		if simulation.autopilot_phase in ["FAILED", "COMPLETE"]:
+			break
+		simulation._physics_step(0.5)
+	_expect(simulation.autopilot_phase == "FAILED", "Autopilot did not reject a burn requiring unavailable RCS torque")
+	_expect(simulation.status_message.contains("ATTITUDE CONTROL REQUIRES RCS"), "Autopilot did not explain its attitude-control limitation")
+	_wait_for_simulation_threads(simulation)
+	simulation.free()
+
+
+func _wait_for_simulation_threads(simulation: Variant) -> void:
+	for thread_variant in [simulation.autopilot_transfer_thread, simulation.autopilot_circularisation_thread, simulation.autopilot_ascent_thread, simulation.autopilot_landing_thread]:
+		if thread_variant != null and thread_variant.is_started():
+			thread_variant.wait_to_finish()
 
 
 func _validate_unbound_recovery_to_orbit() -> void:
@@ -314,6 +372,48 @@ func _validate_unbound_recovery_to_orbit() -> void:
 	_expect(not bool(recovery_state.get("bound", true)), "Recovery setup unexpectedly began in a bound orbit")
 	if not test_failed:
 		print("Unbound recovery planning and autopilot handoff passed with assembled RCS hardware.")
+	planner.free()
+	_wait_for_simulation_threads(simulation)
+	simulation.free()
+
+func _validate_radial_high_speed_recovery() -> void:
+	var simulation: Variant = SimulationView.new()
+	var recovery_design := RocketAssembly.add_preset_hardware(RocketDesign.create_default())
+	simulation.set_rocket_design(recovery_design)
+	simulation.realism = "Realistic"
+	simulation.infinite_weightless_fuel = true
+	simulation.landed = false
+	var body_state: Dictionary = simulation._surface_body_state("Earth")
+	var body_radius := float(body_state.get("radius", 0.0))
+	var body_mu := FlightComputer.G * float(body_state.get("mass", 0.0))
+	var target_altitude := 300000.0
+	var initial_radius := body_radius + target_altitude
+	var radial_speed := FlightComputer.circular_orbit_speed(initial_radius, body_mu) * 1.7
+	var initial_position := Vector2.UP * initial_radius
+	simulation._set_rocket_position_relative_to_body(body_state, initial_position)
+	simulation.velocity = Vector2(body_state.get("velocity", Vector2.ZERO)) + Vector2.UP * radial_speed
+	var initial_orbit := FlightComputer.orbital_state(initial_position, Vector2.UP * radial_speed, body_mu)
+	_expect(not bool(initial_orbit.get("bound", true)), "Radial high-speed recovery did not start on an unbound trajectory")
+	var planner: Window = RoutePlanner.new()
+	root.add_child(planner)
+	planner.configure(simulation, recovery_design)
+	planner.navigation_planet_dropdown.select(0)
+	planner._rebuild_navigation_moons(-2)
+	planner.navigation_moon_dropdown.select(0)
+	planner.navigation_altitude_input.value = target_altitude / 1000.0
+	planner._calculate_destination_plan()
+	_expect(planner.navigation_plan_valid, "Radial high-speed recovery planning failed: %s" % planner.navigation_report.text)
+	if not planner.navigation_plan_valid:
+		planner.free()
+		simulation.free()
+		return
+	_expect(bool(planner.navigation_plan.get("needs_parking_orbit", false)), "Radial high-speed trajectory did not request a safe parking orbit")
+	planner._send_destination_to_autopilot()
+	simulation.autopilot_apsis_correction_armed = true
+	simulation._physics_step(0.1)
+	_expect(simulation.autopilot_enabled, "Radial recovery autopilot was disabled during initial guidance")
+	_expect(simulation.autopilot_phase != "FAILED", "Radial recovery autopilot failed at handoff: %s" % simulation.status_message)
+	_wait_for_simulation_threads(simulation)
 	planner.free()
 	simulation.free()
 

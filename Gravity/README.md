@@ -47,6 +47,7 @@ A procedural 2D spaceflight simulator built with Godot 4.
 - Remaining ideal vehicle delta-v and thrust-to-weight telemetry
 - Orbital trajectory, periapsis, apoapsis and thrust-to-weight readouts
 - Adjustable time warp
+- The requested time-warp rate remains visible while bounded per-frame physics catches up queued simulation time instead of discarding it
 - Compressed, balanced and realistic-distance display scales
 - Solar-system overview showing catalog planets, animated planetary moons, rings, the main asteroid belt and Kuiper belt
 - Optional small-body encounter mode: deterministic belt test particles follow individual Sun-centered paths and can collide with the spacecraft; mutual asteroid gravity is intentionally omitted
@@ -56,12 +57,13 @@ A procedural 2D spaceflight simulator built with Godot 4.
 - Edge-of-screen direction indicators identify the nearest off-screen celestial bodies
 - Resizable window with a minimum supported size and expanded viewport scaling
 - Save-aware main menu with Continue, New Game, Game Load and global Settings
-- New-game setup for physics preset, universe scale, optional career mode and per-save infinite propellant
+- Simulator, Sandbox and Career game modes; Simulator starts from configurable body-relative altitude and radial/tangential velocity, with circular, elliptical, escape, radial-escape, retrograde and rendezvous presets plus a live orbit/ideal-Δv preview; rendezvous starts include a matching-orbit target 5 km ahead
+- Flight recorder samples body-relative telemetry, orbit elements, stage changes, autopilot phases and terminal outcomes; the flight HUD provides a scrub/playback debrief with trajectory and telemetry plots plus CSV export
+- New-game setup for physics preset, universe scale, game mode and per-save infinite propellant
 - Global fullscreen, autosave and small-body collision preferences; infinite propellant is selected independently in each new-game setup and stored in that save
 - Persistent keyboard remapping for engine toggle/cutoff, rotation, pause, staging and guidance
 - Distinct Arcade, Standard, Realistic and Hardcore aerodynamic/heating presets
 - Peak dynamic-pressure (Max-Q) telemetry saved with flight state
-- Optional career setting placeholder
 - Eight selectable JSON save slots, manual save and 60-second automatic save
 
 ## Requirements
@@ -82,19 +84,45 @@ Run the full regression suite from the project directory using Godot 4.7:
 ```powershell
 godot --headless --path . --editor --quit
 godot --headless --path . --script res://tests/compile_simulation_view.gd --quit-after 1
+godot --headless --path . --script res://tests/orbital_propagator_test.gd --quit-after 1
+godot --headless --path . --script res://tests/space_discovery_test.gd --quit-after 1
+godot --headless --path . --script res://tests/career_economy_test.gd --quit-after 1
+godot --headless --path . --script res://tests/mission_system_test.gd --quit-after 1
 godot --headless --path . --script res://tests/rocket_design_test.gd --quit-after 1
+godot --headless --path . --script res://tests/rocket_assembly_test.gd --quit-after 1
+godot --headless --path . --script res://tests/rocket_builder_test.gd --quit-after 1
+godot --headless --path . --script res://tests/spacecraft_systems_test.gd --quit-after 1
+godot --headless --path . --script res://tests/rocket_builder_ui_test.gd --quit-after 1
+godot --headless --path . --script res://tests/ui_theme_test.gd --quit-after 1
+godot --headless --path . --script res://tests/flight_hud_ui_test.gd --quit-after 1
+godot --headless --path . --script res://tests/main_runtime_smoke_test.gd --quit-after 1
+godot --headless --path . --script res://tests/booster_physics_test.gd --quit-after 1
+godot --headless --path . --script res://tests/rocket_visual_scale_test.gd --quit-after 1
+godot --headless --path . --script res://tests/multi_vehicle_test.gd --quit-after 1
+godot --headless --path . --script res://tests/docking_fuel_test.gd --quit-after 1
+godot --headless --path . --script res://tests/spacecraft_collision_test.gd --quit-after 1
 godot --headless --path . --script res://tests/flight_computer_test.gd --quit-after 1
 godot --headless --path . --script res://tests/orbital_stability_test.gd --quit-after 1
 godot --headless --path . --script res://tests/simulation_lifecycle_test.gd --quit-after 1
+godot --headless --path . --script res://tests/flight_recorder_test.gd --quit-after 1
 godot --headless --path . --script res://tests/leo_autopilot_mission_test.gd --quit-after 1
 godot --headless --path . --script res://tests/body_agnostic_orbit_test.gd --quit-after 1
+godot --headless --path . --script res://tests/scenario_lab_test.gd --quit-after 1
 ```
 
-The checks run in this order in GitHub Actions. A script error, parse error, failed assertion, or resource leak fails the workflow.
+These commands cover the full regression scripts run by GitHub Actions; CI also performs editor-import and main-scene startup checks. Script errors, parse errors, failed assertions, and resource leaks fail the workflow.
+
+For local, hardware-specific timing diagnostics (passive orbital coast, atmosphere, high warp and route planning), run:
+
+```powershell
+godot --headless --path . --script res://tests/performance_profile_test.gd --quit-after 120
+```
+
+The profile reports measurements without enforcing a machine-dependent time threshold.
 
 ## Flight computer
 
-The Flight Computer has two navigation workflows. **Destination navigation** selects any modeled planet or cataloged moon, sets a target orbit altitude, runs a bounded coarse trajectory search followed by one local refinement of burn direction, magnitude and duration, interpolates closest approach between integration samples, and previews the selected trajectory against the current solar-system body positions. It reports departure and capture ΔV, total estimated ΔV, flight time, closest approach, arrival speed and candidate count. The selected trajectory is previewed on a zoomable Earth-centred map with live body positions. The calculated departure solution is handed directly to the autopilot rather than silently running a second, different search; if the spacecraft has moved materially since calculation, the plan is recalculated before engagement. The Flight Computer displays live mission phase, range and relative speed, and can cancel an active destination mission. For a transfer from a body inside its sphere of influence, the vehicle must first establish a safe parking orbit. Destination navigation can be engaged while landed: the autopilot launches, establishes a bound parking orbit with a safe periapsis and an apoapsis inside the body's stable-orbit band, and only then calculates the transfer. When already outside every modeled body's sphere of influence, navigation can plan from the current deep-space state instead of treating the spacecraft as if it were still orbiting Earth. If no immediate transfer satisfies the arrival and delta-v constraints, the autopilot scans up to 540 days of future departure dates. It propagates the current trajectory with the simulation gravity model while waiting, stores the selected departure state in the flight save, and checks the propagated state again before committing to the burn; a stale plan is discarded and recalculated. **Local manoeuvre planning** lets you click the orbital plot or enter body-centred X/Y coordinates in kilometres (positive X right, positive Y up) to solve a single-revolution Lambert transfer within the current body's sphere of influence. It previews the predicted path and arrival speed, creates a departure burn, and supports additional editable manoeuvre nodes that can be moved along the full planned route. These local transfers use a simplified two-body model and are not suitable for interplanetary destinations. Active local routes can be cancelled and completed routes cleared. Neither workflow claims a trajectory is solved when its constraints fail; the displayed transfer estimates remain approximations and do not include finite-burn losses or guarantee that a finite-thrust vehicle follows the instantaneous-burn prediction exactly.
+The Flight Computer has two navigation workflows. **Destination navigation** selects any modeled planet or cataloged moon, sets a target orbit altitude, runs a bounded coarse trajectory search followed by one local refinement of burn direction, magnitude and duration, interpolates closest approach between integration samples, and previews the selected trajectory against the current solar-system body positions. It reports departure and capture ΔV, total estimated ΔV, flight time, closest approach, arrival speed and candidate count. The selected trajectory is previewed on a zoomable Earth-centred map with live body positions. The calculated departure solution is handed directly to the autopilot rather than silently running a second, different search; if the spacecraft has moved materially since calculation, the plan is recalculated before engagement. The Flight Computer displays live mission phase, range and relative speed, and can cancel an active destination mission. For a transfer from a body inside its sphere of influence, the vehicle must first establish a safe parking orbit. Destination navigation can be engaged while landed: the autopilot launches, establishes a bound parking orbit with a safe periapsis and an apoapsis inside the body's stable-orbit band, and only then calculates the transfer. When already outside every modeled body's sphere of influence, navigation can plan from the current deep-space state instead of treating the spacecraft as if it were still orbiting Earth. If no immediate transfer satisfies the arrival and delta-v constraints, the autopilot scans up to 540 days of future departure dates. It propagates the current trajectory with the simulation gravity model while waiting, stores the selected departure state in the flight save, and checks the propagated state again before committing to the burn; a stale plan is discarded and recalculated. **Local manoeuvre planning** lets you click the orbital plot or enter body-centred X/Y coordinates in kilometres (positive X right, positive Y up) to solve a single-revolution Lambert transfer within the current body's sphere of influence. It previews the predicted path and arrival speed, creates a departure burn, and supports additional editable manoeuvre nodes that can be moved along the full planned route. These local transfers use a simplified two-body model and are not suitable for interplanetary destinations. Active local routes can be cancelled and completed routes cleared. Neither workflow claims a trajectory is solved when its constraints fail; the displayed transfer estimates remain approximations and do not include finite-burn losses or guarantee that a finite-thrust vehicle follows the instantaneous-burn prediction exactly. Some burns require attitude torque beyond engine gimbal capability; the autopilot reports when RCS is required, so ensure the vehicle has working RCS and propellant for those manoeuvres.
 
 ## Controls
 

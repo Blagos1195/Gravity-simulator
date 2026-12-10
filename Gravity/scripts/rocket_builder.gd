@@ -708,6 +708,8 @@ var _stage_list: VBoxContainer
 var _action_stage_list: VBoxContainer
 var _inspector: VBoxContainer
 var _stats: Label
+var _undo_button: Button
+var _redo_button: Button
 var _search := ""
 var _category := "all"
 var _part_filter: OptionButton
@@ -787,16 +789,21 @@ func _build_interface() -> void:
 	_vehicle_name = name_input
 	var preset_button := Button.new()
 	preset_button.text = "PRESETS"
+	preset_button.tooltip_text = "Load a starter vehicle design"
 	preset_button.pressed.connect(_show_preset_dialog)
 	toolbar.add_child(preset_button)
 	var undo_button := Button.new()
 	undo_button.text = "UNDO"
+	undo_button.tooltip_text = "Undo the last design edit  •  Ctrl+Z"
 	undo_button.pressed.connect(_undo_change)
 	toolbar.add_child(undo_button)
+	_undo_button = undo_button
 	var redo_button := Button.new()
 	redo_button.text = "REDO"
+	redo_button.tooltip_text = "Redo the last design edit  •  Ctrl+Y"
 	redo_button.pressed.connect(_redo_change)
 	toolbar.add_child(redo_button)
+	_redo_button = redo_button
 
 	var workspace := HBoxContainer.new()
 	workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -805,7 +812,8 @@ func _build_interface() -> void:
 	root.add_child(workspace)
 
 	var parts_panel := PanelContainer.new()
-	parts_panel.custom_minimum_size.x = 245.0
+	var available_width := size.x if size.x > 0.0 else 1280.0
+	parts_panel.custom_minimum_size.x = clampf(available_width * 0.2, 180.0, 245.0)
 	parts_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	parts_panel.name = "PARTS"
 	workspace.add_child(parts_panel)
@@ -846,7 +854,7 @@ func _build_interface() -> void:
 	var center_panel := PanelContainer.new()
 	center_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	center_panel.custom_minimum_size.x = 420.0
+	center_panel.custom_minimum_size.x = clampf(available_width - parts_panel.custom_minimum_size.x - 340.0, 300.0, 560.0)
 	center_panel.name = "BUILD SPACE"
 	workspace.add_child(center_panel)
 	var center_column := VBoxContainer.new()
@@ -940,7 +948,7 @@ func _build_interface() -> void:
 	view_tools.add_child(navigation_hint)
 
 	var right_panel := PanelContainer.new()
-	right_panel.custom_minimum_size.x = 290.0
+	right_panel.custom_minimum_size.x = clampf(available_width * 0.23, 220.0, 290.0)
 	right_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_panel.name = "VEHICLE TOOLS"
 	workspace.add_child(right_panel)
@@ -1099,6 +1107,7 @@ func _build_interface() -> void:
 	var stats := Label.new()
 	stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	stats.add_theme_color_override("font_color", Color(0.82, 0.89, 0.96))
+	stats.add_theme_font_size_override("font_size", 12)
 	root.add_child(stats)
 	_stats = stats
 	var footer := HBoxContainer.new()
@@ -1126,6 +1135,10 @@ func _build_interface() -> void:
 func _refresh() -> void:
 	if not is_instance_valid(_canvas):
 		return
+	if is_instance_valid(_undo_button):
+		_undo_button.disabled = _undo.is_empty()
+	if is_instance_valid(_redo_button):
+		_redo_button.disabled = _redo.is_empty()
 	_canvas.stage = _current_stage()
 	_canvas.design = design
 	_canvas.selected_stage_index = selected_stage_index
@@ -1414,6 +1427,7 @@ func _refresh_parts() -> void:
 		return
 	for child in _parts_list.get_children():
 		child.queue_free()
+	var visible_parts := 0
 	for option in RocketAssembly.component_options():
 		var kind := str(option.get("kind", "structure"))
 		var label := str(option.get("label", option.get("id", "Part")))
@@ -1429,6 +1443,13 @@ func _refresh_parts() -> void:
 		card.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		card.pressed.connect(func(): _add_component(str(option.get("id", "")), "free", false, 1, -1, Vector2.ZERO, "", "", true))
 		_parts_list.add_child(card)
+		visible_parts += 1
+	if visible_parts == 0:
+		var empty_state := Label.new()
+		empty_state.text = "No parts match this search. Try another term or category."
+		empty_state.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty_state.add_theme_color_override("font_color", Color(0.58, 0.68, 0.78))
+		_parts_list.add_child(empty_state)
 
 func _on_component_dropped(component_id: String, attachment: String, mirrored: bool, side: int, insert_index: int, position_m: Vector2, parent_uid: String = "", parent_node_id: String = "") -> void:
 	_add_component(component_id, attachment, mirrored, side, insert_index, position_m, parent_uid, parent_node_id)
@@ -2153,7 +2174,11 @@ func _refresh_stats() -> void:
 	var thrust := RocketDesign.stage_total_thrust(stage, true)
 	var twr := thrust / maxf(1.0, RocketDesign.stage_ignition_mass(design, selected_stage_index) * RocketDesign.G0)
 	var errors := RocketDesign.validation_errors(design)
-	var status := "DESIGN VALID" if errors.is_empty() else "CHECK: %s" % str(errors[0])
+	var status := "DESIGN VALID"
+	if not errors.is_empty():
+		status = "DESIGN NEEDS ATTENTION  •  %s" % str(errors[0])
+		if errors.size() > 1:
+			status += "\n%s" % str(errors[1])
 	_stats.text = "TOTAL MASS  %.1f t     STAGE TWR  %.2f     IDEAL ΔV  %.2f km/s     STAGES  %d\n%s" % [mass / 1000.0, twr, RocketDesign.total_delta_v(design) / 1000.0, design.get("stages", []).size(), status]
 	_stats.add_theme_color_override("font_color", Color(0.95, 0.48, 0.38) if not errors.is_empty() else Color(0.76, 0.85, 0.94))
 

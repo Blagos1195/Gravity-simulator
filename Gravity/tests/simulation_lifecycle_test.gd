@@ -20,6 +20,7 @@ func _initialize() -> void:
 	_validate_surface_contact()
 	_validate_launch_pad_anchor()
 	_validate_small_body_collision()
+	_validate_simulation_time_backlog()
 	print("Simulation lifecycle tests passed.")
 	quit()
 
@@ -197,4 +198,22 @@ func _validate_small_body_collision() -> void:
 		stationary_earth
 	)
 	assert(miss.is_empty())
+	simulation.free()
+
+func _validate_simulation_time_backlog() -> void:
+	var simulation: Variant = SimulationView.new()
+	simulation.time_warp = 100.0
+	assert(simulation._advance_simulation_time(1.0, 0, 0) == 0)
+	assert(is_equal_approx(simulation.simulation_time_backlog, 100.0))
+	assert(simulation.is_catching_up())
+	simulation.time_warp = 2.0
+	assert(simulation._advance_simulation_time(0.5, 0, 0) == 0)
+	assert(is_equal_approx(simulation.simulation_time_backlog, 101.0))
+	simulation.paused = true
+	assert(simulation._advance_simulation_time(5.0, 0, 0) == 0)
+	assert(is_equal_approx(simulation.simulation_time_backlog, 101.0))
+	simulation.paused = false
+	simulation.crashed = true
+	assert(simulation._advance_simulation_time(1.0, 0, 0) == 0)
+	assert(is_zero_approx(simulation.simulation_time_backlog))
 	simulation.free()

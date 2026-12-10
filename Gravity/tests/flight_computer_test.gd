@@ -101,6 +101,24 @@ func _initialize() -> void:
 	assert(float(finite_burn_test.get("duration", 0.0)) > 0.0)
 	assert(absf(float(finite_burn_test.get("predicted_periapsis", 0.0)) - target_radius) < 100000.0)
 	assert(absf(float(finite_burn_test.get("predicted_apoapsis", 0.0)) - target_radius) < 100000.0)
+	var retrograde_finite_burn := AutopilotPlanner.finite_burn_circularization_plan_staged(
+		Vector2(target_radius, 0.0),
+		Vector2(0.0, -circular_speed * 0.9),
+		FlightComputer.EARTH_MU,
+		target_radius,
+		finite_burn_profile,
+		100000.0,
+		-1.0
+	)
+	assert(bool(retrograde_finite_burn.get("valid", false)), "Retrograde finite-burn circularisation planner failed: %s" % str(retrograde_finite_burn))
+	assert(float(retrograde_finite_burn.get("duration", 0.0)) > 0.0)
+	var retrograde_result := FlightComputer.orbital_state(
+		Vector2(retrograde_finite_burn.get("predicted_position", Vector2.ZERO)),
+		Vector2(retrograde_finite_burn.get("predicted_velocity", Vector2.ZERO)),
+		FlightComputer.EARTH_MU
+	)
+	assert(bool(retrograde_result.get("bound", false)))
+	assert(float(retrograde_result.get("angular_momentum", 0.0)) < 0.0)
 	var ascent_profile: Array[Dictionary] = [{
 		"sea_level_thrust": 1500000.0,
 		"vacuum_thrust": 1500000.0,
@@ -458,7 +476,7 @@ func _initialize() -> void:
 	assert(float(propagated_orbit.get("periapsis", 0.0)) > PlanetarySystem.EARTH_RADIUS + FlightComputer.minimum_safe_orbit_altitude("Earth", PlanetarySystem.EARTH_RADIUS))
 	assert(FlightComputer._has_safe_parking_orbit_at(propagated_position, propagated_wait.velocity, 3600.0, "Earth"))
 	var waiting_sim: Variant = SimulationView.new()
-	waiting_sim.set_rocket_design(RocketDesign.create_default())
+	waiting_sim.set_rocket_design(RocketAssembly.add_preset_hardware(RocketDesign.create_default()))
 	waiting_sim.landed = false
 	var departure_wait_state := FlightComputer._propagate_wait_state(PackedFloat64Array([0.0, -earth_orbit_radius]), Vector2(earth_orbit_speed, 0.0), 0.0, 86400.0)
 	assert(bool(departure_wait_state.get("valid", false)), "Future departure propagation failed: %s" % str(departure_wait_state))
@@ -907,9 +925,10 @@ func _initialize() -> void:
 	cached_simulation.set_rocket_design(RocketDesign.create_default())
 	cached_simulation.landed = false
 	cached_simulation.rocket_position = Vector2(0.0, -FlightComputer.EARTH_RADIUS - 200000.0)
-	cached_simulation.velocity = Vector2(7800.0, 0.0)
+	var orbital_body: Dictionary = cached_simulation._surface_body_state("Earth")
+	cached_simulation.velocity = Vector2(orbital_body.get("velocity", Vector2.ZERO)) + Vector2(7800.0, 0.0)
 	var orbital_step: float = cached_simulation._adaptive_step_size()
-	assert(orbital_step > 0.05 and orbital_step <= 0.5)
+	assert(orbital_step > 0.5 and orbital_step <= 5.0)
 	cached_simulation.rocket_position = Vector2(0.0, -FlightComputer.EARTH_RADIUS - 1000.0)
 	var atmospheric_step: float = cached_simulation._adaptive_step_size()
 	assert(atmospheric_step <= 0.25)
@@ -932,7 +951,8 @@ func _initialize() -> void:
 	cached_simulation.sim_time = 0.0
 	cached_simulation._process(0.016)
 	assert(cached_simulation.sim_time > 0.0 and cached_simulation.sim_time <= 16.0)
-	assert(is_zero_approx(cached_simulation.simulation_time_backlog))
+	assert(cached_simulation.simulation_time_backlog >= 0.0)
+	assert(is_equal_approx(cached_simulation.sim_time + cached_simulation.simulation_time_backlog, 16.0))
 	cached_simulation.free()
 	simulation.free()
 	crash_sim.free()
