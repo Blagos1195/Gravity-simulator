@@ -17,14 +17,24 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 config/name="GRAVITY"
 config/description="A procedural 2D spaceflight simulator"
 config/version="0.1.0"
-config/icon="res://icon.png"
-config/windows_native_icon="res://icon.ico"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
-
 boot_splash/image="res://splash.png"
-boot_splash/fullsize=true
-boot_splash/use_filter=true
+config/icon="res://icon.png"
+config/windows_native_icon="res://icon.ico"
+
+[autoload]
+
+EOSGRuntime="*uid://7saywdx0ipep"
+HPlatform="*uid://yl2muvqrdiud"
+HAuth="*uid://786t1jiowvvg"
+HAchievements="*uid://bis404dty5u5c"
+HFriends="*uid://uumqbey8ji5t"
+HStats="*uid://dbckdip83oone"
+HLeaderboards="*uid://b06khhf20mplm"
+HLobbies="*uid://6iqvm33q0tb1"
+HP2P="*uid://u6ae5fpm6l8q"
+HSessions="*uid://bieh2rxxahuu2"
 
 [display]
 
@@ -36,6 +46,21 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/size/min_width=960
 window/size/min_height=640
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/epic-online-services-godot/plugin.cfg", "res://addons/gravity-eos-setup/plugin.cfg")
+
+[eosg]
+
+credentials/product_name="GRAVITY"
+credentials/product_version="0.1.0"
+credentials/product_id="8615010a5782469abada9e2c2e4f65f3"
+credentials/sandbox_id="44cdbfc4f8464834b237c66b819ad65b"
+credentials/deployment_id="0c598a795710426b9b0f344b17d59786"
+credentials/client_id="xyza7891wJhz3MjmDnU7q9weNz1LKsrz"
+credentials/client_secret=""
+credentials/encryption_key=""
 
 [rendering]
 

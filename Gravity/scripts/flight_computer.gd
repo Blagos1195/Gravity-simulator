@@ -102,6 +102,19 @@ static func target_host_name(target_index: int) -> String:
 	var satellite := _satellite_target_data(target_index)
 	return str(satellite.get("host_name", "")) if not satellite.is_empty() else ""
 
+static func target_id_for_body_name(body_name: String) -> int:
+	if body_name == "Earth":
+		return -2
+	if body_name == "Moon":
+		return -1
+	for index in range(PLANET_TARGETS.size()):
+		if str(PLANET_TARGETS[index].get("name", "")) == body_name:
+			return index
+	for satellite in SATELLITE_TARGETS:
+		if str(satellite.get("name", "")) == body_name:
+			return int(satellite.get("id", -999))
+	return -999
+
 
 static func local_transfer_search_precise(start_position_components: PackedFloat64Array, start_velocity: Vector2, start_time: float, target_index: int, maximum_delta_v: float, speed_priority: float = 0.0, target_orbit_altitude: float = 100000.0) -> Dictionary:
 	var coarse := simulated_transfer_search_precise(start_position_components, start_velocity, start_time, target_index, maximum_delta_v, speed_priority, true, target_orbit_altitude)

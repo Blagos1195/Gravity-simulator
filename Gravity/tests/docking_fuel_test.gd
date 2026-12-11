@@ -108,6 +108,15 @@ func _initialize() -> void:
 	assert(main.docking_assists.is_empty(), "Docking did not stop rendezvous assist")
 	assert(not child.input_enabled)
 	assert(is_equal_approx(parent.docked_mass, child._current_vehicle_mass()))
+	second_child.landed = false
+	second_child.rocket_position = parent.rocket_position + Vector2(5000.0, 0.0)
+	second_child.velocity = parent.velocity
+	main.docking_assists[second_child.vehicle_name] = parent.vehicle_name
+	main.docking_assist_modes[second_child.vehicle_name] = "approach_only"
+	main._apply_docking_assists(1.0)
+	assert(main.docking_assists.has(second_child.vehicle_name), "Rendezvous assist could not approach an assembled spacecraft root")
+	main.docking_assists.erase(second_child.vehicle_name)
+	main.docking_assist_modes.erase(second_child.vehicle_name)
 	parent.rocket_stages[0] = RocketAssembly.add_component(parent.rocket_stages[0], "standard_docking_port")
 	child.rocket_stages[0] = RocketAssembly.add_component(child.rocket_stages[0], "standard_docking_port")
 	var parent_parallel_port: Dictionary = parent.docking_port_world_states()[1]

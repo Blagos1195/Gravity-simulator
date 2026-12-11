@@ -16,7 +16,7 @@ Build and configure multi-stage rockets in the vehicle workshop, then launch, st
 
 The simulation includes atmospheric flight, engine performance changes with pressure, orbital telemetry, planetary encounters, powered landing guidance, spacecraft fleets and optional small-body collision encounters. Eight save slots support manual saves and automatic backups.
 
-GRAVITY is an actively developed early prototype. Some systems are simplified, and features such as detailed terrain, parachutes, full career progression, docking systems, replay tools and multiplayer are not complete.
+GRAVITY is an actively developed early prototype. Some systems are simplified, and features such as detailed terrain, parachutes, full career progression and release-ready multiplayer are not complete. Experimental host-authoritative multiplayer supports LAN/private VPN and an optional EOS Internet transport that requires the separately installed EOSG extension, Epic developer configuration and an Epic account for each online player. Account sign-in and creation are handled by Epic's Account Portal; the game's standalone EOS login and cross-network multiplayer have not been validated for release.
 
 ### Features
 
@@ -72,4 +72,4 @@ A GitHub Release can provide a secondary versioned download and changelog. Do no
 
 ## Known prototype limitations
 
-The README contains the detailed simulation assumptions and limitations. In particular, planetary ephemerides and atmospheric models are approximations; this is a planar 2D simulation; detailed terrain, parachutes, structural vehicle simulation, full career progression, missions, docking, replay tooling and multiplayer are not complete.
+The README contains the detailed simulation assumptions and limitations. In particular, planetary ephemerides and atmospheric models are approximations; this is a planar 2D simulation; detailed terrain, parachutes, structural vehicle simulation and full career progression are not complete. Multiplayer remains experimental and limited to one host and one guest; EOS Internet play depends on the EOSG native extension, EOS services and Epic account login, and has not had real cross-network or standalone-release validation.

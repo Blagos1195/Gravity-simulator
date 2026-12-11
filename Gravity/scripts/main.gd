@@ -27,8 +27,31 @@ const DOCKING_CAPTURE_SPEED := 2.5
 const DOCKING_ASSIST_MAX_RANGE := 2000000.0
 const DOCKING_ASSIST_ACCELERATION := 0.15
 const DOCKING_ASSIST_MAX_CLOSING_SPEED := 8.0
+const RENDEZVOUS_ESTIMATED_ASCENT_TIME_S := 360.0
+const NETWORK_MAX_SNAPSHOT_BYTES := 4194304
+const NETWORK_MAX_VEHICLES := 32
+const NETWORK_MAX_CONTROL_REQUESTS_PER_SECOND := 40
+const NETWORK_APPROVAL_TIMEOUT_S := 30.0
+const EOS_MULTIPLAYER_MAX_PLAYERS := 2
+const EOS_MULTIPLAYER_BUCKET_ID := "gravity-simulator-v1"
+const EOS_MULTIPLAYER_TRANSPORT := 1
+const EOS_WINDOWS_ENABLE_OVERLAY_OPENGL_FLAG := 64
 
 var mode := "menu"
+var network_role := ""
+var network_transport := ""
+var network_operation_in_progress := false
+var eos_platform_ready := false
+var eos_credentials_factory: Callable
+var network_snapshot_elapsed := 0.0
+var network_roster_signature := ""
+var network_authorized_peer_id := 0
+var network_pending_peer_id := 0
+var network_approval_timer: Timer
+var network_approval_dialog: ConfirmationDialog
+var network_control_window_start_msec := 0
+var network_control_request_count := 0
+var network_rotation_controls: Dictionary = {}
 var realism := "Realistic"
 var world_scale := "Compressed"
 var game_mode := "Sandbox"
@@ -49,6 +72,7 @@ var sim
 var active_route_planner: Window
 var fleet_sims: Array = []
 var pending_debris: Array[Dictionary] = []
+var rendezvous_launch_preparations: Dictionary = {}
 var debris_sequence := 0
 var active_vehicle_index := 0
 var fleet_time_backlog := 0.0
@@ -70,6 +94,11 @@ var autosave_elapsed := 0.0
 var autosave_enabled := true
 var rebinding_action := ""
 var rebinding_button: Button
+var network_dialog_status: Label
+var network_invite_code_field: LineEdit
+var network_copy_code_button: Button
+var network_leave_button: Button
+var network_eos_account_button: Button
 const CONTROL_BINDINGS := {
 	"engine_toggle": ["ENGINE TOGGLE", KEY_W],
 	"throttle_cutoff": ["ENGINE CUTOFF", KEY_S],
@@ -143,6 +172,14 @@ func _save_general_settings() -> void:
 	config.save("user://settings.cfg")
 
 func _input(event: InputEvent) -> void:
+	if network_role == "client" and mode == "flight" and event is InputEventKey and not event.echo:
+		if is_instance_valid(sim) and sim._flight_input_blocked_by_gui():
+			return
+		var network_action := _network_action_for_key(event)
+		if not network_action.is_empty():
+			rpc_id(1, "_network_request_control", network_action, event.pressed)
+			get_viewport().set_input_as_handled()
+			return
 	if rebinding_action.is_empty() or not event is InputEventKey or not event.pressed or event.echo:
 		return
 	if event.keycode == KEY_ESCAPE:
@@ -192,11 +229,897 @@ func _add_rebind_button(parent: Node, action: String) -> void:
 func _process(delta: float) -> void:
 	_fit_windows_to_screen()
 	if mode == "flight":
+		if network_role == "client":
+			return
 		_advance_fleet(delta)
 		autosave_elapsed += delta
 		if autosave_enabled and autosave_elapsed >= AUTOSAVE_INTERVAL:
 			autosave_elapsed = 0.0
 			_save_game(true)
+		if network_role == "host":
+			network_snapshot_elapsed += delta
+			if network_snapshot_elapsed >= 0.1:
+				network_snapshot_elapsed = 0.0
+				_broadcast_network_state()
+			var current_roster := _network_roster_signature()
+			if current_roster != network_roster_signature:
+				network_roster_signature = current_roster
+				_broadcast_network_snapshot()
+
+func _network_action_for_key(event: InputEventKey) -> String:
+	var keycode := event.keycode if event.keycode != KEY_NONE else event.physical_keycode
+	match keycode:
+		KEY_W:
+			return "engine_toggle" if event.pressed else ""
+		KEY_S:
+			return "engine_cutoff" if event.pressed else ""
+		KEY_SPACE:
+			return "stage_next" if event.pressed else ""
+		KEY_X:
+			return "stage_separation" if event.pressed else ""
+		KEY_H:
+			return "guidance_toggle" if event.pressed else ""
+		KEY_A:
+			return "rotate_left"
+		KEY_D:
+			return "rotate_right"
+	return ""
+
+func _start_lan_host(port: int, bind_address: String = "127.0.0.1") -> bool:
+	if port < 1024 or port > 65535:
+		_set_network_status("CHOOSE A PORT BETWEEN 1024 AND 65535")
+		return false
+	if not _is_private_multiplayer_address(bind_address) or not IP.get_local_addresses().has(bind_address):
+		_set_network_status("HOST ONLY ON A LOCAL OR PRIVATE VPN IPv4 ADDRESS")
+		return false
+	if mode != "flight":
+		game_mode = "Sandbox"
+		career_enabled = false
+		rocket_design = RocketDesign.create_default()
+		_start_flight(false)
+	var peer := ENetMultiplayerPeer.new()
+	peer.set_bind_ip(bind_address)
+	var error := peer.create_server(port, 1)
+	if error != OK:
+		_set_network_status("COULD NOT HOST ON PORT %d  •  %s" % [port, error_string(error)])
+		return false
+	multiplayer.multiplayer_peer = peer
+	_prepare_network_session("host", "lan")
+	network_roster_signature = _network_roster_signature()
+	network_snapshot_elapsed = 0.0
+	_set_network_status("PRIVATE NETWORK HOST  •  %s:%d" % [bind_address, port])
+	if is_instance_valid(status_label):
+		status_label.text = "PRIVATE NETWORK HOST  •  WAITING FOR GUESTS"
+	return true
+
+func _join_lan_session(address: String, port: int) -> bool:
+	var host_address := address.strip_edges()
+	if not _is_private_multiplayer_address(host_address) or port < 1024 or port > 65535:
+		_set_network_status("ENTER A PRIVATE LAN/VPN IPv4 ADDRESS AND PORT (1024–65535)")
+		return false
+	var peer := ENetMultiplayerPeer.new()
+	var error := peer.create_client(host_address, port)
+	if error != OK:
+		_set_network_status("COULD NOT CONNECT  •  %s" % error_string(error))
+		return false
+	multiplayer.multiplayer_peer = peer
+	_prepare_network_session("joining", "lan")
+	_connect_network_client_signals()
+	_set_network_status("CONNECTING TO %s:%d ..." % [host_address, port])
+	return true
+
+func _prepare_network_session(role: String, transport: String) -> void:
+	network_role = role
+	network_transport = transport
+	network_authorized_peer_id = 0
+	network_pending_peer_id = 0
+	network_rotation_controls.clear()
+	if not multiplayer.peer_connected.is_connected(_on_network_peer_connected):
+		multiplayer.peer_connected.connect(_on_network_peer_connected)
+	if not multiplayer.peer_disconnected.is_connected(_on_network_peer_disconnected):
+		multiplayer.peer_disconnected.connect(_on_network_peer_disconnected)
+	if transport == "eos":
+		var eos_multiplayer := _eos_multiplayer_service()
+		if eos_multiplayer != null and eos_multiplayer.has_signal("peer_joined"):
+			var callback := Callable(self, "_on_eos_peer_joined")
+			if not eos_multiplayer.is_connected("peer_joined", callback):
+				eos_multiplayer.connect("peer_joined", callback)
+
+func _connect_network_client_signals() -> void:
+	if not multiplayer.connected_to_server.is_connected(_on_network_connected_to_server):
+		multiplayer.connected_to_server.connect(_on_network_connected_to_server)
+	if not multiplayer.connection_failed.is_connected(_on_network_connection_failed):
+		multiplayer.connection_failed.connect(_on_network_connection_failed)
+	if not multiplayer.server_disconnected.is_connected(_on_network_server_disconnected):
+		multiplayer.server_disconnected.connect(_on_network_server_disconnected)
+
+func _eos_platform_service() -> Node:
+	return get_node_or_null("/root/HPlatform")
+
+func _eos_auth_service() -> Node:
+	return get_node_or_null("/root/HAuth")
+
+func _eos_multiplayer_service() -> Node:
+	return get_node_or_null("/root/HMultiplayer")
+
+func _eos_services_available() -> bool:
+	return (
+		_eos_platform_service() != null
+		and _eos_auth_service() != null
+	)
+
+func _refresh_eos_account_button() -> void:
+	if not is_instance_valid(network_eos_account_button):
+		return
+	var auth := _eos_auth_service()
+	var signed_in := (
+		auth != null
+		and not str(auth.get("epic_account_id")).is_empty()
+		and not str(auth.get("product_user_id")).is_empty()
+	)
+	if signed_in:
+		var display_name := str(auth.get("display_name")).strip_edges()
+		network_eos_account_button.text = "EPIC ACCOUNT: %s" % display_name if not display_name.is_empty() else "EPIC ACCOUNT SIGNED IN"
+		network_eos_account_button.disabled = true
+	else:
+		network_eos_account_button.text = "SIGN IN / CREATE EPIC ACCOUNT"
+		network_eos_account_button.disabled = false
+
+func _sign_in_to_eos() -> void:
+	if network_operation_in_progress:
+		return
+	network_operation_in_progress = true
+	await _ensure_eos_online_ready()
+	network_operation_in_progress = false
+	_refresh_eos_account_button()
+
+func _ensure_eos_online_ready() -> bool:
+	if not _eos_services_available():
+		_set_network_status("EOSG IS NOT INSTALLED. ENABLE IT IN PROJECT SETTINGS > PLUGINS.")
+		return false
+	var platform := _eos_platform_service()
+	var auth := _eos_auth_service()
+	if not eos_platform_ready:
+		var credentials: Variant = _create_eos_credentials()
+		if credentials == null:
+			return false
+		if OS.get_name() == "Windows":
+			platform.set("flags", int(platform.get("flags")) | EOS_WINDOWS_ENABLE_OVERLAY_OPENGL_FLAG)
+		var setup_succeeded := bool(await platform.call("setup_eos_async", credentials))
+		if not setup_succeeded:
+			_set_network_status("EOS PLATFORM SETUP FAILED. CHECK THE EOSG LOG AND CREDENTIALS.")
+			return false
+		eos_platform_ready = true
+	var product_user_id := str(auth.get("product_user_id"))
+	var epic_account_id := str(auth.get("epic_account_id"))
+	if not product_user_id.is_empty() and epic_account_id.is_empty():
+		var eos_multiplayer := _eos_multiplayer_service()
+		if eos_multiplayer != null and eos_multiplayer.has_method("is_active") and bool(eos_multiplayer.call("is_active")):
+			_set_network_status("LEAVE YOUR CURRENT EOS SESSION BEFORE SWITCHING TO AN EPIC ACCOUNT.")
+			return false
+		var logout_result := int(await auth.call("logout_async"))
+		if logout_result != 0:
+			_set_network_status("COULD NOT CLEAR THE DEVICE-ONLY EOS SIGN-IN. CHECK THE EOSG LOG.")
+			return false
+	if str(auth.get("epic_account_id")).is_empty():
+		_set_network_status("OPENING EPIC ACCOUNT PORTAL. SIGN IN OR CHOOSE CREATE ACCOUNT TO PLAY ONLINE.")
+		var login_succeeded := bool(await auth.call("login_account_portal_async"))
+		if not login_succeeded:
+			_set_network_status("EPIC ACCOUNT SIGN-IN FAILED. CHECK THE EOSG LOG.")
+			return false
+	if str(auth.get("epic_account_id")).is_empty() or str(auth.get("product_user_id")).is_empty():
+		_set_network_status("ONLINE PLAY REQUIRES AN EPIC ACCOUNT. SIGN IN THROUGH THE EPIC ACCOUNT PORTAL.")
+		return false
+	_refresh_eos_account_button()
+	var display_name := str(auth.get("display_name")).strip_edges()
+	_set_network_status("SIGNED IN WITH EPIC%s." % (" AS " + display_name if not display_name.is_empty() else ""))
+	return true
+
+func _create_eos_credentials() -> Variant:
+	var setting_names := {
+		"product_name": "eosg/credentials/product_name",
+		"product_version": "eosg/credentials/product_version",
+		"product_id": "eosg/credentials/product_id",
+		"sandbox_id": "eosg/credentials/sandbox_id",
+		"deployment_id": "eosg/credentials/deployment_id",
+		"client_id": "eosg/credentials/client_id",
+		"client_secret": "eosg/credentials/client_secret",
+		"encryption_key": "eosg/credentials/encryption_key"
+	}
+	var values: Dictionary = {}
+	var missing: Array[String] = []
+	for field in ["product_name", "product_version", "product_id", "sandbox_id", "deployment_id", "client_id", "client_secret"]:
+		var value := str(ProjectSettings.get_setting(setting_names[field], "")).strip_edges()
+		values[field] = value
+		if value.is_empty():
+			missing.append(field)
+	values.encryption_key = str(ProjectSettings.get_setting(setting_names.encryption_key, "")).strip_edges()
+	if not missing.is_empty():
+		_set_network_status("FILL THESE FIELDS IN PROJECT SETTINGS > EOSG > CREDENTIALS: %s." % ", ".join(missing).to_upper())
+		return null
+	if eos_credentials_factory.is_valid():
+		return eos_credentials_factory.call(values)
+	var credentials_script_path := "res://addons/epic-online-services-godot/heos/hcredentials.gd"
+	if not ResourceLoader.exists(credentials_script_path):
+		_set_network_status("EOSG HCredentials SCRIPT IS MISSING. REINSTALL THE EOSG ADDON.")
+		return null
+	var credentials_script := load(credentials_script_path) as Script
+	if credentials_script == null:
+		_set_network_status("EOSG HCredentials SCRIPT COULD NOT BE LOADED. REINSTALL THE EOSG ADDON.")
+		return null
+	var credentials: Object = credentials_script.new()
+	for field in values:
+		credentials.set(field, values[field])
+	return credentials
+
+func _host_eos_session() -> void:
+	if network_operation_in_progress:
+		return
+	network_operation_in_progress = true
+	if not await _ensure_eos_online_ready():
+		network_operation_in_progress = false
+		return
+	var eos_multiplayer := _eos_multiplayer_service()
+	if eos_multiplayer == null:
+		_set_network_status("EPIC ACCOUNT SETUP SUCCEEDED, BUT EOS LOBBY HOSTING IS NOT WIRED INTO THIS BUILD YET.")
+		network_operation_in_progress = false
+		return
+	if bool(eos_multiplayer.call("is_active")):
+		_set_network_status("LEAVE YOUR CURRENT MULTIPLAYER SESSION BEFORE HOSTING AGAIN.")
+		network_operation_in_progress = false
+		return
+	eos_multiplayer.set("transport", EOS_MULTIPLAYER_TRANSPORT)
+	if mode != "flight":
+		game_mode = "Sandbox"
+		career_enabled = false
+		rocket_design = RocketDesign.create_default()
+		_start_flight(false)
+	_prepare_network_session("host", "eos")
+	_connect_network_client_signals()
+	network_roster_signature = _network_roster_signature()
+	var host_succeeded := bool(await eos_multiplayer.call("host_async", {
+		"max_players": EOS_MULTIPLAYER_MAX_PLAYERS,
+		"bucket_id": EOS_MULTIPLAYER_BUCKET_ID
+	}))
+	if not host_succeeded:
+		_set_network_status("EOS HOST FAILED (%s)." % str(eos_multiplayer.get("last_result")))
+		_leave_network_session()
+		network_operation_in_progress = false
+		return
+	var lobby: Variant = eos_multiplayer.get("lobby")
+	var lobby_id := str(lobby.get("lobby_id")) if lobby is Object and is_instance_valid(lobby) else ""
+	if lobby_id.is_empty():
+		_set_network_status("EOS HOSTED THE SESSION BUT DID NOT RETURN A LOBBY CODE.")
+		_leave_network_session()
+		network_operation_in_progress = false
+		return
+	if is_instance_valid(network_invite_code_field):
+		network_invite_code_field.text = lobby_id
+		network_invite_code_field.select_all()
+		network_invite_code_field.grab_focus()
+	if is_instance_valid(network_copy_code_button):
+		network_copy_code_button.visible = true
+	if is_instance_valid(network_leave_button):
+		network_leave_button.visible = true
+	_set_network_status("EOS LOBBY HOSTED. SHARE THIS CODE ONLY WITH YOUR FRIEND: %s" % lobby_id)
+	if is_instance_valid(status_label):
+		status_label.text = "EOS MULTIPLAYER HOST  •  LOBBY CODE: %s" % lobby_id
+	network_operation_in_progress = false
+
+func _join_eos_session(lobby_id: String) -> void:
+	var code := lobby_id.strip_edges()
+	if not _is_valid_eos_lobby_id(code):
+		_set_network_status("ENTER A VALID EOS LOBBY CODE.")
+		return
+	if network_operation_in_progress:
+		return
+	network_operation_in_progress = true
+	if not await _ensure_eos_online_ready():
+		network_operation_in_progress = false
+		return
+	var eos_multiplayer := _eos_multiplayer_service()
+	if eos_multiplayer == null:
+		_set_network_status("EPIC ACCOUNT SETUP SUCCEEDED, BUT EOS LOBBY JOINING IS NOT WIRED INTO THIS BUILD YET.")
+		network_operation_in_progress = false
+		return
+	if bool(eos_multiplayer.call("is_active")):
+		_set_network_status("LEAVE YOUR CURRENT MULTIPLAYER SESSION BEFORE JOINING ANOTHER.")
+		network_operation_in_progress = false
+		return
+	eos_multiplayer.set("transport", EOS_MULTIPLAYER_TRANSPORT)
+	_prepare_network_session("joining", "eos")
+	_connect_network_client_signals()
+	_set_network_status("CONNECTING TO EOS LOBBY ...")
+	var join_succeeded := bool(await eos_multiplayer.call("join_async", code))
+	if not join_succeeded:
+		_set_network_status("EOS JOIN FAILED (%s). CHECK THE LOBBY CODE AND TRY AGAIN." % str(eos_multiplayer.get("last_result")))
+		_leave_network_session()
+		network_operation_in_progress = false
+		return
+	if is_instance_valid(network_leave_button):
+		network_leave_button.visible = true
+	_set_network_status("CONNECTED TO EOS LOBBY. WAITING FOR THE HOST TO APPROVE YOU.")
+	network_operation_in_progress = false
+
+func _is_valid_eos_lobby_id(lobby_id: String) -> bool:
+	return (
+		not lobby_id.is_empty()
+		and lobby_id.length() <= 128
+		and not lobby_id.contains("\n")
+		and not lobby_id.contains("\r")
+	)
+
+func _leave_eos_session(eos_multiplayer: Node) -> void:
+	var leave_succeeded := bool(await eos_multiplayer.call("leave_async"))
+	if not leave_succeeded and bool(eos_multiplayer.call("is_active")):
+		_set_network_status("COULD NOT LEAVE EOS LOBBY (%s)." % str(eos_multiplayer.get("last_result")))
+
+func _is_private_multiplayer_address(address: String) -> bool:
+	var parts := address.split(".")
+	if parts.size() != 4:
+		return false
+	var octets: Array[int] = []
+	for part in parts:
+		if not part.is_valid_int():
+			return false
+		var octet := int(part)
+		if octet < 0 or octet > 255:
+			return false
+		octets.append(octet)
+	var first := octets[0]
+	var second := octets[1]
+	if first == 127:
+		return true
+	return (
+		first == 10
+		or (first == 172 and second >= 16 and second <= 31)
+		or (first == 192 and second == 168)
+		or (first == 100 and second >= 64 and second <= 127)
+	)
+
+func _leave_network_session() -> void:
+	var eos_multiplayer := _eos_multiplayer_service() if network_transport == "eos" else null
+	if eos_multiplayer != null and bool(eos_multiplayer.call("is_active")):
+		_leave_eos_session(eos_multiplayer)
+	else:
+		if multiplayer.multiplayer_peer != null:
+			multiplayer.multiplayer_peer.close()
+		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	network_role = ""
+	network_transport = ""
+	network_snapshot_elapsed = 0.0
+	network_roster_signature = ""
+	network_authorized_peer_id = 0
+	network_pending_peer_id = 0
+	network_control_window_start_msec = 0
+	network_control_request_count = 0
+	_clear_network_approval_timer()
+	_clear_network_approval_dialog()
+	network_rotation_controls.clear()
+	if is_instance_valid(network_copy_code_button):
+		network_copy_code_button.visible = false
+	if is_instance_valid(network_leave_button):
+		network_leave_button.visible = false
+
+func _on_network_peer_connected(peer_id: int) -> void:
+	if network_role == "host":
+		if multiplayer.multiplayer_peer is ENetMultiplayerPeer and not _network_peer_has_private_source(peer_id):
+			_reject_network_peer(peer_id)
+			if is_instance_valid(status_label):
+				status_label.text = "REJECTED CONNECTION FROM A NON-PRIVATE ADDRESS"
+			return
+		if not (multiplayer.multiplayer_peer is ENetMultiplayerPeer) and network_transport != "eos":
+			_reject_network_peer(peer_id)
+			return
+		if network_pending_peer_id != 0 or network_authorized_peer_id != 0:
+			_reject_network_peer(peer_id)
+			return
+		network_pending_peer_id = peer_id
+		if network_transport == "eos":
+			network_approval_timer = Timer.new()
+			network_approval_timer.one_shot = true
+			network_approval_timer.wait_time = NETWORK_APPROVAL_TIMEOUT_S
+			network_approval_timer.timeout.connect(_reject_network_peer.bind(peer_id))
+			add_child(network_approval_timer)
+			network_approval_timer.start()
+			return
+		_prompt_network_peer_approval(peer_id)
+		if is_instance_valid(status_label):
+			status_label.text = "PRIVATE NETWORK HOST  •  REVIEW ACCESS REQUEST"
+
+func _on_eos_peer_joined(peer_id: int) -> void:
+	if network_role != "host" or network_transport != "eos":
+		return
+	if peer_id != network_pending_peer_id or network_authorized_peer_id != 0:
+		_reject_network_peer(peer_id)
+		return
+	var eos_multiplayer := _eos_multiplayer_service()
+	if eos_multiplayer == null or str(eos_multiplayer.call("get_peer_user_id", peer_id)).is_empty():
+		_reject_network_peer(peer_id)
+		return
+	_prompt_network_peer_approval(peer_id)
+	if is_instance_valid(status_label):
+		status_label.text = "EOS HOST  •  REVIEW PLAYER ACCESS REQUEST"
+
+func _network_peer_has_private_source(peer_id: int) -> bool:
+	var enet_peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if enet_peer == null:
+		return false
+	var packet_peer := enet_peer.get_peer(peer_id)
+	return packet_peer != null and _is_private_multiplayer_address(packet_peer.get_remote_address())
+
+func _prompt_network_peer_approval(peer_id: int) -> void:
+	if network_role != "host" or network_authorized_peer_id != 0:
+		_reject_network_peer(peer_id)
+		return
+	_clear_network_approval_timer()
+	network_approval_timer = Timer.new()
+	network_approval_timer.one_shot = true
+	network_approval_timer.wait_time = NETWORK_APPROVAL_TIMEOUT_S
+	network_approval_timer.timeout.connect(_reject_network_peer.bind(peer_id))
+	add_child(network_approval_timer)
+	network_approval_timer.start()
+	var dialog := ConfirmationDialog.new()
+	if network_transport == "eos":
+		var eos_multiplayer := _eos_multiplayer_service()
+		var product_user_id := str(eos_multiplayer.call("get_peer_user_id", peer_id)) if eos_multiplayer != null else ""
+		dialog.title = "ALLOW EOS PLAYER?"
+		dialog.dialog_text = "EOS player %s is requesting access. The host cannot independently verify that this product user ID is linked to an Epic account or a real-world identity. Allowing them shares your live flight and lets them send controls that affect your campaign. Only accept someone you trust. The request expires after 30 seconds." % product_user_id
+	else:
+		dialog.title = "ALLOW PRIVATE-NETWORK GUEST?"
+		dialog.dialog_text = "Peer %d is requesting access. Allowing them shares your live flight and lets them send flight controls that affect your campaign. Only accept someone you trust; this peer ID does not verify their identity. The request expires after 30 seconds." % peer_id
+	dialog.ok_button_text = "ALLOW GUEST"
+	dialog.cancel_button_text = "REJECT"
+	network_approval_dialog = dialog
+	dialog.confirmed.connect(_authorize_network_peer.bind(peer_id))
+	dialog.canceled.connect(_reject_network_peer.bind(peer_id))
+	dialog.close_requested.connect(func():
+		_reject_network_peer(peer_id)
+	)
+	add_child(dialog)
+	dialog.popup_centered()
+
+func _authorize_network_peer(peer_id: int) -> void:
+	if network_role != "host" or network_pending_peer_id != peer_id or network_authorized_peer_id != 0 or not multiplayer.get_peers().has(peer_id):
+		return
+	network_authorized_peer_id = peer_id
+	network_pending_peer_id = 0
+	_clear_network_approval_timer()
+	_clear_network_approval_dialog()
+	_send_network_snapshot(peer_id)
+	if is_instance_valid(status_label):
+		status_label.text = "PRIVATE NETWORK HOST  •  GUEST AUTHORIZED"
+
+func _reject_network_peer(peer_id: int) -> void:
+	if network_role != "host" or peer_id == network_authorized_peer_id:
+		return
+	if peer_id == network_pending_peer_id:
+		network_pending_peer_id = 0
+		_clear_network_approval_timer()
+		_clear_network_approval_dialog()
+	if multiplayer.get_peers().has(peer_id):
+		multiplayer.multiplayer_peer.disconnect_peer(peer_id, true)
+	if is_instance_valid(status_label):
+		status_label.text = "PRIVATE NETWORK HOST  •  GUEST ACCESS REJECTED"
+
+func _clear_network_approval_timer() -> void:
+	if is_instance_valid(network_approval_timer):
+		network_approval_timer.stop()
+		network_approval_timer.queue_free()
+	network_approval_timer = null
+
+func _clear_network_approval_dialog() -> void:
+	if is_instance_valid(network_approval_dialog):
+		network_approval_dialog.queue_free()
+	network_approval_dialog = null
+
+func _on_network_peer_disconnected(peer_id: int) -> void:
+	if peer_id == network_pending_peer_id:
+		network_pending_peer_id = 0
+		_clear_network_approval_timer()
+		_clear_network_approval_dialog()
+	if peer_id == network_authorized_peer_id:
+		network_authorized_peer_id = 0
+		network_control_window_start_msec = 0
+		network_control_request_count = 0
+	network_rotation_controls.clear()
+	if is_instance_valid(sim):
+		sim.remote_rotation_input = 0.0
+	if network_role == "host" and is_instance_valid(status_label):
+		status_label.text = "%s HOST  •  %d GUEST(S) CONNECTED" % ["EOS" if network_transport == "eos" else "LAN", multiplayer.get_peers().size()]
+
+func _on_network_connected_to_server() -> void:
+	_set_network_status("CONNECTED  •  WAITING FOR HOST APPROVAL AND FLIGHT STATE")
+
+func _on_network_connection_failed() -> void:
+	_leave_network_session()
+	_set_network_status("CONNECTION FAILED  •  CHECK ADDRESS, PORT, AND FIREWALL")
+
+func _on_network_server_disconnected() -> void:
+	_leave_network_session()
+	if is_instance_valid(status_label):
+		status_label.text = "HOST DISCONNECTED"
+	_build_menu()
+
+func _set_network_status(message: String) -> void:
+	if is_instance_valid(network_dialog_status):
+		network_dialog_status.text = message
+
+func _network_roster_signature() -> String:
+	var names: PackedStringArray = []
+	for vehicle in fleet_sims:
+		if is_instance_valid(vehicle):
+			names.append(str(vehicle.vehicle_name))
+	return "|".join(names)
+
+func _build_network_snapshot() -> Dictionary:
+	var data := _build_save_data()
+	data["network_active_vehicle_index"] = active_vehicle_index
+	return data
+
+func _broadcast_network_snapshot() -> void:
+	if network_authorized_peer_id != 0:
+		_send_network_snapshot(network_authorized_peer_id)
+
+func _send_network_snapshot(peer_id: int) -> void:
+	if network_role != "host" or fleet_sims.is_empty():
+		return
+	var snapshot := _build_network_snapshot()
+	var vehicles: Variant = snapshot.get("vehicles", null)
+	var snapshot_json := JSON.stringify(snapshot)
+	if not vehicles is Array or vehicles.is_empty() or vehicles.size() > NETWORK_MAX_VEHICLES or snapshot_json.to_utf8_buffer().size() > NETWORK_MAX_SNAPSHOT_BYTES:
+		if is_instance_valid(status_label):
+			status_label.text = "SESSION SNAPSHOT EXCEEDS THE SAFE SIZE LIMIT"
+		if multiplayer.get_peers().has(peer_id):
+			multiplayer.multiplayer_peer.disconnect_peer(peer_id, true)
+		return
+	rpc_id(peer_id, "_receive_network_snapshot", snapshot)
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_network_snapshot(snapshot: Dictionary) -> void:
+	if network_role != "joining" and network_role != "client":
+		return
+	var vehicles: Variant = snapshot.get("vehicles", null)
+	var snapshot_json := JSON.stringify(snapshot)
+	if snapshot.is_empty() or not vehicles is Array or vehicles.is_empty() or vehicles.size() > NETWORK_MAX_VEHICLES or snapshot_json.to_utf8_buffer().size() > NETWORK_MAX_SNAPSHOT_BYTES:
+		_set_network_status("HOST SENT AN INVALID FLIGHT STATE")
+		_leave_network_session()
+		return
+	var snapshot_path := "user://network_session_snapshot.json"
+	var snapshot_file := FileAccess.open(snapshot_path, FileAccess.WRITE)
+	if snapshot_file == null:
+		_set_network_status("COULD NOT RECEIVE HOST FLIGHT STATE")
+		return
+	snapshot_file.store_string(JSON.stringify(snapshot))
+	snapshot_file.flush()
+	var write_error := snapshot_file.get_error()
+	snapshot_file.close()
+	if write_error != OK:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(snapshot_path))
+		_set_network_status("COULD NOT WRITE HOST FLIGHT STATE")
+		return
+	if mode != "flight":
+		_start_flight(false)
+	_load_game_from_path(snapshot_path)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(snapshot_path))
+	if mode != "flight" or fleet_sims.is_empty() or not is_instance_valid(sim):
+		_set_network_status("HOST FLIGHT STATE COULD NOT BE LOADED")
+		return
+	network_role = "client"
+	for vehicle in fleet_sims:
+		vehicle.input_enabled = false
+		vehicle.set_process(false)
+		vehicle.set_physics_process(false)
+	_set_network_status("JOINED HOST FLIGHT  •  W/S, A/D, SPACE, X, H")
+	if is_instance_valid(status_label):
+		status_label.text = "CONNECTED AS GUEST  •  HOST CONTROLS THE CAMPAIGN"
+
+@rpc("authority", "call_remote", "unreliable_ordered", 1)
+func _receive_network_state(states: Array, host_active_vehicle: String) -> void:
+	if network_role != "client" or states.is_empty() or states.size() > NETWORK_MAX_VEHICLES:
+		return
+	var seen_names: Dictionary = {}
+	if states.size() != fleet_sims.size():
+		return
+	for state_variant in states:
+		if not state_variant is Dictionary:
+			return
+		var state: Dictionary = state_variant
+		var vehicle_name := str(state.get("name", ""))
+		var vehicle := _find_vehicle_by_name(vehicle_name)
+		var position: Variant = state.get("position", null)
+		var velocity: Variant = state.get("velocity", null)
+		if vehicle == null or seen_names.has(vehicle_name) or not position is Array or position.size() != 2 or not velocity is Array or velocity.size() != 2:
+			return
+		seen_names[vehicle_name] = true
+		for component in position + velocity:
+			if not (component is float or component is int) or not is_finite(float(component)):
+				return
+		if absf(float(position[0])) > 1.0e16 or absf(float(position[1])) > 1.0e16 or absf(float(velocity[0])) > 1.0e9 or absf(float(velocity[1])) > 1.0e9:
+			return
+		var max_stage_index := maxi(0, vehicle.rocket_stages.size() - 1)
+		if not _network_number_in_range(state, "rotation_angle", -1000000.0, 1000000.0):
+			return
+		if not _network_number_in_range(state, "angular_velocity", -10000.0, 10000.0):
+			return
+		if not _network_number_in_range(state, "sim_time", -1.0e15, 1.0e15):
+			return
+		if not _network_number_in_range(state, "time_warp", 0.25, 1000000.0):
+			return
+		if not _network_number_in_range(state, "fuel", 0.0, 1.0e13):
+			return
+		if not _network_number_in_range(state, "stage_index", 0.0, float(max_stage_index)):
+			return
+		if not _network_number_in_range(state, "throttle", 0.0, 2.0):
+			return
+		if not state.get("thrust_key_down", null) is bool or not state.get("landed", null) is bool or not state.get("crashed", null) is bool or not state.get("paused", null) is bool:
+			return
+		if not state.get("status_message", null) is String or str(state.status_message).length() > 256:
+			return
+	for state_variant in states:
+		var state: Dictionary = state_variant
+		var vehicle := _find_vehicle_by_name(str(state.get("name", "")))
+		var position: Array = state.get("position", [])
+		var velocity: Array = state.get("velocity", [])
+		vehicle._set_rocket_position_components(float(position[0]), float(position[1]))
+		vehicle.velocity = Vector2(float(velocity[0]), float(velocity[1]))
+		vehicle.rotation_angle = float(state.get("rotation_angle", vehicle.rotation_angle))
+		vehicle.angular_velocity = float(state.get("angular_velocity", vehicle.angular_velocity))
+		vehicle.sim_time = float(state.get("sim_time", vehicle.sim_time))
+		vehicle.time_warp = float(state.get("time_warp", vehicle.time_warp))
+		vehicle.fuel = float(state.get("fuel", vehicle.fuel))
+		vehicle.stage_index = clampi(int(state.get("stage_index", vehicle.stage_index)), 0, maxi(0, vehicle.rocket_stages.size() - 1))
+		vehicle.thrust_key_down = bool(state.get("thrust_key_down", vehicle.thrust_key_down))
+		vehicle.throttle = float(state.get("throttle", vehicle.throttle))
+		vehicle.landed = bool(state.get("landed", vehicle.landed))
+		vehicle.crashed = bool(state.get("crashed", vehicle.crashed))
+		vehicle.paused = bool(state.get("paused", vehicle.paused))
+		vehicle.status_message = str(state.get("status_message", vehicle.status_message))
+		vehicle.queue_redraw()
+	var active_index := -1
+	for index in range(fleet_sims.size()):
+		if str(fleet_sims[index].vehicle_name) == host_active_vehicle:
+			active_index = index
+			break
+	if active_index >= 0 and active_index != active_vehicle_index:
+		_switch_vehicle(active_index)
+		for vehicle in fleet_sims:
+			vehicle.input_enabled = false
+			vehicle.set_process(false)
+			vehicle.set_physics_process(false)
+	sim.fleet_visuals.clear()
+	for vehicle in fleet_sims:
+		if vehicle == sim:
+			continue
+		sim.fleet_visuals.append({
+			"name": vehicle.vehicle_name,
+			"position": vehicle.rocket_position,
+			"rotation": vehicle.rotation_angle,
+			"stage_index": vehicle.stage_index,
+			"design": {
+				"payload_mass": vehicle.payload_mass,
+				"payload_type": vehicle.payload_type,
+				"payload_visual": vehicle.payload_visual.duplicate(true),
+				"stages": vehicle.rocket_stages
+			},
+			"crashed": vehicle.crashed
+		})
+	sim.queue_redraw()
+	if is_instance_valid(status_label):
+		status_label.text = "CONNECTED AS GUEST  •  HOST %s" % sim.status_message
+
+func _network_number_in_range(state: Dictionary, key: String, minimum: float, maximum: float) -> bool:
+	var value: Variant = state.get(key, null)
+	return (value is float or value is int) and is_finite(float(value)) and float(value) >= minimum and float(value) <= maximum
+
+@rpc("any_peer", "call_remote", "reliable")
+func _network_request_control(action: String, pressed: bool) -> void:
+	var sender_id := multiplayer.get_remote_sender_id()
+	if network_role != "host" or sender_id == 0 or sender_id != network_authorized_peer_id:
+		return
+	if not multiplayer.get_peers().has(sender_id):
+		return
+	var now_msec := Time.get_ticks_msec()
+	if now_msec - network_control_window_start_msec >= 1000:
+		network_control_window_start_msec = now_msec
+		network_control_request_count = 0
+	if network_control_request_count >= NETWORK_MAX_CONTROL_REQUESTS_PER_SECOND:
+		return
+	network_control_request_count += 1
+	if not ["engine_toggle", "engine_cutoff", "stage_next", "stage_separation", "guidance_toggle", "rotate_left", "rotate_right"].has(action):
+		return
+	if not is_instance_valid(sim):
+		return
+	if action in ["rotate_left", "rotate_right"]:
+		network_rotation_controls[action] = pressed
+		sim.remote_rotation_input = float(bool(network_rotation_controls.get("rotate_right", false))) - float(bool(network_rotation_controls.get("rotate_left", false)))
+	elif not pressed:
+		return
+	match action:
+		"engine_toggle":
+			if sim.autopilot_enabled:
+				sim.autopilot_enabled = false
+				sim.guidance_enabled = false
+			sim.thrust_key_down = true if sim.landed else not sim.thrust_key_down
+		"engine_cutoff":
+			sim.autopilot_enabled = false
+			sim.guidance_enabled = false
+			sim.thrust_key_down = false
+		"stage_next":
+			_execute_fleet_staging_stage()
+		"stage_separation":
+			sim._separate_stage()
+		"guidance_toggle":
+			sim.guidance_enabled = not sim.guidance_enabled
+			if not sim.guidance_enabled:
+				sim.autopilot_enabled = false
+				sim.thrust_key_down = false
+
+func _broadcast_network_state() -> void:
+	if network_role != "host" or network_authorized_peer_id == 0 or fleet_sims.is_empty():
+		return
+	var states: Array[Dictionary] = []
+	for vehicle in fleet_sims:
+		states.append({
+			"name": vehicle.vehicle_name,
+			"position": [vehicle.rocket_position_precise[0], vehicle.rocket_position_precise[1]],
+			"velocity": [vehicle.velocity.x, vehicle.velocity.y],
+			"rotation_angle": vehicle.rotation_angle,
+			"angular_velocity": vehicle.angular_velocity,
+			"sim_time": vehicle.sim_time,
+			"time_warp": vehicle.time_warp,
+			"fuel": vehicle.fuel,
+			"stage_index": vehicle.stage_index,
+			"thrust_key_down": vehicle.thrust_key_down,
+			"throttle": vehicle.throttle,
+			"landed": vehicle.landed,
+			"crashed": vehicle.crashed,
+			"paused": vehicle.paused,
+			"status_message": vehicle.status_message
+		})
+	rpc_id(network_authorized_peer_id, "_receive_network_state", states, sim.vehicle_name)
+
+func _show_multiplayer_dialog() -> void:
+	var window := Window.new()
+	window.title = "EXPERIMENTAL MULTIPLAYER"
+	window.size = Vector2i(620, 520)
+	window.min_size = Vector2i(500, 420)
+	window.transient = true
+	window.exclusive = true
+	window.close_requested.connect(window.queue_free)
+	add_child(window)
+	var layout := VBoxContainer.new()
+	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layout.add_theme_constant_override("separation", 10)
+	layout.add_theme_constant_override("margin_left", 18)
+	layout.add_theme_constant_override("margin_right", 18)
+	layout.add_theme_constant_override("margin_top", 14)
+	layout.add_theme_constant_override("margin_bottom", 14)
+	window.add_child(layout)
+	var note := Label.new()
+	note.text = "Choose EOS Internet play for a lobby code with NAT traversal and relay fallback, or LAN/private VPN for direct private-address connections. The host owns the campaign save; guests can send flight controls."
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	layout.add_child(note)
+	var transport_selector := OptionButton.new()
+	transport_selector.add_item("LAN / private VPN")
+	transport_selector.set_item_metadata(0, "lan")
+	transport_selector.add_item("EOS Internet (lobby code)")
+	transport_selector.set_item_metadata(1, "eos")
+	transport_selector.select(0)
+	layout.add_child(transport_selector)
+	network_eos_account_button = Button.new()
+	network_eos_account_button.text = "SIGN IN / CREATE EPIC ACCOUNT"
+	network_eos_account_button.visible = false
+	network_eos_account_button.pressed.connect(func(): _sign_in_to_eos())
+	layout.add_child(network_eos_account_button)
+	var bind_row := HBoxContainer.new()
+	layout.add_child(bind_row)
+	var bind_label := Label.new()
+	bind_label.text = "Host interface"
+	bind_label.custom_minimum_size.x = 130
+	bind_row.add_child(bind_label)
+	var bind_selector := OptionButton.new()
+	bind_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for bind_address in _private_ipv4_addresses():
+		bind_selector.add_item(bind_address)
+		bind_selector.set_item_metadata(bind_selector.item_count - 1, bind_address)
+	if bind_selector.item_count > 0:
+		bind_selector.select(0)
+	bind_row.add_child(bind_selector)
+	var address := LineEdit.new()
+	address.placeholder_text = "Host private LAN/VPN IPv4 address"
+	layout.add_child(address)
+	var port := SpinBox.new()
+	port.min_value = 1024
+	port.max_value = 65535
+	port.value = 24565
+	port.step = 1
+	port.tooltip_text = "UDP port"
+	layout.add_child(port)
+	network_invite_code_field = address
+	network_dialog_status = Label.new()
+	network_dialog_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	network_dialog_status.text = "Host or join a live flight. The host owns the campaign save."
+	layout.add_child(network_dialog_status)
+	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_END
+	layout.add_child(actions)
+	var close_button := Button.new()
+	close_button.text = "CLOSE"
+	close_button.pressed.connect(window.queue_free)
+	actions.add_child(close_button)
+	network_copy_code_button = Button.new()
+	network_copy_code_button.text = "COPY LOBBY CODE"
+	network_copy_code_button.visible = network_role == "host" and network_transport == "eos"
+	network_copy_code_button.pressed.connect(func():
+		if not address.text.is_empty():
+			DisplayServer.clipboard_set(address.text)
+			_set_network_status("LOBBY CODE COPIED. SHARE IT ONLY WITH YOUR FRIEND.")
+	)
+	actions.add_child(network_copy_code_button)
+	network_leave_button = Button.new()
+	network_leave_button.text = "LEAVE SESSION"
+	network_leave_button.visible = not network_role.is_empty()
+	network_leave_button.pressed.connect(func():
+		_leave_network_session()
+		_set_network_status("LEFT MULTIPLAYER SESSION.")
+	)
+	actions.add_child(network_leave_button)
+	var join_button := Button.new()
+	join_button.text = "JOIN"
+	join_button.pressed.connect(func():
+		if str(transport_selector.get_item_metadata(transport_selector.selected)) == "eos":
+			_join_eos_session(address.text)
+		else:
+			_join_lan_session(address.text, int(port.value))
+	)
+	actions.add_child(join_button)
+	var host_button := Button.new()
+	host_button.text = "HOST"
+	host_button.disabled = bind_selector.item_count == 0
+	host_button.pressed.connect(func():
+		if str(transport_selector.get_item_metadata(transport_selector.selected)) == "eos":
+			_host_eos_session()
+		else:
+			var bind_address := str(bind_selector.get_item_metadata(bind_selector.selected))
+			if _start_lan_host(int(port.value), bind_address):
+				window.queue_free()
+	)
+	actions.add_child(host_button)
+	var update_transport_fields := func(selected: int) -> void:
+		var eos_selected := str(transport_selector.get_item_metadata(selected)) == "eos"
+		network_eos_account_button.visible = eos_selected
+		_refresh_eos_account_button()
+		bind_row.visible = not eos_selected
+		port.visible = not eos_selected
+		bind_selector.disabled = eos_selected
+		address.placeholder_text = "EOS lobby code (ask the host)" if eos_selected else "Host private LAN/VPN IPv4 address"
+		note.text = (
+			"Sign in or create an Epic account in Epic's account portal; GRAVITY never asks for or stores your password. Configure EOSG under Project Settings > Eosg > Credentials. Account sign-in can be tested, but EOS lobby host/join still needs its game adapter."
+			if eos_selected
+			else "Host-authoritative shared flight over a LAN or private VPN overlay. Both players need private network addresses. Public IPs are rejected; do not forward the UDP port."
+		)
+		var eos_multiplayer_unavailable := eos_selected and _eos_multiplayer_service() == null
+		host_button.disabled = eos_multiplayer_unavailable or (not eos_selected and bind_selector.item_count == 0) or not network_role.is_empty()
+		join_button.disabled = eos_multiplayer_unavailable or not network_role.is_empty()
+	transport_selector.item_selected.connect(update_transport_fields)
+	update_transport_fields.call(transport_selector.selected)
+	if network_role == "host" and network_transport == "eos":
+		var eos_multiplayer := _eos_multiplayer_service()
+		var lobby: Variant = eos_multiplayer.get("lobby") if eos_multiplayer != null else null
+		if lobby is Object and is_instance_valid(lobby):
+			address.text = str(lobby.get("lobby_id"))
+			address.select_all()
+			_set_network_status("EOS LOBBY CODE. SHARE IT ONLY WITH YOUR FRIEND.")
+	window.popup_centered()
+
+func _private_ipv4_addresses() -> Array[String]:
+	var addresses: Array[String] = []
+	for address in IP.get_local_addresses():
+		var candidate := str(address)
+		if candidate != "127.0.0.1" and _is_private_multiplayer_address(candidate) and not addresses.has(candidate):
+			addresses.append(candidate)
+	return addresses
 
 func _fit_windows_to_screen() -> void:
 	var screen_size := DisplayServer.screen_get_size()
@@ -267,6 +1190,7 @@ func _advance_fleet(delta: float) -> void:
 					_advance_passive_vehicle(vehicle, sim.sim_time)
 			_resolve_spacecraft_collisions(positions_before)
 			_sync_docked_vehicles()
+			_update_rendezvous_launch_preparations()
 			_scan_active_telescopes()
 			fleet_time_backlog = maxf(0.0, fleet_time_backlog - step_delta)
 			iterations += 1
@@ -581,7 +1505,7 @@ func _apply_docking_assists(delta: float) -> void:
 		var target_name := str(docking_assists.get(vehicle_name, ""))
 		var vehicle := _find_vehicle_by_name(vehicle_name)
 		var target := _find_vehicle_by_name(target_name)
-		if vehicle == null or target == null or vehicle == target or vehicle.landed or vehicle.crashed or target.landed or target.crashed or _is_vehicle_docked(vehicle_name) or _is_vehicle_docked(target_name) or not vehicle.has_rcs_installed() or not target.has_rcs_installed() or vehicle.autopilot_enabled or not vehicle.has_docking_port() or not target.has_docking_port():
+		if vehicle == null or target == null or vehicle == target or vehicle.landed or vehicle.crashed or target.landed or target.crashed or _is_vehicle_docked(vehicle_name) or _is_docked_child(target_name) or not vehicle.has_rcs_installed() or not target.has_rcs_installed() or vehicle.autopilot_enabled or not vehicle.has_docking_port() or not target.has_docking_port():
 			docking_assists.erase(vehicle_name)
 			docking_assist_modes.erase(vehicle_name)
 			continue
@@ -682,6 +1606,116 @@ func _vehicle_in_stable_orbit(vehicle: SimulationView) -> bool:
 	var minimum_altitude := FlightComputer.minimum_safe_orbit_altitude(str(body.get("name", "")), body_radius)
 	var maximum_altitude := FlightComputer.maximum_stable_orbit_altitude(body_radius, float(body.get("soi", 0.0)))
 	return float(orbit.get("periapsis", 0.0)) > body_radius + minimum_altitude and float(orbit.get("apoapsis", INF)) < body_radius + maximum_altitude
+
+func _rendezvous_launch_profile(target: SimulationView) -> Dictionary:
+	if target == null or target.landed or target.crashed or target.is_debris:
+		return {"valid": false, "reason": "Choose an active spacecraft already in orbit."}
+	var body: Dictionary = target._nearest_body_state(target.rocket_position, target.rocket_position_precise)
+	var body_name := str(body.get("name", ""))
+	var body_index := FlightComputer.target_id_for_body_name(body_name)
+	if body.is_empty() or body_index == -999 or float(body.get("distance", INF)) > float(body.get("soi", 0.0)):
+		return {"valid": false, "reason": "The target is not orbiting a supported launch body."}
+	var relative_position: Vector2 = body.get("relative_position", Vector2.ZERO)
+	var relative_velocity: Vector2 = target.velocity - Vector2(body.get("velocity", Vector2.ZERO))
+	var orbit := FlightComputer.orbital_state(relative_position, relative_velocity, FlightComputer.G * float(body.get("mass", 0.0)))
+	if not _vehicle_in_stable_orbit(target) or not bool(orbit.get("bound", false)):
+		return {"valid": false, "reason": "The target needs a stable, safe orbit before launch preparation can be calculated."}
+	var target_radius := float(orbit.get("semi_major_axis", 0.0))
+	var target_altitude := target_radius - float(body.get("radius", 0.0))
+	var mu := FlightComputer.G * float(body.get("mass", 0.0))
+	var orbit_direction := signf(float(orbit.get("angular_momentum", 0.0)))
+	var target_mean_motion := orbit_direction * sqrt(mu / pow(target_radius, 3.0)) if target_radius > 0.0 and mu > 0.0 else 0.0
+	var launch_normal := Vector2.UP
+	if is_instance_valid(sim) and sim.landed and sim.landed_body_name == body_name:
+		launch_normal = sim.landed_surface_normal.normalized()
+	var relative_phase := wrapf(relative_position.angle() - launch_normal.angle(), -PI, PI)
+	var relative_phase_rate := target_mean_motion - float(body.get("rotation_rate", 0.0))
+	var launch_window_wait := 0.0
+	var launch_window_pass := 0.0
+	var phase_locked_window := absf(relative_phase_rate) > 0.00000001
+	if phase_locked_window:
+		var phase_rate_magnitude := absf(relative_phase_rate)
+		launch_window_pass = fposmod(-relative_phase, TAU) / relative_phase_rate if relative_phase_rate > 0.0 else fposmod(relative_phase, TAU) / phase_rate_magnitude
+		var synodic_period := TAU / phase_rate_magnitude
+		if launch_window_pass < RENDEZVOUS_ESTIMATED_ASCENT_TIME_S:
+			launch_window_pass += synodic_period
+		launch_window_wait = maxf(0.0, launch_window_pass - RENDEZVOUS_ESTIMATED_ASCENT_TIME_S)
+	return {
+		"valid": true,
+		"target_name": target.vehicle_name,
+		"body_name": body_name,
+		"body_index": body_index,
+		"target_altitude_m": target_altitude,
+		"target_period_s": TAU * sqrt(pow(target_radius, 3.0) / mu) if mu > 0.0 and target_radius > 0.0 else 0.0,
+		"target_eccentricity": float(orbit.get("eccentricity", 0.0)),
+		"launch_window_wait_s": launch_window_wait,
+		"launch_window_pass_s": launch_window_pass,
+		"phase_locked_window": phase_locked_window
+	}
+
+func _update_rendezvous_launch_preparations() -> void:
+	for vehicle_name_variant in rendezvous_launch_preparations.keys():
+		var vehicle_name := str(vehicle_name_variant)
+		var preparation: Dictionary = rendezvous_launch_preparations.get(vehicle_name, {})
+		var mode_name := str(preparation.get("mode", "manual"))
+		if mode_name == "manual" or str(preparation.get("phase", "")) in ["INSERTED", "ASSISTING"]:
+			continue
+		var vehicle := _find_vehicle_by_name(vehicle_name)
+		var target := _find_vehicle_by_name(str(preparation.get("target_name", "")))
+		if vehicle == null or target == null or vehicle.crashed:
+			rendezvous_launch_preparations.erase(vehicle_name)
+			continue
+		if str(preparation.get("phase", "")) == "WAIT_WINDOW":
+			if not vehicle.landed:
+				preparation["phase"] = "MANUAL"
+				vehicle.status_message = "MANUAL LAUNCH  •  RENDEZVOUS ASSIST AVAILABLE AFTER ORBIT INSERTION"
+				rendezvous_launch_preparations[vehicle_name] = preparation
+				if vehicle == sim and is_instance_valid(status_label):
+					status_label.text = vehicle.status_message
+				continue
+			if vehicle.sim_time < float(preparation.get("launch_time", INF)):
+				var remaining_window := float(preparation.get("launch_time", vehicle.sim_time)) - vehicle.sim_time
+				var countdown_message := "RENDEZVOUS WINDOW  •  LAUNCH IN %.1f MIN  •  %s" % [remaining_window / 60.0, target.vehicle_name.to_upper()]
+				if vehicle.status_message != countdown_message:
+					vehicle.status_message = countdown_message
+					if vehicle == sim and is_instance_valid(status_label):
+						status_label.text = countdown_message
+				continue
+			_engage_rendezvous_ascent(vehicle, preparation)
+			preparation["phase"] = "ASCENT"
+			rendezvous_launch_preparations[vehicle_name] = preparation
+			continue
+		if not vehicle.autopilot_complete or not _vehicle_in_stable_orbit(vehicle):
+			continue
+		vehicle.autopilot_enabled = false
+		vehicle.thrust_key_down = false
+		vehicle.guidance_enabled = false
+		preparation["phase"] = "INSERTED"
+		vehicle.status_message = "RENDEZVOUS ORBIT INSERTED  •  %s  •  %.0f KM" % [
+			target.vehicle_name.to_upper(),
+			float(preparation.get("target_altitude_m", 0.0)) / 1000.0
+		]
+		if mode_name == "assisted":
+			docking_assists[vehicle_name] = target.vehicle_name
+			docking_assist_modes[vehicle_name] = "automatic"
+			preparation["phase"] = "ASSISTING"
+			vehicle.status_message = "RENDEZVOUS ASSIST ACTIVE  •  %s" % target.vehicle_name.to_upper()
+		if vehicle == sim and is_instance_valid(status_label):
+			status_label.text = vehicle.status_message
+		rendezvous_launch_preparations[vehicle_name] = preparation
+
+func _engage_rendezvous_ascent(vehicle: SimulationView, preparation: Dictionary) -> void:
+	vehicle.autopilot_enabled = true
+	vehicle.autopilot_complete = false
+	vehicle.autopilot_target_mode = "ORBIT"
+	vehicle.autopilot_planet_index = int(preparation.get("body_index", -2))
+	vehicle.autopilot_target_altitude = float(preparation.get("target_altitude_m", 200000.0))
+	vehicle.autopilot_phase = "ASCENT"
+	vehicle.guidance_enabled = true
+	vehicle.thrust_key_down = true
+	vehicle.status_message = "RENDEZVOUS WINDOW OPEN  •  AUTOPILOT INSERTION TO %.0f KM" % (vehicle.autopilot_target_altitude / 1000.0)
+	if vehicle == sim and is_instance_valid(status_label):
+		status_label.text = vehicle.status_message
 
 func _update_economy() -> void:
 	if not is_instance_valid(sim):
@@ -1167,6 +2201,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_show_time_skip_dialog()
 
 func _build_menu() -> void:
+	if not network_role.is_empty():
+		_leave_network_session()
 	mode = "menu"
 	fleet_sims.clear()
 	sim = null
@@ -1175,6 +2211,7 @@ func _build_menu() -> void:
 	docking_links.clear()
 	docking_assists.clear()
 	docking_assist_modes.clear()
+	rendezvous_launch_preparations.clear()
 	rebinding_action = ""
 	rebinding_button = null
 	for child in get_children():
@@ -1286,6 +2323,7 @@ func _build_menu() -> void:
 	if _latest_save_slot() > 0:
 		_add_menu_action(actions, "CONTINUE", "Resume the latest flight", _continue_game)
 	_add_menu_action(actions, "NEW GAME", "Choose a mode and build a vehicle", _begin_new_game)
+	_add_menu_action(actions, "MULTIPLAYER TEST", "Host or join an experimental LAN flight", _show_multiplayer_dialog)
 	_add_menu_action(actions, "GAME LOAD", "Browse your saved flights", _show_game_load)
 	_add_menu_action(actions, "SETTINGS", "Controls, display, and simulation options", _show_settings)
 	_add_spacer(actions, 6)
@@ -2450,6 +3488,7 @@ func _start_flight(apply_initial_scenario: bool = true) -> void:
 	for child in get_children():
 		child.queue_free()
 	fleet_sims.clear()
+	rendezvous_launch_preparations.clear()
 	active_vehicle_index = 0
 	fleet_time_backlog = 0.0
 	docking_links.clear()
@@ -2496,32 +3535,98 @@ func _add_new_vehicle() -> void:
 	var design: Dictionary = sim.launch_design.duplicate(true)
 	_launch_vehicle_design(design)
 
-func _launch_vehicle_design(design: Dictionary) -> void:
+func _launch_vehicle_design(design: Dictionary, preparation: Dictionary = {}) -> bool:
 	if fleet_sims.is_empty():
 		if status_label:
 			status_label.text = "LAUNCH A FIRST VEHICLE BEFORE ADDING ANOTHER"
-		return
+		return false
 	var errors := RocketDesign.validation_errors(design)
 	if not errors.is_empty():
 		if status_label:
 			status_label.text = "VEHICLE DESIGN IS INVALID"
-		return
+		return false
+	var prepared_target: SimulationView
+	var target_profile: Dictionary = {}
+	var launch_preparation: Dictionary = {}
+	var launch_mode := str(preparation.get("mode", "manual"))
+	if not preparation.is_empty():
+		prepared_target = _find_vehicle_by_name(str(preparation.get("target_name", "")))
+		target_profile = _rendezvous_launch_profile(prepared_target)
+		if not bool(target_profile.get("valid", false)):
+			if status_label:
+				status_label.text = "RENDEZVOUS PREPARATION FAILED  •  %s" % str(target_profile.get("reason", "Target unavailable."))
+			return false
+		if launch_mode not in ["manual", "guided", "assisted"]:
+			if status_label:
+				status_label.text = "RENDEZVOUS PREPARATION FAILED  •  INVALID GUIDANCE MODE"
+			return false
 	var launch_cost := _launch_cost_for_design(design)
 	if career_enabled and funds < launch_cost:
 		if status_label:
 			status_label.text = "INSUFFICIENT FUNDS  •  NEED %.1f M CREDITS" % (launch_cost / 1000000.0)
-		return
+		return false
 	var new_name := "Vehicle %d" % (fleet_sims.size() + 1)
 	var vehicle := _create_vehicle(design, new_name)
+	if vehicle == null:
+		if status_label:
+			status_label.text = "VEHICLE COULD NOT BE CREATED"
+		return false
 	vehicle.sim_time = sim.sim_time
 	vehicle.launch_time = sim.sim_time
 	vehicle.time_warp = sim.time_warp
+	if not preparation.is_empty():
+		var body_name := str(target_profile.get("body_name", ""))
+		var surface_state := vehicle._surface_body_state(body_name)
+		if surface_state.is_empty() or not bool(surface_state.get("solid", false)):
+			vehicle.queue_free()
+			if status_label:
+				status_label.text = "RENDEZVOUS PREPARATION FAILED  •  NO SOLID LAUNCH SITE ON %s" % body_name.to_upper()
+			return false
+		if launch_mode == "assisted" and (
+			not vehicle.has_rcs_installed() or not vehicle.has_docking_port() or not (vehicle.has_rcs() or vehicle.has_docking_engine())
+			or not prepared_target.has_rcs_installed() or not prepared_target.has_docking_port()
+		):
+			vehicle.queue_free()
+			if status_label:
+				status_label.text = "ASSISTED ASSEMBLY REQUIRES DOCKING PORTS AND RCS ON BOTH CRAFT"
+			return false
+		var launch_normal := Vector2.UP
+		if sim.landed and sim.landed_body_name == body_name:
+			launch_normal = sim.landed_surface_normal.normalized()
+		vehicle.landed_body_name = body_name
+		vehicle.landed_surface_normal = launch_normal
+		vehicle.launch_pad_normal = launch_normal
+		vehicle.launch_pad_reference_time = sim.sim_time
+		vehicle._set_rocket_position_relative_to_body(surface_state, launch_normal * (float(surface_state.get("radius", 0.0)) + 0.5))
+		vehicle.velocity = Vector2(surface_state.get("velocity", Vector2.ZERO)) + Vector2(-launch_normal.y, launch_normal.x) * float(surface_state.get("radius", 0.0)) * float(surface_state.get("rotation_rate", 0.0))
+		launch_preparation = target_profile.duplicate(true)
+		launch_preparation["mode"] = launch_mode
+		var launch_window_wait := float(target_profile.get("launch_window_wait_s", 0.0))
+		launch_preparation["phase"] = "MANUAL" if launch_mode == "manual" else ("WAIT_WINDOW" if launch_window_wait > 1.0 else "ASCENT")
+		launch_preparation["launch_time"] = sim.sim_time + launch_window_wait
+		rendezvous_launch_preparations[new_name] = launch_preparation
+		if launch_mode in ["guided", "assisted"]:
+			if launch_window_wait > 1.0:
+				vehicle.status_message = "RENDEZVOUS WINDOW  •  LAUNCH IN %.1f MIN" % (launch_window_wait / 60.0)
+			else:
+				_engage_rendezvous_ascent(vehicle, launch_preparation)
 	if career_enabled:
 		funds -= launch_cost
 	_refresh_economy_display()
 	fleet_sims.append(vehicle)
 	_refresh_vehicle_selector()
 	_switch_vehicle(fleet_sims.size() - 1)
+	if not preparation.is_empty() and is_instance_valid(status_label):
+		var mode_text := "MANUAL" if launch_mode == "manual" else ("GUIDED INSERTION" if launch_mode == "guided" else "ASSISTED ASSEMBLY")
+		if str(launch_preparation.get("phase", "")) == "WAIT_WINDOW":
+			status_label.text = vehicle.status_message
+		else:
+			status_label.text = "RENDEZVOUS PREP  •  %s  •  %s  •  %.0f KM TARGET ORBIT" % [
+				mode_text,
+				str(target_profile.get("target_name", "")).to_upper(),
+				float(target_profile.get("target_altitude_m", 0.0)) / 1000.0
+			]
+	return true
 
 func _show_new_vehicle_dialog() -> void:
 	if not is_instance_valid(sim):
@@ -2559,8 +3664,8 @@ func _show_new_vehicle_dialog() -> void:
 				})
 	var window := Window.new()
 	window.title = "BUILD OR SELECT A VEHICLE"
-	window.size = Vector2i(500, 360)
-	window.min_size = Vector2i(420, 300)
+	window.size = Vector2i(560, 560)
+	window.min_size = Vector2i(440, 460)
 	window.transient = true
 	window.exclusive = true
 	add_child(window)
@@ -2583,12 +3688,69 @@ func _show_new_vehicle_dialog() -> void:
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	description.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	layout.add_child(description)
+	var target_heading := Label.new()
+	target_heading.text = "ORBITAL ASSEMBLY / RENDEZVOUS PREP"
+	target_heading.add_theme_color_override("font_color", Color(0.45, 0.78, 1))
+	layout.add_child(target_heading)
+	var target_selector := OptionButton.new()
+	target_selector.name = "RendezvousTargetSelector"
+	target_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	target_selector.add_item("Launch normally (no rendezvous target)")
+	target_selector.set_item_metadata(0, "")
+	for vehicle in fleet_sims:
+		if vehicle == sim or vehicle.is_debris or _is_docked_child(vehicle.vehicle_name):
+			continue
+		target_selector.add_item("Rendezvous with %s" % vehicle.vehicle_name)
+		target_selector.set_item_metadata(target_selector.item_count - 1, vehicle.vehicle_name)
+	layout.add_child(target_selector)
+	var launch_mode_selector := OptionButton.new()
+	launch_mode_selector.add_item("Manual launch and rendezvous")
+	launch_mode_selector.set_item_metadata(0, "manual")
+	launch_mode_selector.add_item("Guided insertion to target orbit")
+	launch_mode_selector.set_item_metadata(1, "guided")
+	launch_mode_selector.add_item("Assisted launch and automatic docking")
+	launch_mode_selector.set_item_metadata(2, "assisted")
+	launch_mode_selector.select(1)
+	layout.add_child(launch_mode_selector)
+	var rendezvous_summary := Label.new()
+	rendezvous_summary.name = "RendezvousLaunchSummary"
+	rendezvous_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rendezvous_summary.custom_minimum_size.y = 56
+	layout.add_child(rendezvous_summary)
+	var launch_preparation: Dictionary = {}
+	var refresh_rendezvous_summary := func() -> void:
+		launch_preparation.clear()
+		var target_name := str(target_selector.get_item_metadata(target_selector.selected))
+		launch_mode_selector.disabled = target_name.is_empty()
+		if target_name.is_empty():
+			rendezvous_summary.text = "Optional: match an existing spacecraft's stable orbit for modular assembly. Manual mode leaves all flight control to you."
+			return
+		var target := _find_vehicle_by_name(target_name)
+		var profile := _rendezvous_launch_profile(target)
+		if not bool(profile.get("valid", false)):
+			rendezvous_summary.text = str(profile.get("reason", "Rendezvous target is unavailable."))
+			return
+		profile["mode"] = str(launch_mode_selector.get_item_metadata(launch_mode_selector.selected))
+		launch_preparation.merge(profile, true)
+		var orbit_shape := "near-circular" if float(profile.get("target_eccentricity", 0.0)) < 0.02 else "elliptical; insertion targets its mean orbital altitude"
+		var window_text := "next approximate launch window in %.1f min (assumes a 6-minute ascent)" % (float(profile.get("launch_window_wait_s", 0.0)) / 60.0) if bool(profile.get("phase_locked_window", false)) else "no distinct overflight window; launch now and rendezvous assist will handle phase differences"
+		rendezvous_summary.text = "%s orbit around %s  •  target altitude %.0f km  •  period %.1f min\n%s. %s. Guided modes hold for the window, then insert into the target orbit; assisted assembly hands off to docking automation. Assisted assembly requires RCS and docking ports on both craft." % [
+			str(target_name).to_upper(),
+			str(profile.get("body_name", "")),
+			float(profile.get("target_altitude_m", 0.0)) / 1000.0,
+			float(profile.get("target_period_s", 0.0)) / 60.0,
+			orbit_shape,
+			window_text
+		]
+	target_selector.item_selected.connect(func(_index: int): refresh_rendezvous_summary.call())
+	launch_mode_selector.item_selected.connect(func(_index: int): refresh_rendezvous_summary.call())
+	refresh_rendezvous_summary.call()
 	var custom_button := Button.new()
 	custom_button.text = "BUILD A CUSTOM ROCKET"
 	custom_button.custom_minimum_size.y = 40
 	custom_button.pressed.connect(func():
 		window.queue_free()
-		_show_fleet_custom_builder()
+		_show_fleet_custom_builder(launch_preparation.duplicate(true))
 	)
 	layout.add_child(custom_button)
 	var launch_button := Button.new()
@@ -2604,8 +3766,8 @@ func _show_new_vehicle_dialog() -> void:
 			return
 		var selected: Dictionary = selector.get_item_metadata(selector.selected)
 		var selected_design: Dictionary = selected.get("design", {}).duplicate(true)
-		_launch_vehicle_design(selected_design)
-		window.queue_free()
+		if _launch_vehicle_design(selected_design, launch_preparation.duplicate(true)):
+			window.queue_free()
 	)
 	if not options.is_empty():
 		selector.select(0)
@@ -2615,7 +3777,7 @@ func _show_new_vehicle_dialog() -> void:
 	if is_inside_tree():
 		window.call_deferred("popup_centered")
 
-func _show_fleet_custom_builder() -> void:
+func _show_fleet_custom_builder(preparation: Dictionary = {}) -> void:
 	rocket_design = RocketDesign.create_blank()
 	var window := Window.new()
 	window.title = "CUSTOM VEHICLE WORKSHOP"
@@ -2648,10 +3810,10 @@ func _show_fleet_custom_builder() -> void:
 		var errors := RocketDesign.validation_errors(rocket_design)
 		if not errors.is_empty():
 			return
-		_launch_vehicle_design(rocket_design.duplicate(true))
-		if active_builder == builder:
-			active_builder = null
-		window.queue_free()
+		if _launch_vehicle_design(rocket_design.duplicate(true), preparation):
+			if active_builder == builder:
+				active_builder = null
+			window.queue_free()
 	)
 	builder.back_requested.connect(func():
 		if active_builder == builder:
@@ -2999,6 +4161,16 @@ func _rename_vehicle(vehicle_name: String, requested_name: String) -> bool:
 			link["parent_name"] = clean_name
 		if str(link.get("child_name", "")) == previous_name:
 			link["child_name"] = clean_name
+	var renamed_preparation: Dictionary = rendezvous_launch_preparations.get(previous_name, {})
+	if not renamed_preparation.is_empty():
+		rendezvous_launch_preparations.erase(previous_name)
+		renamed_preparation["target_name"] = clean_name if str(renamed_preparation.get("target_name", "")) == previous_name else str(renamed_preparation.get("target_name", ""))
+		rendezvous_launch_preparations[clean_name] = renamed_preparation
+	for preparation_vehicle in rendezvous_launch_preparations.keys():
+		var preparation: Dictionary = rendezvous_launch_preparations[preparation_vehicle]
+		if str(preparation.get("target_name", "")) == previous_name:
+			preparation["target_name"] = clean_name
+			rendezvous_launch_preparations[preparation_vehicle] = preparation
 	_refresh_vehicle_selector()
 	_sync_docked_vehicles()
 	if vehicle == sim and is_instance_valid(status_label):
@@ -3148,6 +4320,13 @@ func _decommission_vehicle(vehicle: SimulationView) -> bool:
 	elif index < active_vehicle_index:
 		active_vehicle_index -= 1
 	fleet_sims.remove_at(index)
+	rendezvous_launch_preparations.erase(vehicle.vehicle_name)
+	docking_assists.erase(vehicle.vehicle_name)
+	docking_assist_modes.erase(vehicle.vehicle_name)
+	for preparation_vehicle in rendezvous_launch_preparations.keys():
+		var preparation: Dictionary = rendezvous_launch_preparations[preparation_vehicle]
+		if str(preparation.get("target_name", "")) == vehicle.vehicle_name:
+			rendezvous_launch_preparations.erase(preparation_vehicle)
 	vehicle.queue_free()
 	active_vehicle_index = clampi(active_vehicle_index, 0, fleet_sims.size() - 1)
 	_refresh_vehicle_selector()
@@ -4042,6 +5221,7 @@ func _build_flight_hud() -> void:
 	_add_button(right, "BUILD / LAUNCH VEHICLE", _show_new_vehicle_dialog)
 	_add_button(right, "FLEET MANAGER", _show_fleet_management_panel)
 	_add_button(right, "DOCKING & FUEL", _show_docking_panel)
+	_add_button(right, "RENDEZVOUS / ASSEMBLY", _open_active_rendezvous_panel)
 	_add_button(right, "INDIVIDUAL TANK TRANSFER", _show_tank_transfer_panel)
 	telescope_button = Button.new()
 	telescope_button.text = "ACTIVATE TELESCOPE  [T]"
@@ -4701,7 +5881,13 @@ func _show_flight_computer() -> void:
 	planner.position = Vector2i(maxi(20, screen_size.x - planner.size.x - 24), 40)
 	planner.popup()
 
-func _show_docking_panel(selected_port_uid: String = "") -> void:
+func _open_active_rendezvous_panel() -> void:
+	if not is_instance_valid(sim):
+		return
+	var preparation: Dictionary = rendezvous_launch_preparations.get(sim.vehicle_name, {})
+	_show_docking_panel("", str(preparation.get("target_name", "")))
+
+func _show_docking_panel(selected_port_uid: String = "", preferred_target_name: String = "") -> void:
 	var window := Window.new()
 	window.title = "DOCKING AND FUEL TRANSFER"
 	window.size = Vector2i(500, 580)
@@ -4733,11 +5919,20 @@ func _show_docking_panel(selected_port_uid: String = "") -> void:
 	layout.add_child(target_label)
 	var target_selector := OptionButton.new()
 	target_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var preferred_target_index := 0
 	for vehicle in fleet_sims:
 		if vehicle.vehicle_name != parent_name:
 			target_selector.add_item(vehicle.vehicle_name)
 			target_selector.set_item_metadata(target_selector.item_count - 1, vehicle.vehicle_name)
+			if vehicle.vehicle_name == preferred_target_name:
+				preferred_target_index = target_selector.item_count - 1
+	if target_selector.item_count > 0:
+		target_selector.select(preferred_target_index)
 	layout.add_child(target_selector)
+	var relative_readout := Label.new()
+	relative_readout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	relative_readout.custom_minimum_size.y = 42
+	layout.add_child(relative_readout)
 	var status := Label.new()
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.custom_minimum_size.y = 72
@@ -4806,11 +6001,22 @@ func _show_docking_panel(selected_port_uid: String = "") -> void:
 		var target := _find_vehicle_by_name(target_name)
 		if target == null:
 			status.text = "The selected spacecraft is no longer available."
+			relative_readout.text = "Relative navigation unavailable."
 			dock_button.disabled = true
 			assist_button.disabled = true
 			undock_button.disabled = true
 			transfer_button.disabled = true
 			return
+		var line_of_sight: Vector2 = target.rocket_position - sim.rocket_position
+		var relative_velocity: Vector2 = target.velocity - sim.velocity
+		var closing_speed := -relative_velocity.dot(line_of_sight.normalized()) if line_of_sight.length_squared() > 0.000001 else 0.0
+		relative_readout.text = "RANGE %.2f km  •  CLOSING %+0.2f m/s  •  RELATIVE SPEED %.2f m/s\nTarget offset: X %+.2f km  •  Y %+.2f km" % [
+			line_of_sight.length() / 1000.0,
+			closing_speed,
+			relative_velocity.length(),
+			line_of_sight.x / 1000.0,
+			line_of_sight.y / 1000.0
+		]
 		var selected_pair := _available_docking_port_pair(sim, target, selected_port_uid, "", false)
 		var own_port: Dictionary = selected_pair.get("own", {})
 		var target_port: Dictionary = selected_pair.get("target", {})
@@ -4836,7 +6042,9 @@ func _show_docking_panel(selected_port_uid: String = "") -> void:
 		var engine_assist_ready: bool = sim.has_docking_engine()
 		var available_to_dock: bool = not connector_connected and assembly_operational and hardware_ready and ports_aligned and separation <= DOCKING_CAPTURE_DISTANCE and relative_speed <= DOCKING_CAPTURE_SPEED
 		var available_to_assist: bool = not connected_assembly and assembly_operational and hardware_ready and (rcs_assist_ready or engine_assist_ready) and _docking_assist_in_range(sim, target)
-		if connector_connected:
+		if sim.landed or target.landed:
+			status.text = "WAITING FOR ORBITAL RENDEZVOUS\nBoth spacecraft must be in space before docking assist can begin."
+		elif connector_connected:
 			status.text = "CONNECTED AT THIS PORT  •  %s\nUse UNDOCK to release this connector. Other connectors can keep the assembly joined." % target_name
 		elif connected_assembly:
 			status.text = "SAME CONNECTED ASSEMBLY  •  %s\nUnused docking ports can create another connection between modules." % target_name
@@ -4890,6 +6098,9 @@ func _show_docking_panel(selected_port_uid: String = "") -> void:
 		refresh_panel.call()
 	target_selector.item_selected.connect(target_changed)
 	fuel_direction.item_selected.connect(func(_index: int): refresh_panel.call())
+	if target_selector.item_count > 0:
+		refresh_fuel_direction.call(str(target_selector.get_item_metadata(target_selector.selected)))
+	refresh_panel.call()
 	dock_button.pressed.connect(func():
 		if sim.vehicle_name != parent_name:
 			refresh_panel.call()
@@ -4931,8 +6142,8 @@ func _show_docking_panel(selected_port_uid: String = "") -> void:
 		refresh_panel.call()
 	)
 	if target_selector.item_count > 0:
-		target_selector.select(0)
-		refresh_fuel_direction.call(str(target_selector.get_item_metadata(0)))
+		target_selector.select(preferred_target_index)
+		refresh_fuel_direction.call(str(target_selector.get_item_metadata(preferred_target_index)))
 	else:
 		fuel_direction.disabled = true
 	refresh_panel.call()
@@ -4956,6 +6167,7 @@ func _pause_simulation() -> void:
 
 func _confirm_menu() -> void:
 	_save_game(true)
+	_leave_network_session()
 	_build_menu()
 
 func _autosave_history_paths(slot: int) -> Array[String]:
@@ -5020,35 +6232,13 @@ func _write_save_file(path: String, data: Dictionary) -> bool:
 	return true
 
 func _save_game(automatic: bool) -> void:
+	if network_role == "client":
+		if is_instance_valid(status_label):
+			status_label.text = "GUESTS CANNOT SAVE THE HOST CAMPAIGN"
+		return
 	if not sim or fleet_sims.is_empty():
 		return
-	var data: Dictionary = sim.get_save_data()
-	var saved_vehicles: Array[Dictionary] = []
-	for vehicle in fleet_sims:
-		saved_vehicles.append({
-			"name": vehicle.vehicle_name,
-			"state": vehicle.get_save_data()
-		})
-	data["vehicles"] = saved_vehicles
-	data["active_vehicle_index"] = active_vehicle_index
-	data["docking_links"] = docking_links.duplicate(true)
-	data["docking_assists"] = docking_assists.duplicate(true)
-	data["docking_assist_modes"] = docking_assist_modes.duplicate(true)
-	data["realism"] = realism
-	data["world_scale"] = world_scale
-	data["game_mode"] = game_mode
-	data["career_enabled"] = career_enabled
-	data["slot"] = save_slot
-	data["save_version"] = 3
-	data["saved_at_unix"] = int(Time.get_unix_time_from_system())
-	data["save_name"] = str(sim.vehicle_name)
-	data["discovery_state"] = discovery_state.duplicate(true)
-	data["funds"] = funds
-	data["total_revenue_earned"] = total_revenue_earned
-	data["total_operating_costs"] = total_operating_costs
-	data["mission_state"] = mission_state.duplicate(true)
-	data["orbited_body_names"] = orbited_body_names.duplicate(true)
-
+	var data := _build_save_data()
 	var history_directory := "%s/history/slot_%02d" % [SAVE_DIR, save_slot]
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(history_directory))
 	var path := "%s/slot_%02d.json" % [SAVE_DIR, save_slot]
@@ -5084,6 +6274,38 @@ func _save_game(automatic: bool) -> void:
 		return
 	if status_label:
 		status_label.text = ("AUTOSAVED" if automatic else "SAVED") + "  •  SLOT %02d" % save_slot
+
+func _build_save_data() -> Dictionary:
+	if not is_instance_valid(sim) or fleet_sims.is_empty():
+		return {}
+	var data: Dictionary = sim.get_save_data()
+	var saved_vehicles: Array[Dictionary] = []
+	for vehicle in fleet_sims:
+		saved_vehicles.append({
+			"name": vehicle.vehicle_name,
+			"state": vehicle.get_save_data()
+		})
+	data["vehicles"] = saved_vehicles
+	data["active_vehicle_index"] = active_vehicle_index
+	data["docking_links"] = docking_links.duplicate(true)
+	data["docking_assists"] = docking_assists.duplicate(true)
+	data["docking_assist_modes"] = docking_assist_modes.duplicate(true)
+	data["rendezvous_launch_preparations"] = rendezvous_launch_preparations.duplicate(true)
+	data["realism"] = realism
+	data["world_scale"] = world_scale
+	data["game_mode"] = game_mode
+	data["career_enabled"] = career_enabled
+	data["slot"] = save_slot
+	data["save_version"] = 3
+	data["saved_at_unix"] = int(Time.get_unix_time_from_system())
+	data["save_name"] = str(sim.vehicle_name)
+	data["discovery_state"] = discovery_state.duplicate(true)
+	data["funds"] = funds
+	data["total_revenue_earned"] = total_revenue_earned
+	data["total_operating_costs"] = total_operating_costs
+	data["mission_state"] = mission_state.duplicate(true)
+	data["orbited_body_names"] = orbited_body_names.duplicate(true)
+	return data
 
 func _load_menu_path(slot: int, path: String) -> void:
 	save_slot = slot
@@ -5265,6 +6487,19 @@ func _load_game_from_path(path: String) -> void:
 	_update_docked_masses()
 	docking_assists.clear()
 	docking_assist_modes.clear()
+	rendezvous_launch_preparations.clear()
+	var saved_preparations: Variant = parsed.get("rendezvous_launch_preparations", {})
+	if saved_preparations is Dictionary:
+		for vehicle_name_variant in saved_preparations:
+			var vehicle_name := str(vehicle_name_variant)
+			var preparation_variant: Variant = saved_preparations[vehicle_name_variant]
+			if not preparation_variant is Dictionary:
+				continue
+			var preparation: Dictionary = preparation_variant.duplicate(true)
+			var mode_name := str(preparation.get("mode", ""))
+			if mode_name not in ["manual", "guided", "assisted"] or _find_vehicle_by_name(vehicle_name) == null or _find_vehicle_by_name(str(preparation.get("target_name", ""))) == null:
+				continue
+			rendezvous_launch_preparations[vehicle_name] = preparation
 	var saved_modes: Variant = parsed.get("docking_assist_modes", {})
 	if saved_modes is Dictionary:
 		docking_assist_modes = saved_modes.duplicate(true)
@@ -5275,7 +6510,7 @@ func _load_game_from_path(path: String) -> void:
 			var target_name := str(saved_assists[vehicle_name_variant])
 			var vehicle := _find_vehicle_by_name(vehicle_name)
 			var target := _find_vehicle_by_name(target_name)
-			if vehicle != null and target != null and not vehicle.landed and not vehicle.crashed and not target.landed and not target.crashed and not _is_vehicle_docked(vehicle_name) and not _is_vehicle_docked(target_name):
+			if vehicle != null and target != null and not vehicle.landed and not vehicle.crashed and not target.landed and not target.crashed and not _is_vehicle_docked(vehicle_name) and not _is_docked_child(target_name):
 				docking_assists[vehicle_name] = target_name
 				if not docking_assist_modes.has(vehicle_name):
 					docking_assist_modes[vehicle_name] = "automatic"

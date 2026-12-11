@@ -22,6 +22,9 @@ func _release_simulation(simulation: Variant) -> void:
 
 
 func _initialize() -> void:
+	if not _validate_missed_apoapsis_transition():
+		quit(1)
+		return
 	if not _validate_all_preset_leo_missions():
 		quit(1)
 		return
@@ -33,6 +36,39 @@ func _initialize() -> void:
 		return
 	print("LEO autopilot missions and 60-second stable-orbit checks passed with finite and infinite propellant.")
 	quit(0)
+
+
+func _validate_missed_apoapsis_transition() -> bool:
+	var simulation: Variant = SimulationView.new()
+	simulation.set_rocket_design(RocketAssembly.add_preset_hardware(RocketDesign.create_default()))
+	simulation.realism = "Realistic"
+	simulation.landed = false
+	simulation.autopilot_enabled = true
+	simulation.guidance_enabled = true
+	simulation.autopilot_target_altitude = 200000.0
+	simulation.autopilot_target_mode = "ORBIT"
+	simulation.autopilot_planet_index = -2
+	simulation.autopilot_phase = "COAST"
+	var earth_state: Dictionary = simulation._surface_body_state("Earth")
+	var radius: float = PlanetarySystem.EARTH_RADIUS + float(simulation.autopilot_target_altitude)
+	var circular_speed := FlightComputer.circular_orbit_speed(radius, PlanetarySystem.G * PlanetarySystem.EARTH_MASS)
+	simulation._set_rocket_position_relative_to_body(earth_state, Vector2(radius, 0.0))
+	simulation.velocity = Vector2(earth_state.get("velocity", Vector2.ZERO)) + Vector2(-20.0, circular_speed)
+	var orbit: Dictionary = FlightComputer.orbital_state(
+		Vector2(radius, 0.0),
+		Vector2(-20.0, circular_speed),
+		PlanetarySystem.G * PlanetarySystem.EARTH_MASS
+	)
+	if float(orbit.get("radial_speed", 0.0)) >= 0.0:
+		push_error("LEO missed-apoapsis regression did not start after apoapsis.")
+		_release_simulation(simulation)
+		return false
+	simulation._update_guidance(0.1)
+	var passed: bool = simulation.autopilot_phase == "CIRCULARISE"
+	if not passed:
+		push_error("LEO autopilot remained in COAST after passing apoapsis: phase=%s status=%s" % [simulation.autopilot_phase, simulation.status_message])
+	_release_simulation(simulation)
+	return passed
 
 
 func _validate_all_preset_leo_missions() -> bool:

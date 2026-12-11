@@ -16,6 +16,12 @@ func _initialize() -> void:
 		quit(1)
 		return
 	print("Body-agnostic check: catalogue orbits passed")
+	print("Body-agnostic check: validating apsis sampling")
+	_validate_target_apsis_step_resolution()
+	if test_failed:
+		quit(1)
+		return
+	print("Body-agnostic check: apsis sampling passed")
 	print("Body-agnostic check: starting Earth-to-Moon transfer")
 	_validate_earth_to_moon_transfer()
 	if test_failed:
@@ -123,6 +129,34 @@ func _validate_catalogue_orbits() -> void:
 			_expect(FlightComputer.target_body_name(satellite_id) == str(satellite.get("name", "")))
 			_expect(body_lookup.has(FlightComputer.target_body_name(satellite_id)), "Moon dropdown entry is not a simulated body")
 			_expect(str(satellite.get("host_name", "")) == host_name)
+	simulation.free()
+
+
+func _validate_target_apsis_step_resolution() -> void:
+	var simulation: Variant = SimulationView.new()
+	simulation.set_rocket_design(RocketDesign.create_default())
+	simulation.landed = false
+	var moon_state: Dictionary = simulation._surface_body_state("Moon")
+	var body_radius := float(moon_state.get("radius", 0.0))
+	var body_mu := FlightComputer.G * float(moon_state.get("mass", 0.0))
+	var safe_altitude := FlightComputer.minimum_safe_orbit_altitude("Moon", body_radius)
+	var target_altitude := safe_altitude + 20000.0
+	var periapsis_radius := body_radius + safe_altitude + 1000.0
+	var apoapsis_radius := body_radius + target_altitude + 100000.0
+	var semi_major_axis := (periapsis_radius + apoapsis_radius) * 0.5
+	var apoapsis_speed := sqrt(body_mu * (2.0 / apoapsis_radius - 1.0 / semi_major_axis))
+	simulation._set_rocket_position_relative_to_body(moon_state, Vector2(apoapsis_radius, 0.0))
+	simulation.velocity = Vector2(moon_state.get("velocity", Vector2.ZERO)) + Vector2(0.0, apoapsis_speed)
+	simulation.autopilot_enabled = true
+	simulation.autopilot_target_mode = "ORBIT"
+	simulation.autopilot_target_altitude = target_altitude
+	simulation.autopilot_planet_index = _target_index_for_body("Moon")
+	simulation.autopilot_phase = "COAST_TO_TARGET"
+	var orbit: Dictionary = FlightComputer.orbital_state(Vector2(apoapsis_radius, 0.0), Vector2(0.0, apoapsis_speed), body_mu)
+	_expect(bool(orbit.get("bound", false)), "Moon apsis-resolution case did not start in a bound orbit")
+	_expect(absf(apoapsis_radius - (body_radius + target_altitude)) > 5000.0, "Moon apsis-resolution case was too close to the target radius")
+	var step: float = simulation._adaptive_step_size()
+	_expect(step > 0.0 and step <= 0.05, "Moon autopilot timestep is too large to detect an apoapsis correction window: %.3f s" % step)
 	simulation.free()
 
 

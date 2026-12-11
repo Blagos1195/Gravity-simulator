@@ -1,0 +1,234 @@
+extends SceneTree
+
+const MainScene = preload("res://scenes/main.tscn")
+const TEST_PORT := 24567
+
+class MockEOSPlatform extends Node:
+	var platform_ready := false
+	var flags := 0
+	var last_result := "Success"
+
+	func is_ready() -> bool:
+		return platform_ready
+
+	func setup_eos_async(_credentials: Variant) -> bool:
+		platform_ready = true
+		return true
+
+
+class MockEOSAuth extends Node:
+	var signed_in := false
+	var epic_account := false
+	var portal_succeeds := true
+	var portal_attempts := 0
+	var anonymous_attempts := 0
+	var logout_attempts := 0
+	var display_name := "Test Pilot"
+	var last_result := "Success"
+	var epic_account_id := ""
+	var product_user_id := ""
+
+	func is_logged_in() -> bool:
+		return signed_in
+
+	func has_epic_account() -> bool:
+		return epic_account
+
+	func login_account_portal_async() -> bool:
+		portal_attempts += 1
+		signed_in = portal_succeeds
+		epic_account = portal_succeeds
+		epic_account_id = "test-epic-id" if portal_succeeds else ""
+		product_user_id = "test-product-user-id" if portal_succeeds else ""
+		last_result = "Success" if portal_succeeds else "UserCanceled"
+		return portal_succeeds
+
+	func login_anonymous_async(_display_name: String) -> bool:
+		anonymous_attempts += 1
+		return true
+
+	func logout_async() -> int:
+		logout_attempts += 1
+		signed_in = false
+		epic_account = false
+		epic_account_id = ""
+		product_user_id = ""
+		return 0
+
+
+class MockEOSMultiplayer extends Node:
+	var active := false
+
+	func is_active() -> bool:
+		return active
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _run() -> void:
+	var arguments := OS.get_cmdline_user_args()
+	var role := str(arguments[0]) if not arguments.is_empty() else "ui"
+	var main = MainScene.instantiate()
+	root.add_child(main)
+	await process_frame
+	main._show_multiplayer_dialog()
+	await process_frame
+	var multiplayer_window: Window
+	for child in main.get_children():
+		if child is Window and child.title == "EXPERIMENTAL MULTIPLAYER":
+			multiplayer_window = child
+			break
+	assert(multiplayer_window != null)
+	var option_buttons := multiplayer_window.find_children("*", "OptionButton", true, false)
+	assert(option_buttons.size() >= 2)
+	var transport_selector: OptionButton
+	for option_button in option_buttons:
+		var candidate := option_button as OptionButton
+		if candidate.item_count == 2 and candidate.get_item_text(0) == "LAN / private VPN":
+			transport_selector = candidate
+			break
+	assert(transport_selector != null)
+	transport_selector.select(1)
+	transport_selector.item_selected.emit(1)
+	var address_input: LineEdit = main.network_invite_code_field
+	assert(address_input != null)
+	assert(address_input.placeholder_text == "EOS lobby code (ask the host)")
+	transport_selector.select(0)
+	transport_selector.item_selected.emit(0)
+	assert(address_input.placeholder_text == "Host private LAN/VPN IPv4 address")
+	if not main._eos_services_available():
+		assert(not await main._ensure_eos_online_ready())
+		assert(main.network_dialog_status.text.begins_with("EOSG IS NOT INSTALLED."))
+		transport_selector.select(1)
+		transport_selector.item_selected.emit(1)
+		assert(main.network_eos_account_button.visible)
+		await _validate_eos_account_login(main)
+	multiplayer_window.queue_free()
+	await process_frame
+	assert(main._is_private_multiplayer_address("10.2.3.4"))
+	assert(main._is_private_multiplayer_address("172.31.0.5"))
+	assert(main._is_private_multiplayer_address("192.168.1.20"))
+	assert(main._is_private_multiplayer_address("100.100.2.3"))
+	assert(main._is_private_multiplayer_address("127.0.0.1"))
+	assert(not main._is_private_multiplayer_address("8.8.8.8"))
+	assert(not main._is_private_multiplayer_address("203.0.113.10"))
+	assert(not main._is_private_multiplayer_address("example.com"))
+	assert(main._is_valid_eos_lobby_id("sample-lobby-code"))
+	assert(not main._is_valid_eos_lobby_id(""))
+	assert(not main._is_valid_eos_lobby_id("x".repeat(129)))
+	assert(not main._is_valid_eos_lobby_id("invalid\nlobby"))
+	assert(not main._join_lan_session("8.8.8.8", TEST_PORT))
+	assert(not main._start_lan_host(TEST_PORT, "0.0.0.0"))
+	if role == "ui":
+		print("Multiplayer transport selector switches between EOS lobby codes and private LAN addresses.")
+	elif role == "host":
+		main._start_flight(false)
+		assert(main._start_lan_host(TEST_PORT))
+		var elapsed := 0.0
+		while elapsed < 8.0 and main.multiplayer.get_peers().is_empty():
+			await create_timer(0.05).timeout
+			elapsed += 0.05
+		assert(not main.multiplayer.get_peers().is_empty())
+		assert(main._network_peer_has_private_source(int(main.multiplayer.get_peers()[0])))
+		await create_timer(0.35).timeout
+		assert(not main.sim.thrust_key_down)
+		assert(is_instance_valid(main.network_approval_timer))
+		assert(is_equal_approx(main.network_approval_timer.wait_time, 30.0))
+		var approval_dialog: ConfirmationDialog
+		for child in main.get_children():
+			if child is ConfirmationDialog and child.title == "ALLOW PRIVATE-NETWORK GUEST?":
+				approval_dialog = child
+				break
+		assert(approval_dialog != null)
+		approval_dialog.confirmed.emit()
+		elapsed = 0.0
+		while elapsed < 8.0 and not main.sim.thrust_key_down:
+			await create_timer(0.05).timeout
+			elapsed += 0.05
+		assert(main.sim.thrust_key_down)
+		print("LAN host withheld control until approval, then applied the authorized guest command.")
+		await create_timer(2.0).timeout
+	elif role == "client":
+		assert(main._join_lan_session("127.0.0.1", TEST_PORT))
+		var elapsed := 0.0
+		while elapsed < 8.0 and main.multiplayer.multiplayer_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+			await create_timer(0.05).timeout
+			elapsed += 0.05
+		assert(main.multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED)
+		main.rpc_id(1, "_network_request_control", "engine_toggle", true)
+		elapsed = 0.0
+		while elapsed < 8.0 and (main.network_role != "client" or main.fleet_sims.is_empty()):
+			await create_timer(0.05).timeout
+			elapsed += 0.05
+		assert(main.network_role == "client")
+		assert(not main.fleet_sims.is_empty())
+		assert(main.sim != null)
+		main.rpc_id(1, "_network_request_control", "engine_toggle", true)
+		elapsed = 0.0
+		while elapsed < 3.0 and not main.sim.thrust_key_down:
+			await create_timer(0.05).timeout
+			elapsed += 0.05
+		assert(main.sim.thrust_key_down)
+		print("LAN guest joined, received the approved host flight, and controlled the host vehicle.")
+	else:
+		push_error("Pass `host` or `client` as the multiplayer test role.")
+		quit(1)
+		return
+	main._leave_network_session()
+	quit(0)
+
+
+func _validate_eos_account_login(main: Variant) -> void:
+	main.eos_credentials_factory = func(_values: Dictionary): return RefCounted.new()
+	var test_credentials := {
+		"eosg/credentials/product_id": "test-product-id",
+		"eosg/credentials/sandbox_id": "test-sandbox-id",
+		"eosg/credentials/deployment_id": "test-deployment-id",
+		"eosg/credentials/client_id": "test-client-id",
+		"eosg/credentials/client_secret": "test-client-secret"
+	}
+	var previous_credentials: Dictionary = {}
+	for setting_name in test_credentials:
+		previous_credentials[setting_name] = ProjectSettings.get_setting(setting_name, "")
+		ProjectSettings.set_setting(setting_name, test_credentials[setting_name])
+	var platform := MockEOSPlatform.new()
+	var auth := MockEOSAuth.new()
+	var eos_multiplayer := MockEOSMultiplayer.new()
+	platform.name = "HPlatform"
+	auth.name = "HAuth"
+	eos_multiplayer.name = "HMultiplayer"
+	root.add_child(platform)
+	root.add_child(auth)
+	root.add_child(eos_multiplayer)
+	assert(await main._ensure_eos_online_ready())
+	assert(auth.is_logged_in() and auth.has_epic_account())
+	assert(auth.portal_attempts == 1)
+	assert(auth.anonymous_attempts == 0)
+	assert(main.network_eos_account_button.text == "EPIC ACCOUNT: Test Pilot")
+	assert(main.network_dialog_status.text.begins_with("SIGNED IN WITH EPIC"))
+	if OS.get_name() == "Windows":
+		assert((platform.flags & 64) != 0)
+	auth.signed_in = true
+	auth.epic_account = false
+	auth.epic_account_id = ""
+	auth.product_user_id = "device-user-id"
+	assert(await main._ensure_eos_online_ready())
+	assert(auth.logout_attempts == 1)
+	assert(auth.portal_attempts == 2)
+	auth.signed_in = false
+	auth.epic_account = false
+	auth.epic_account_id = ""
+	auth.product_user_id = ""
+	auth.portal_succeeds = false
+	assert(not await main._ensure_eos_online_ready())
+	assert(auth.anonymous_attempts == 0)
+	assert(main.network_dialog_status.text.contains("EPIC ACCOUNT SIGN-IN FAILED"))
+	root.remove_child(eos_multiplayer)
+	root.remove_child(auth)
+	root.remove_child(platform)
+	eos_multiplayer.free()
+	auth.free()
+	platform.free()
+	for setting_name in previous_credentials:
+		ProjectSettings.set_setting(setting_name, previous_credentials[setting_name])

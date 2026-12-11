@@ -104,6 +104,69 @@ func _run() -> void:
 	var target_orbit := FlightComputer.orbital_state(target_state.relative_position, rendezvous_target.velocity - Vector2(target_state.velocity), FlightComputer.G * float(target_state.mass))
 	assert(bool(rendezvous_orbit.get("bound", false)))
 	assert(bool(target_orbit.get("bound", false)))
+	var launch_profile: Dictionary = main._rendezvous_launch_profile(rendezvous_target)
+	assert(bool(launch_profile.get("valid", false)))
+	assert(str(launch_profile.get("body_name", "")) == "Earth")
+	assert(absf(float(launch_profile.get("target_altitude_m", 0.0)) - 200000.0) < 5.0)
+	assert(float(launch_profile.get("target_period_s", 0.0)) > 0.0)
+	assert(bool(launch_profile.get("phase_locked_window", false)))
+	assert(float(launch_profile.get("launch_window_wait_s", 0.0)) > 0.0)
+	main._show_new_vehicle_dialog()
+	await process_frame
+	var launch_window: Window
+	for child in main.get_children():
+		if child is Window and child.title == "BUILD OR SELECT A VEHICLE":
+			launch_window = child
+			break
+	assert(launch_window != null)
+	var rendezvous_target_selector := launch_window.find_child("RendezvousTargetSelector", true, false) as OptionButton
+	var rendezvous_summary := launch_window.find_child("RendezvousLaunchSummary", true, false) as Label
+	assert(rendezvous_target_selector != null)
+	assert(rendezvous_summary != null)
+	assert(rendezvous_target_selector.item_count >= 1)
+	assert(str(rendezvous_target_selector.get_item_metadata(1)) == rendezvous_target.vehicle_name)
+	rendezvous_target_selector.select(1)
+	rendezvous_target_selector.item_selected.emit(1)
+	assert(rendezvous_summary.text.contains("RENDEZVOUS TARGET"))
+	assert(rendezvous_summary.text.contains("launch window"))
+	launch_window.queue_free()
+	await process_frame
+	var module_design := RocketAssembly.add_preset_hardware(RocketDesign.create_default())
+	assert(main._launch_vehicle_design(module_design, {"target_name": "Rendezvous Target", "mode": "manual"}))
+	assert(main.sim.landed)
+	assert(main.sim.landed_body_name == "Earth")
+	assert(not main.sim.autopilot_enabled)
+	assert(main._launch_vehicle_design(module_design, {"target_name": "Rendezvous Target", "mode": "guided"}))
+	assert(not main.sim.autopilot_enabled)
+	assert(str(main.rendezvous_launch_preparations[main.sim.vehicle_name].get("phase", "")) == "WAIT_WINDOW")
+	var guided_preparation: Dictionary = main.rendezvous_launch_preparations[main.sim.vehicle_name]
+	guided_preparation["launch_time"] = main.sim.sim_time
+	main.rendezvous_launch_preparations[main.sim.vehicle_name] = guided_preparation
+	main._update_rendezvous_launch_preparations()
+	assert(main.sim.autopilot_enabled)
+	assert(main.sim.autopilot_phase == "ASCENT")
+	assert(absf(main.sim.autopilot_target_altitude - 200000.0) < 5.0)
+	assert(main._launch_vehicle_design(module_design, {"target_name": "Rendezvous Target", "mode": "assisted"}))
+	assert(not main.sim.autopilot_enabled)
+	var assisted_preparation: Dictionary = main.rendezvous_launch_preparations[main.sim.vehicle_name]
+	assisted_preparation["launch_time"] = main.sim.sim_time
+	main.rendezvous_launch_preparations[main.sim.vehicle_name] = assisted_preparation
+	main._update_rendezvous_launch_preparations()
+	assert(main.sim.autopilot_enabled)
+	assert(main.rendezvous_launch_preparations.has(main.sim.vehicle_name))
+	var assisted_vehicle = main.sim
+	var assisted_body: Dictionary = assisted_vehicle._surface_body_state("Earth")
+	var target_relative_position: Vector2 = target_state.relative_position.rotated(0.02)
+	var target_mu := FlightComputer.G * float(assisted_body.get("mass", 0.0))
+	var target_tangent := Vector2(-target_relative_position.y, target_relative_position.x).normalized()
+	assisted_vehicle._set_rocket_position_relative_to_body(assisted_body, target_relative_position)
+	assisted_vehicle.velocity = Vector2(assisted_body.get("velocity", Vector2.ZERO)) + target_tangent * FlightComputer.circular_orbit_speed(target_relative_position.length(), target_mu)
+	assisted_vehicle.landed = false
+	assisted_vehicle.autopilot_complete = true
+	main._update_rendezvous_launch_preparations()
+	assert(not assisted_vehicle.autopilot_enabled)
+	assert(str(main.docking_assists.get(assisted_vehicle.vehicle_name, "")) == rendezvous_target.vehicle_name)
+	assert(str(main.rendezvous_launch_preparations[assisted_vehicle.vehicle_name].get("phase", "")) == "ASSISTING")
 	main.free()
 	await process_frame
 	print("Main menu, flight HUD and live vehicle runtime smoke tests passed.")

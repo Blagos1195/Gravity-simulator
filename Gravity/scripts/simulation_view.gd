@@ -118,6 +118,7 @@ var resource_inventory_external := false
 var docked_rcs_propellant: Dictionary = {}
 var discarded_stage_mass := 0.0
 var discarded_propellant_mass := 0.0
+var remote_rotation_input := 0.0
 var throttle := 0.0
 var gimbal_angle := 0.0
 var guidance_enabled := false
@@ -1498,6 +1499,9 @@ func _physics_step(dt: float) -> void:
 	elif not autopilot_enabled:
 		rcs_rotation_input = 0.0
 		rcs_rotation_scale = 0.0
+	if not autopilot_enabled and absf(remote_rotation_input) > 0.001:
+		rcs_rotation_input = clampf(rcs_rotation_input + remote_rotation_input, -1.0, 1.0)
+		rcs_rotation_scale = 1.0
 	var initial_rcs_mass_properties := _vehicle_mass_properties()
 	var rcs_profile := _rcs_force_profile(rcs_translation_input, rcs_rotation_input, Vector2(initial_rcs_mass_properties.center_of_mass))
 	var rcs_control_scale := clampf(rcs_rotation_scale, 0.0, 1.0) if absf(rcs_rotation_input) > 0.001 else 1.0
@@ -1713,12 +1717,20 @@ func _adaptive_step_size() -> float:
 	var altitude: float = maxf(0.0, float(body.distance) - float(body.radius))
 	var gravity: float = G * float(body.mass) / (radius * radius)
 	var coast_to_target := autopilot_enabled and autopilot_phase == "COAST_TO_TARGET"
-	var near_target_apsis := coast_to_target and absf(radius - (float(body.radius) + autopilot_target_altitude)) <= 5000.0
+	var near_target_radius := coast_to_target and absf(radius - (float(body.radius) + autopilot_target_altitude)) <= 5000.0
 	var orbital_step_factor := 0.012 if coast_to_target else 0.002
 	var orbital_limit: float = orbital_step_factor * sqrt(radius / maxf(0.001, gravity))
 	var relative_position: Vector2 = body.relative_position
 	var relative_velocity: Vector2 = velocity - Vector2(body.velocity)
 	var local_orbit: Dictionary = FlightComputer.orbital_state(relative_position, relative_velocity, G * float(body.mass))
+	var near_orbit_apsis := false
+	if coast_to_target and bool(local_orbit.get("bound", false)):
+		var radial_speed := float(local_orbit.get("radial_speed", INF))
+		var tangential_speed_squared := maxf(0.0, relative_velocity.length_squared() - radial_speed * radial_speed)
+		var radial_acceleration := absf(tangential_speed_squared / radius - gravity)
+		var target_radial_speed_tolerance := maxf(0.1, minf(0.5, sqrt(G * float(body.mass) / maxf(1.0, float(body.radius) + autopilot_target_altitude)) * 0.0001))
+		var apsis_step_speed_window := radial_acceleration * 10.0 + target_radial_speed_tolerance
+		near_orbit_apsis = radial_acceleration * 10.0 > target_radial_speed_tolerance and absf(radial_speed) <= apsis_step_speed_window
 	var speed: float = relative_velocity.length()
 	var deep_space: bool = altitude > 1.0e8
 	var atmosphere_height: float = PlanetarySystem.planetary_atmosphere_height(str(body.get("name", "Earth")))
@@ -1735,7 +1747,7 @@ func _adaptive_step_size() -> float:
 			maximum_step = minf(maximum_step, 0.5)
 			travel_distance_limit = minf(travel_distance_limit, maxf(1000.0, radius * 0.002))
 	if coast_to_target:
-		maximum_step = minf(maximum_step, 0.5 if near_target_apsis else 10.0)
+		maximum_step = minf(maximum_step, 0.05 if near_orbit_apsis else (0.5 if near_target_radius else 10.0))
 	if deep_space:
 		travel_distance_limit = maxf(50000000.0, radius * 0.01)
 	var travel_limit: float = travel_distance_limit / maxf(100.0, speed)
@@ -2322,6 +2334,7 @@ func _fail_autopilot(reason: String) -> void:
 	thrust_key_down = false
 	rcs_rotation_input = 0.0
 	rcs_rotation_scale = 0.0
+	remote_rotation_input = 0.0
 	status_message = "AUTOPILOT FAILED  •  %s" % reason
 
 func _begin_arrival_capture(target_state: Dictionary) -> void:
@@ -3115,7 +3128,7 @@ func _update_guidance(dt: float) -> void:
 				thrust_key_down = false
 				var coast_radial_speed: float = float(orbit.get("radial_speed", 0.0))
 				var coast_speed_tolerance := maxf(0.1, minf(10.0, target_orbit_speed * 0.01))
-				if absf(coast_radial_speed) <= coast_speed_tolerance and altitude > minimum_safe_altitude:
+				if coast_radial_speed <= coast_speed_tolerance and altitude > minimum_safe_altitude:
 					autopilot_phase = "CIRCULARISE"
 			"COAST_TO_TARGET":
 				status_message = "AUTOPILOT  •  COASTING TO TARGET ORBIT"
