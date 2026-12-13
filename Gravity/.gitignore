@@ -2,3 +2,4 @@
 .export/
 *.tmp
 *.bak
+node_modules/
