@@ -1,0 +1,93 @@
+name: Multiplayer foundation checks
+
+on:
+  push:
+    branches:
+      - feature/eos-multiplayer-foundation
+    paths:
+      - "Gravity/**"
+      - ".github/workflows/multiplayer-foundation.yml"
+  pull_request:
+    paths:
+      - "Gravity/**"
+      - ".github/workflows/multiplayer-foundation.yml"
+
+jobs:
+  cloudflare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate Worker JavaScript
+        run: node --check Gravity/cloud/worker/src/index.js
+      - name: Validate D1 migration
+        run: |
+          python3 - <<'PY'
+          import sqlite3
+          from pathlib import Path
+
+          connection = sqlite3.connect(":memory:")
+          connection.execute("PRAGMA foreign_keys = ON")
+          migration = Path("Gravity/cloud/worker/migrations/0001_initial.sql").read_text()
+          connection.executescript(migration)
+          expected = {
+              "users",
+              "account_storage",
+              "sessions",
+              "saves",
+              "save_versions",
+              "rate_limits",
+              "multiplayer_tickets",
+          }
+          actual = {
+              row[0]
+              for row in connection.execute(
+                  "SELECT name FROM sqlite_master WHERE type = 'table'"
+              )
+          }
+          missing = expected - actual
+          if missing:
+              raise SystemExit(f"Missing D1 tables: {sorted(missing)}")
+          print(f"Validated D1 schema with {len(expected)} required tables.")
+          PY
+
+  godot:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.7.0
+          use-dotnet: false
+          include-templates: false
+      - name: Import and parse project
+        run: |
+          output="$(godot --headless --path Gravity --editor --quit 2>&1)" || { echo "$output"; exit 1; }
+          echo "$output"
+          if echo "$output" | grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script|ERROR:'; then
+            exit 1
+          fi
+      - name: Run focused compile and multiplayer tests
+        run: |
+          run_check() {
+            output_file="$(mktemp)"
+            set +e
+            godot --headless --path Gravity --script "res://tests/$1.gd" --quit-after 120 2>&1 | tee "$output_file"
+            status=${PIPESTATUS[0]}
+            set -e
+            if [ "$status" -ne 0 ] || grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script|ERROR:' "$output_file"; then
+              rm -f "$output_file"
+              exit 1
+            fi
+            rm -f "$output_file"
+          }
+          run_check compile_simulation_view
+          run_check multiplayer_session_test
+          run_check network_interpolation_test
+          run_check main_runtime_smoke_test

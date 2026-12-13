@@ -25,6 +25,7 @@ config/windows_native_icon="res://icon.ico"
 
 [autoload]
 
+GravityAccounts="*res://scripts/gravity_account_manager.gd"
 EOSGRuntime="*uid://7saywdx0ipep"
 HPlatform="*uid://yl2muvqrdiud"
 HAuth="*uid://786t1jiowvvg"
@@ -35,6 +36,7 @@ HLeaderboards="*uid://b06khhf20mplm"
 HLobbies="*uid://6iqvm33q0tb1"
 HP2P="*uid://u6ae5fpm6l8q"
 HSessions="*uid://bieh2rxxahuu2"
+GravityEOSMultiplayer="*res://scripts/eos_multiplayer_adapter.gd"
 
 [display]
 
@@ -67,3 +69,7 @@ credentials/encryption_key=""
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 environment/defaults/default_clear_color=Color(0.012, 0.018, 0.035, 1)
+
+[gravity]
+
+online/api_base_url=""

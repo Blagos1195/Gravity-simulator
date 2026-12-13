@@ -22,8 +22,9 @@ class MockEOSAuth extends Node:
 	var portal_succeeds := true
 	var portal_attempts := 0
 	var anonymous_attempts := 0
+	var anonymous_succeeds := true
 	var logout_attempts := 0
-	var display_name := "Test Pilot"
+	var display_name := ""
 	var last_result := "Success"
 	var epic_account_id := ""
 	var product_user_id := ""
@@ -43,8 +44,13 @@ class MockEOSAuth extends Node:
 		last_result = "Success" if portal_succeeds else "UserCanceled"
 		return portal_succeeds
 
-	func login_anonymous_async(_display_name: String) -> bool:
+	func login_anonymous_async(p_display_name: String) -> bool:
 		anonymous_attempts += 1
+		if not anonymous_succeeds:
+			return false
+		display_name = p_display_name
+		signed_in = true
+		product_user_id = "test-device-product-user-id"
 		return true
 
 	func logout_async() -> int:
@@ -98,6 +104,9 @@ func _run() -> void:
 	transport_selector.item_selected.emit(0)
 	assert(address_input.placeholder_text == "Host private LAN/VPN IPv4 address")
 	if not main._eos_services_available():
+		var account_manager := root.get_node("GravityAccounts")
+		account_manager.set("access_token", "test-account-token")
+		account_manager.set("current_user", {"id": "test-gravity-user", "username": "Test Pilot"})
 		assert(not await main._ensure_eos_online_ready())
 		assert(main.network_dialog_status.text.begins_with("EOSG IS NOT INSTALLED."))
 		transport_selector.select(1)
@@ -181,6 +190,11 @@ func _run() -> void:
 
 func _validate_eos_account_login(main: Variant) -> void:
 	main.eos_credentials_factory = func(_values: Dictionary): return RefCounted.new()
+	var account_manager := root.get_node("GravityAccounts")
+	var previous_user: Dictionary = account_manager.get("current_user").duplicate(true)
+	var previous_token := str(account_manager.get("access_token"))
+	account_manager.set("access_token", "test-account-token")
+	account_manager.set("current_user", {"id": "test-gravity-user", "username": "Test Pilot"})
 	var test_credentials := {
 		"eosg/credentials/product_id": "test-product-id",
 		"eosg/credentials/sandbox_id": "test-sandbox-id",
@@ -194,41 +208,31 @@ func _validate_eos_account_login(main: Variant) -> void:
 		ProjectSettings.set_setting(setting_name, test_credentials[setting_name])
 	var platform := MockEOSPlatform.new()
 	var auth := MockEOSAuth.new()
-	var eos_multiplayer := MockEOSMultiplayer.new()
 	platform.name = "HPlatform"
 	auth.name = "HAuth"
-	eos_multiplayer.name = "HMultiplayer"
 	root.add_child(platform)
 	root.add_child(auth)
-	root.add_child(eos_multiplayer)
 	assert(await main._ensure_eos_online_ready())
-	assert(auth.is_logged_in() and auth.has_epic_account())
-	assert(auth.portal_attempts == 1)
-	assert(auth.anonymous_attempts == 0)
-	assert(main.network_eos_account_button.text == "EPIC ACCOUNT: Test Pilot")
-	assert(main.network_dialog_status.text.begins_with("SIGNED IN WITH EPIC"))
-	if OS.get_name() == "Windows":
-		assert((platform.flags & 64) != 0)
-	auth.signed_in = true
-	auth.epic_account = false
-	auth.epic_account_id = ""
-	auth.product_user_id = "device-user-id"
+	assert(auth.anonymous_attempts == 1)
+	assert(auth.portal_attempts == 0)
+	assert(auth.epic_account_id.is_empty())
+	assert(not auth.product_user_id.is_empty())
+	assert(main.network_eos_account_button.text == "GRAVITY ACCOUNT: Test Pilot")
+	assert(main.network_dialog_status.text.begins_with("GRAVITY ACCOUNT VERIFIED"))
+	account_manager.set("current_user", {"id": "test-gravity-user", "username": "Second Pilot"})
 	assert(await main._ensure_eos_online_ready())
 	assert(auth.logout_attempts == 1)
-	assert(auth.portal_attempts == 2)
-	auth.signed_in = false
-	auth.epic_account = false
-	auth.epic_account_id = ""
+	assert(auth.anonymous_attempts == 2)
 	auth.product_user_id = ""
-	auth.portal_succeeds = false
+	auth.display_name = ""
+	auth.anonymous_succeeds = false
 	assert(not await main._ensure_eos_online_ready())
-	assert(auth.anonymous_attempts == 0)
-	assert(main.network_dialog_status.text.contains("EPIC ACCOUNT SIGN-IN FAILED"))
-	root.remove_child(eos_multiplayer)
+	assert(main.network_dialog_status.text.contains("EOS DEVICE SIGN-IN FAILED"))
 	root.remove_child(auth)
 	root.remove_child(platform)
-	eos_multiplayer.free()
 	auth.free()
 	platform.free()
+	account_manager.set("current_user", previous_user)
+	account_manager.set("access_token", previous_token)
 	for setting_name in previous_credentials:
 		ProjectSettings.set_setting(setting_name, previous_credentials[setting_name])

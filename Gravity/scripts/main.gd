@@ -1,6 +1,7 @@
 extends Control
 
 const SimulationView = preload("res://scripts/simulation_view.gd")
+const NetworkInterpolation = preload("res://scripts/network_interpolation.gd")
 const GravityTheme = preload("res://scripts/ui_theme.gd")
 const ModuleGraph = preload("res://scripts/module_graph.gd")
 const StagingSystem = preload("res://scripts/staging_system.gd")
@@ -44,6 +45,9 @@ var network_operation_in_progress := false
 var eos_platform_ready := false
 var eos_credentials_factory: Callable
 var network_snapshot_elapsed := 0.0
+var network_state_sequence := 0
+var network_last_state_sequence := -1
+var network_interpolation := NetworkInterpolation.new()
 var network_roster_signature := ""
 var network_authorized_peer_id := 0
 var network_pending_peer_id := 0
@@ -52,6 +56,8 @@ var network_approval_dialog: ConfirmationDialog
 var network_control_window_start_msec := 0
 var network_control_request_count := 0
 var network_rotation_controls: Dictionary = {}
+var network_peer_accounts: Dictionary = {}
+var network_authenticating_peer_ids: Dictionary = {}
 var realism := "Realistic"
 var world_scale := "Compressed"
 var game_mode := "Sandbox"
@@ -230,6 +236,7 @@ func _process(delta: float) -> void:
 	_fit_windows_to_screen()
 	if mode == "flight":
 		if network_role == "client":
+			_update_network_interpolation()
 			return
 		_advance_fleet(delta)
 		autosave_elapsed += delta
@@ -314,6 +321,11 @@ func _prepare_network_session(role: String, transport: String) -> void:
 	network_authorized_peer_id = 0
 	network_pending_peer_id = 0
 	network_rotation_controls.clear()
+	network_peer_accounts.clear()
+	network_authenticating_peer_ids.clear()
+	network_state_sequence = 0
+	network_last_state_sequence = -1
+	network_interpolation.reset()
 	if not multiplayer.peer_connected.is_connected(_on_network_peer_connected):
 		multiplayer.peer_connected.connect(_on_network_peer_connected)
 	if not multiplayer.peer_disconnected.is_connected(_on_network_peer_disconnected):
@@ -340,7 +352,7 @@ func _eos_auth_service() -> Node:
 	return get_node_or_null("/root/HAuth")
 
 func _eos_multiplayer_service() -> Node:
-	return get_node_or_null("/root/HMultiplayer")
+	return get_node_or_null("/root/GravityEOSMultiplayer")
 
 func _eos_services_available() -> bool:
 	return (
@@ -351,29 +363,23 @@ func _eos_services_available() -> bool:
 func _refresh_eos_account_button() -> void:
 	if not is_instance_valid(network_eos_account_button):
 		return
-	var auth := _eos_auth_service()
-	var signed_in := (
-		auth != null
-		and not str(auth.get("epic_account_id")).is_empty()
-		and not str(auth.get("product_user_id")).is_empty()
-	)
-	if signed_in:
-		var display_name := str(auth.get("display_name")).strip_edges()
-		network_eos_account_button.text = "EPIC ACCOUNT: %s" % display_name if not display_name.is_empty() else "EPIC ACCOUNT SIGNED IN"
-		network_eos_account_button.disabled = true
+	var account_manager := get_node_or_null("/root/GravityAccounts")
+	if account_manager != null and account_manager.call("is_signed_in"):
+		var user: Dictionary = account_manager.get("current_user")
+		network_eos_account_button.text = "GRAVITY ACCOUNT: %s" % str(user.get("username", "SIGNED IN"))
+		network_eos_account_button.disabled = false
 	else:
-		network_eos_account_button.text = "SIGN IN / CREATE EPIC ACCOUNT"
+		network_eos_account_button.text = "SIGN IN / CREATE GRAVITY ACCOUNT"
 		network_eos_account_button.disabled = false
 
 func _sign_in_to_eos() -> void:
-	if network_operation_in_progress:
-		return
-	network_operation_in_progress = true
-	await _ensure_eos_online_ready()
-	network_operation_in_progress = false
-	_refresh_eos_account_button()
+	_show_gravity_account_dialog()
 
 func _ensure_eos_online_ready() -> bool:
+	var account_manager := get_node_or_null("/root/GravityAccounts")
+	if account_manager == null or not bool(account_manager.call("is_signed_in")):
+		_set_network_status("SIGN IN TO A GRAVITY ACCOUNT BEFORE USING EOS INTERNET PLAY.")
+		return false
 	if not _eos_services_available():
 		_set_network_status("EOSG IS NOT INSTALLED. ENABLE IT IN PROJECT SETTINGS > PLUGINS.")
 		return false
@@ -390,30 +396,118 @@ func _ensure_eos_online_ready() -> bool:
 			_set_network_status("EOS PLATFORM SETUP FAILED. CHECK THE EOSG LOG AND CREDENTIALS.")
 			return false
 		eos_platform_ready = true
+	var account: Dictionary = account_manager.get("current_user")
+	var display_name := str(account.get("username", "")).strip_edges()
+	if display_name.is_empty():
+		_set_network_status("YOUR GRAVITY ACCOUNT HAS NO VALID USERNAME.")
+		return false
 	var product_user_id := str(auth.get("product_user_id"))
-	var epic_account_id := str(auth.get("epic_account_id"))
-	if not product_user_id.is_empty() and epic_account_id.is_empty():
-		var eos_multiplayer := _eos_multiplayer_service()
-		if eos_multiplayer != null and eos_multiplayer.has_method("is_active") and bool(eos_multiplayer.call("is_active")):
-			_set_network_status("LEAVE YOUR CURRENT EOS SESSION BEFORE SWITCHING TO AN EPIC ACCOUNT.")
-			return false
-		var logout_result := int(await auth.call("logout_async"))
-		if logout_result != 0:
-			_set_network_status("COULD NOT CLEAR THE DEVICE-ONLY EOS SIGN-IN. CHECK THE EOSG LOG.")
-			return false
-	if str(auth.get("epic_account_id")).is_empty():
-		_set_network_status("OPENING EPIC ACCOUNT PORTAL. SIGN IN OR CHOOSE CREATE ACCOUNT TO PLAY ONLINE.")
-		var login_succeeded := bool(await auth.call("login_account_portal_async"))
+	var current_display_name := str(auth.get("display_name"))
+	if product_user_id.is_empty() or current_display_name != display_name:
+		if not product_user_id.is_empty():
+			var eos_multiplayer := _eos_multiplayer_service()
+			if eos_multiplayer != null and bool(eos_multiplayer.call("is_active")):
+				_set_network_status("LEAVE YOUR EOS SESSION BEFORE SWITCHING GRAVITY ACCOUNTS.")
+				return false
+			var logout_result: Variant = await auth.call("logout_async")
+			if logout_result is int and logout_result != 0:
+				_set_network_status("COULD NOT SWITCH THE EOS DEVICE SESSION. CHECK THE EOSG LOG.")
+				return false
+		_set_network_status("CONNECTING TO EOS USING YOUR GRAVITY ACCOUNT NAME ...")
+		var login_succeeded := bool(await auth.call("login_anonymous_async", display_name))
 		if not login_succeeded:
-			_set_network_status("EPIC ACCOUNT SIGN-IN FAILED. CHECK THE EOSG LOG.")
+			_set_network_status("EOS DEVICE SIGN-IN FAILED. CHECK THE EOSG LOG.")
 			return false
-	if str(auth.get("epic_account_id")).is_empty() or str(auth.get("product_user_id")).is_empty():
-		_set_network_status("ONLINE PLAY REQUIRES AN EPIC ACCOUNT. SIGN IN THROUGH THE EPIC ACCOUNT PORTAL.")
+	if str(auth.get("product_user_id")).is_empty():
+		_set_network_status("EOS DID NOT RETURN A PRODUCT USER ID.")
 		return false
 	_refresh_eos_account_button()
-	var display_name := str(auth.get("display_name")).strip_edges()
-	_set_network_status("SIGNED IN WITH EPIC%s." % (" AS " + display_name if not display_name.is_empty() else ""))
+	_set_network_status("GRAVITY ACCOUNT VERIFIED. EOS DEVICE IDENTITY READY AS %s." % display_name)
 	return true
+
+func _show_gravity_account_dialog() -> void:
+	var manager := get_node_or_null("/root/GravityAccounts")
+	if manager == null:
+		_set_network_status("GRAVITY ACCOUNT SERVICE IS NOT AVAILABLE.")
+		return
+	var window := Window.new()
+	window.title = "GRAVITY ACCOUNT"
+	window.size = Vector2i(480, 390)
+	window.min_size = Vector2i(400, 340)
+	window.transient = true
+	window.exclusive = true
+	window.close_requested.connect(window.queue_free)
+	add_child(window)
+	var layout := VBoxContainer.new()
+	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layout.add_theme_constant_override("separation", 10)
+	layout.add_theme_constant_override("margin_left", 18)
+	layout.add_theme_constant_override("margin_right", 18)
+	layout.add_theme_constant_override("margin_top", 16)
+	layout.add_theme_constant_override("margin_bottom", 16)
+	window.add_child(layout)
+	var description := Label.new()
+	description.text = "Use one Gravity account for multiplayer and cloud saves across your computers. Epic account sign-in is not required."
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	layout.add_child(description)
+	var username := LineEdit.new()
+	username.placeholder_text = "Username"
+	username.max_length = 20
+	layout.add_child(username)
+	var display_name := LineEdit.new()
+	display_name.placeholder_text = "Display name (optional)"
+	display_name.max_length = 24
+	layout.add_child(display_name)
+	var password := LineEdit.new()
+	password.placeholder_text = "Password (12+ characters)"
+	password.secret = true
+	password.max_length = 128
+	layout.add_child(password)
+	var status := Label.new()
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var current_user: Dictionary = manager.get("current_user")
+	status.text = "SIGNED IN AS %s" % str(current_user.get("username", "")) if manager.call("is_signed_in") else "Create an account or sign in."
+	layout.add_child(status)
+	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_END
+	layout.add_child(actions)
+	var close_button := Button.new()
+	close_button.text = "CLOSE"
+	close_button.pressed.connect(window.queue_free)
+	actions.add_child(close_button)
+	var logout_button := Button.new()
+	logout_button.text = "LOG OUT"
+	logout_button.disabled = not network_role.is_empty()
+	logout_button.visible = manager.call("is_signed_in")
+	logout_button.pressed.connect(func():
+		await manager.call("logout_account")
+		status.text = "SIGNED OUT."
+		logout_button.visible = false
+		_refresh_eos_account_button()
+	)
+	actions.add_child(logout_button)
+	var login_button := Button.new()
+	login_button.text = "LOG IN"
+	login_button.disabled = not network_role.is_empty()
+	login_button.pressed.connect(func():
+		var result: Dictionary = await manager.call("login_account", username.text, password.text)
+		status.text = "SIGNED IN." if result.get("ok", false) else str(result.get("error", "LOGIN FAILED"))
+		if result.get("ok", false):
+			logout_button.visible = true
+			_refresh_eos_account_button()
+	)
+	actions.add_child(login_button)
+	var register_button := Button.new()
+	register_button.text = "CREATE ACCOUNT"
+	register_button.disabled = not network_role.is_empty()
+	register_button.pressed.connect(func():
+		var result: Dictionary = await manager.call("register_account", username.text, display_name.text, password.text)
+		status.text = "ACCOUNT CREATED AND SIGNED IN." if result.get("ok", false) else str(result.get("error", "REGISTRATION FAILED"))
+		if result.get("ok", false):
+			logout_button.visible = true
+			_refresh_eos_account_button()
+	)
+	actions.add_child(register_button)
 
 func _create_eos_credentials() -> Variant:
 	var setting_names := {
@@ -486,6 +580,13 @@ func _host_eos_session() -> void:
 		_leave_network_session()
 		network_operation_in_progress = false
 		return
+	var eos_peer: Variant = eos_multiplayer.get("peer")
+	if not eos_peer is MultiplayerPeer:
+		_set_network_status("EOS HOSTED A LOBBY BUT DID NOT CREATE A MULTIPLAYER PEER.")
+		_leave_network_session()
+		network_operation_in_progress = false
+		return
+	multiplayer.multiplayer_peer = eos_peer
 	var lobby: Variant = eos_multiplayer.get("lobby")
 	var lobby_id := str(lobby.get("lobby_id")) if lobby is Object and is_instance_valid(lobby) else ""
 	if lobby_id.is_empty():
@@ -536,6 +637,13 @@ func _join_eos_session(lobby_id: String) -> void:
 		_leave_network_session()
 		network_operation_in_progress = false
 		return
+	var eos_peer: Variant = eos_multiplayer.get("peer")
+	if not eos_peer is MultiplayerPeer:
+		_set_network_status("EOS JOINED THE LOBBY BUT DID NOT CREATE A MULTIPLAYER PEER.")
+		_leave_network_session()
+		network_operation_in_progress = false
+		return
+	multiplayer.multiplayer_peer = eos_peer
 	if is_instance_valid(network_leave_button):
 		network_leave_button.visible = true
 	_set_network_status("CONNECTED TO EOS LOBBY. WAITING FOR THE HOST TO APPROVE YOU.")
@@ -551,6 +659,7 @@ func _is_valid_eos_lobby_id(lobby_id: String) -> bool:
 
 func _leave_eos_session(eos_multiplayer: Node) -> void:
 	var leave_succeeded := bool(await eos_multiplayer.call("leave_async"))
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	if not leave_succeeded and bool(eos_multiplayer.call("is_active")):
 		_set_network_status("COULD NOT LEAVE EOS LOBBY (%s)." % str(eos_multiplayer.get("last_result")))
 
@@ -596,6 +705,11 @@ func _leave_network_session() -> void:
 	_clear_network_approval_timer()
 	_clear_network_approval_dialog()
 	network_rotation_controls.clear()
+	network_peer_accounts.clear()
+	network_authenticating_peer_ids.clear()
+	network_state_sequence = 0
+	network_last_state_sequence = -1
+	network_interpolation.reset()
 	if is_instance_valid(network_copy_code_button):
 		network_copy_code_button.visible = false
 	if is_instance_valid(network_leave_button):
@@ -622,6 +736,7 @@ func _on_network_peer_connected(peer_id: int) -> void:
 			network_approval_timer.timeout.connect(_reject_network_peer.bind(peer_id))
 			add_child(network_approval_timer)
 			network_approval_timer.start()
+			_on_eos_peer_joined(peer_id)
 			return
 		_prompt_network_peer_approval(peer_id)
 		if is_instance_valid(status_label):
@@ -634,12 +749,23 @@ func _on_eos_peer_joined(peer_id: int) -> void:
 		_reject_network_peer(peer_id)
 		return
 	var eos_multiplayer := _eos_multiplayer_service()
-	if eos_multiplayer == null or str(eos_multiplayer.call("get_peer_user_id", peer_id)).is_empty():
+	if eos_multiplayer == null:
 		_reject_network_peer(peer_id)
 		return
-	_prompt_network_peer_approval(peer_id)
+	var product_user_id := ""
+	for attempt in range(10):
+		product_user_id = str(eos_multiplayer.call("get_peer_user_id", peer_id))
+		if not product_user_id.is_empty():
+			break
+		await get_tree().create_timer(0.1).timeout
+		if network_pending_peer_id != peer_id or network_role != "host":
+			return
+	if product_user_id.is_empty():
+		_reject_network_peer(peer_id)
+		return
 	if is_instance_valid(status_label):
-		status_label.text = "EOS HOST  •  REVIEW PLAYER ACCESS REQUEST"
+		status_label.text = "EOS HOST  •  VERIFYING GRAVITY ACCOUNT ..."
+
 
 func _network_peer_has_private_source(peer_id: int) -> bool:
 	var enet_peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
@@ -663,8 +789,9 @@ func _prompt_network_peer_approval(peer_id: int) -> void:
 	if network_transport == "eos":
 		var eos_multiplayer := _eos_multiplayer_service()
 		var product_user_id := str(eos_multiplayer.call("get_peer_user_id", peer_id)) if eos_multiplayer != null else ""
-		dialog.title = "ALLOW EOS PLAYER?"
-		dialog.dialog_text = "EOS player %s is requesting access. The host cannot independently verify that this product user ID is linked to an Epic account or a real-world identity. Allowing them shares your live flight and lets them send controls that affect your campaign. Only accept someone you trust. The request expires after 30 seconds." % product_user_id
+		var account: Dictionary = network_peer_accounts.get(peer_id, {})
+		dialog.title = "ALLOW GRAVITY PLAYER?"
+		dialog.dialog_text = "Gravity account %s has been verified. EOS peer ID: %s. Allowing this player shares your live flight and lets them send controls that affect your campaign. Only accept someone you trust. The request expires after 30 seconds." % [str(account.get("username", "Unknown")), product_user_id]
 	else:
 		dialog.title = "ALLOW PRIVATE-NETWORK GUEST?"
 		dialog.dialog_text = "Peer %d is requesting access. Allowing them shares your live flight and lets them send flight controls that affect your campaign. Only accept someone you trust; this peer ID does not verify their identity. The request expires after 30 seconds." % peer_id
@@ -682,25 +809,30 @@ func _prompt_network_peer_approval(peer_id: int) -> void:
 func _authorize_network_peer(peer_id: int) -> void:
 	if network_role != "host" or network_pending_peer_id != peer_id or network_authorized_peer_id != 0 or not multiplayer.get_peers().has(peer_id):
 		return
+	if network_transport == "eos" and not network_peer_accounts.has(peer_id):
+		_reject_network_peer(peer_id)
+		return
 	network_authorized_peer_id = peer_id
 	network_pending_peer_id = 0
 	_clear_network_approval_timer()
 	_clear_network_approval_dialog()
 	_send_network_snapshot(peer_id)
 	if is_instance_valid(status_label):
-		status_label.text = "PRIVATE NETWORK HOST  •  GUEST AUTHORIZED"
+		status_label.text = ("EOS HOST" if network_transport == "eos" else "PRIVATE NETWORK HOST") + "  •  GUEST AUTHORIZED"
 
 func _reject_network_peer(peer_id: int) -> void:
 	if network_role != "host" or peer_id == network_authorized_peer_id:
 		return
 	if peer_id == network_pending_peer_id:
 		network_pending_peer_id = 0
+		network_peer_accounts.erase(peer_id)
+		network_authenticating_peer_ids.erase(peer_id)
 		_clear_network_approval_timer()
 		_clear_network_approval_dialog()
 	if multiplayer.get_peers().has(peer_id):
 		multiplayer.multiplayer_peer.disconnect_peer(peer_id, true)
 	if is_instance_valid(status_label):
-		status_label.text = "PRIVATE NETWORK HOST  •  GUEST ACCESS REJECTED"
+		status_label.text = ("EOS HOST" if network_transport == "eos" else "PRIVATE NETWORK HOST") + "  •  GUEST ACCESS REJECTED"
 
 func _clear_network_approval_timer() -> void:
 	if is_instance_valid(network_approval_timer):
@@ -714,6 +846,8 @@ func _clear_network_approval_dialog() -> void:
 	network_approval_dialog = null
 
 func _on_network_peer_disconnected(peer_id: int) -> void:
+	network_peer_accounts.erase(peer_id)
+	network_authenticating_peer_ids.erase(peer_id)
 	if peer_id == network_pending_peer_id:
 		network_pending_peer_id = 0
 		_clear_network_approval_timer()
@@ -729,7 +863,82 @@ func _on_network_peer_disconnected(peer_id: int) -> void:
 		status_label.text = "%s HOST  •  %d GUEST(S) CONNECTED" % ["EOS" if network_transport == "eos" else "LAN", multiplayer.get_peers().size()]
 
 func _on_network_connected_to_server() -> void:
-	_set_network_status("CONNECTED  •  WAITING FOR HOST APPROVAL AND FLIGHT STATE")
+	_set_network_status("CONNECTED  •  VERIFYING GRAVITY ACCOUNT")
+	if network_transport == "eos":
+		_send_gravity_account_ticket()
+
+func _send_gravity_account_ticket() -> void:
+	await get_tree().create_timer(0.15).timeout
+	if network_role != "joining" and network_role != "client":
+		return
+	var manager := get_node_or_null("/root/GravityAccounts")
+	var auth := _eos_auth_service()
+	if manager == null or auth == null or not bool(manager.call("is_signed_in")):
+		_set_network_status("SIGN IN TO A GRAVITY ACCOUNT BEFORE JOINING.")
+		_leave_network_session()
+		return
+	var product_user_id := str(auth.get("product_user_id"))
+	var result: Dictionary = await manager.call("create_multiplayer_ticket", product_user_id)
+	if not result.get("ok", false):
+		_set_network_status(str(result.get("error", "GRAVITY ACCOUNT VERIFICATION FAILED.")))
+		_leave_network_session()
+		return
+	var ticket := str(result.data.get("ticket", ""))
+	if ticket.is_empty():
+		_set_network_status("GRAVITY ACCOUNT SERVICE RETURNED AN INVALID MULTIPLAYER TICKET.")
+		_leave_network_session()
+		return
+	rpc_id(1, "_network_authenticate_guest", ticket, product_user_id)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _network_authenticate_guest(ticket: String, product_user_id: String) -> void:
+	var sender_id := multiplayer.get_remote_sender_id()
+	if network_role != "host" or network_transport != "eos" or sender_id == 0 or sender_id != network_pending_peer_id:
+		return
+	if ticket.length() != 43 or product_user_id.length() < 8 or product_user_id.length() > 128:
+		_reject_network_peer(sender_id)
+		return
+	if network_authenticating_peer_ids.has(sender_id):
+		return
+	network_authenticating_peer_ids[sender_id] = true
+	var eos_multiplayer := _eos_multiplayer_service()
+	var observed_product_user_id := ""
+	for attempt in range(10):
+		if eos_multiplayer == null:
+			break
+		observed_product_user_id = str(eos_multiplayer.call("get_peer_user_id", sender_id))
+		if not observed_product_user_id.is_empty():
+			break
+		await get_tree().create_timer(0.1).timeout
+		if sender_id != network_pending_peer_id:
+			network_authenticating_peer_ids.erase(sender_id)
+			return
+	if observed_product_user_id.is_empty() or observed_product_user_id != product_user_id:
+		network_authenticating_peer_ids.erase(sender_id)
+		_reject_network_peer(sender_id)
+		return
+	var manager := get_node_or_null("/root/GravityAccounts")
+	if manager == null:
+		network_authenticating_peer_ids.erase(sender_id)
+		_reject_network_peer(sender_id)
+		return
+	var result: Dictionary = await manager.call("verify_multiplayer_ticket", ticket, observed_product_user_id)
+	network_authenticating_peer_ids.erase(sender_id)
+	if sender_id != network_pending_peer_id or not multiplayer.get_peers().has(sender_id):
+		return
+	if not result.get("ok", false):
+		_reject_network_peer(sender_id)
+		if is_instance_valid(status_label):
+			status_label.text = "EOS HOST  •  GRAVITY ACCOUNT VERIFICATION FAILED"
+		return
+	var verified_user: Dictionary = result.data.get("user", {})
+	if verified_user.is_empty():
+		_reject_network_peer(sender_id)
+		return
+	network_peer_accounts[sender_id] = verified_user
+	_prompt_network_peer_approval(sender_id)
+	if is_instance_valid(status_label):
+		status_label.text = "EOS HOST  •  REVIEWING %s" % str(verified_user.get("username", "PLAYER"))
 
 func _on_network_connection_failed() -> void:
 	_leave_network_session()
@@ -815,8 +1024,8 @@ func _receive_network_snapshot(snapshot: Dictionary) -> void:
 		status_label.text = "CONNECTED AS GUEST  •  HOST CONTROLS THE CAMPAIGN"
 
 @rpc("authority", "call_remote", "unreliable_ordered", 1)
-func _receive_network_state(states: Array, host_active_vehicle: String) -> void:
-	if network_role != "client" or states.is_empty() or states.size() > NETWORK_MAX_VEHICLES:
+func _receive_network_state(states: Array, host_active_vehicle: String, sequence: int) -> void:
+	if network_role != "client" or states.is_empty() or states.size() > NETWORK_MAX_VEHICLES or sequence < 0:
 		return
 	var seen_names: Dictionary = {}
 	if states.size() != fleet_sims.size():
@@ -856,15 +1065,15 @@ func _receive_network_state(states: Array, host_active_vehicle: String) -> void:
 			return
 		if not state.get("status_message", null) is String or str(state.status_message).length() > 256:
 			return
+	if sequence >= 0:
+		if sequence <= network_last_state_sequence:
+			return
+		network_last_state_sequence = sequence
 	for state_variant in states:
 		var state: Dictionary = state_variant
-		var vehicle := _find_vehicle_by_name(str(state.get("name", "")))
-		var position: Array = state.get("position", [])
-		var velocity: Array = state.get("velocity", [])
-		vehicle._set_rocket_position_components(float(position[0]), float(position[1]))
-		vehicle.velocity = Vector2(float(velocity[0]), float(velocity[1]))
-		vehicle.rotation_angle = float(state.get("rotation_angle", vehicle.rotation_angle))
-		vehicle.angular_velocity = float(state.get("angular_velocity", vehicle.angular_velocity))
+		var vehicle_name := str(state.get("name", ""))
+		var vehicle := _find_vehicle_by_name(vehicle_name)
+		network_interpolation.push_state(vehicle_name, state, Time.get_ticks_msec())
 		vehicle.sim_time = float(state.get("sim_time", vehicle.sim_time))
 		vehicle.time_warp = float(state.get("time_warp", vehicle.time_warp))
 		vehicle.fuel = float(state.get("fuel", vehicle.fuel))
@@ -887,26 +1096,71 @@ func _receive_network_state(states: Array, host_active_vehicle: String) -> void:
 			vehicle.input_enabled = false
 			vehicle.set_process(false)
 			vehicle.set_physics_process(false)
-	sim.fleet_visuals.clear()
-	for vehicle in fleet_sims:
-		if vehicle == sim:
-			continue
-		sim.fleet_visuals.append({
-			"name": vehicle.vehicle_name,
-			"position": vehicle.rocket_position,
-			"rotation": vehicle.rotation_angle,
-			"stage_index": vehicle.stage_index,
-			"design": {
-				"payload_mass": vehicle.payload_mass,
-				"payload_type": vehicle.payload_type,
-				"payload_visual": vehicle.payload_visual.duplicate(true),
-				"stages": vehicle.rocket_stages
-			},
-			"crashed": vehicle.crashed
-		})
-	sim.queue_redraw()
+	_refresh_network_fleet_visuals()
 	if is_instance_valid(status_label):
 		status_label.text = "CONNECTED AS GUEST  •  HOST %s" % sim.status_message
+
+func _update_network_interpolation() -> void:
+	if network_role != "client" or not is_instance_valid(sim):
+		return
+	var now_msec := Time.get_ticks_msec()
+	for vehicle in fleet_sims:
+		var sample: Dictionary = network_interpolation.sample_at(str(vehicle.vehicle_name), now_msec)
+		if sample.is_empty():
+			continue
+		var position: Vector2 = sample.get("position", vehicle.rocket_position)
+		vehicle._set_rocket_position_components(position.x, position.y)
+		vehicle.velocity = sample.get("velocity", vehicle.velocity)
+		vehicle.rotation_angle = float(sample.get("rotation_angle", vehicle.rotation_angle))
+		vehicle.angular_velocity = float(sample.get("angular_velocity", vehicle.angular_velocity))
+		vehicle.queue_redraw()
+	_refresh_network_fleet_visuals()
+
+func _refresh_network_fleet_visuals() -> void:
+	if not is_instance_valid(sim):
+		return
+	var remote_count := maxi(0, fleet_sims.size() - 1)
+	var rebuild: bool = sim.fleet_visuals.size() != remote_count
+	if not rebuild:
+		var visual_index := 0
+		for vehicle in fleet_sims:
+			if vehicle == sim:
+				continue
+			if str(sim.fleet_visuals[visual_index].get("name", "")) != str(vehicle.vehicle_name):
+				rebuild = true
+				break
+			visual_index += 1
+	if rebuild:
+		sim.fleet_visuals.clear()
+		for vehicle in fleet_sims:
+			if vehicle == sim:
+				continue
+			sim.fleet_visuals.append({
+				"name": vehicle.vehicle_name,
+				"position": vehicle.rocket_position,
+				"rotation": vehicle.rotation_angle,
+				"stage_index": vehicle.stage_index,
+				"design": {
+					"payload_mass": vehicle.payload_mass,
+					"payload_type": vehicle.payload_type,
+					"payload_visual": vehicle.payload_visual.duplicate(true),
+					"stages": vehicle.rocket_stages
+				},
+				"crashed": vehicle.crashed
+			})
+	else:
+		var visual_index := 0
+		for vehicle in fleet_sims:
+			if vehicle == sim:
+				continue
+			var visual: Dictionary = sim.fleet_visuals[visual_index]
+			visual["position"] = vehicle.rocket_position
+			visual["rotation"] = vehicle.rotation_angle
+			visual["stage_index"] = vehicle.stage_index
+			visual["crashed"] = vehicle.crashed
+			sim.fleet_visuals[visual_index] = visual
+			visual_index += 1
+	sim.queue_redraw()
 
 func _network_number_in_range(state: Dictionary, key: String, minimum: float, maximum: float) -> bool:
 	var value: Variant = state.get(key, null)
@@ -977,7 +1231,8 @@ func _broadcast_network_state() -> void:
 			"paused": vehicle.paused,
 			"status_message": vehicle.status_message
 		})
-	rpc_id(network_authorized_peer_id, "_receive_network_state", states, sim.vehicle_name)
+	network_state_sequence += 1
+	rpc_id(network_authorized_peer_id, "_receive_network_state", states, sim.vehicle_name, network_state_sequence)
 
 func _show_multiplayer_dialog() -> void:
 	var window := Window.new()
@@ -997,7 +1252,7 @@ func _show_multiplayer_dialog() -> void:
 	layout.add_theme_constant_override("margin_bottom", 14)
 	window.add_child(layout)
 	var note := Label.new()
-	note.text = "Choose EOS Internet play for a lobby code with NAT traversal and relay fallback, or LAN/private VPN for direct private-address connections. The host owns the campaign save; guests can send flight controls."
+	note.text = "Sign in with a Gravity account for Internet play and cloud saves. Epic account sign-in is not required. LAN/private VPN remains available without an account. The host owns the campaign save; guests can send flight controls."
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	layout.add_child(note)
 	var transport_selector := OptionButton.new()
@@ -1008,9 +1263,9 @@ func _show_multiplayer_dialog() -> void:
 	transport_selector.select(0)
 	layout.add_child(transport_selector)
 	network_eos_account_button = Button.new()
-	network_eos_account_button.text = "SIGN IN / CREATE EPIC ACCOUNT"
+	network_eos_account_button.text = "SIGN IN / CREATE GRAVITY ACCOUNT"
 	network_eos_account_button.visible = false
-	network_eos_account_button.pressed.connect(func(): _sign_in_to_eos())
+	network_eos_account_button.pressed.connect(func(): _show_gravity_account_dialog())
 	layout.add_child(network_eos_account_button)
 	var bind_row := HBoxContainer.new()
 	layout.add_child(bind_row)
@@ -3223,6 +3478,10 @@ func _show_game_load() -> void:
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	heading.add_theme_font_size_override("font_size", 32)
 	layout.add_child(heading)
+	var cloud_button := Button.new()
+	cloud_button.text = "CLOUD SAVES"
+	cloud_button.pressed.connect(_show_cloud_saves_dialog)
+	layout.add_child(cloud_button)
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(minf(620.0, DisplayServer.screen_get_size().x - 48.0), minf(560.0, DisplayServer.screen_get_size().y - 220.0))
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -3281,6 +3540,324 @@ func _show_game_load() -> void:
 			history_row.add_child(restore_button)
 			_add_button(history_row, "DELETE", _confirm_delete_save.bind(slot, history_path, history_kind))
 	_add_button(layout, "BACK", _build_menu)
+
+func _show_cloud_saves_dialog() -> void:
+	var manager := get_node_or_null("/root/GravityAccounts")
+	if manager == null:
+		return
+	var window := Window.new()
+	window.title = "CLOUD SAVES"
+	window.size = Vector2i(760, 650)
+	window.min_size = Vector2i(560, 460)
+	window.transient = true
+	window.exclusive = true
+	window.close_requested.connect(window.queue_free)
+	add_child(window)
+	var layout := VBoxContainer.new()
+	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layout.add_theme_constant_override("separation", 9)
+	layout.add_theme_constant_override("margin_left", 16)
+	layout.add_theme_constant_override("margin_right", 16)
+	layout.add_theme_constant_override("margin_top", 14)
+	layout.add_theme_constant_override("margin_bottom", 14)
+	window.add_child(layout)
+	var description := Label.new()
+	description.text = "Cloud saves are compressed and stored in your Gravity account. Local saves remain available when offline."
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	layout.add_child(description)
+	var status := Label.new()
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	layout.add_child(status)
+	var account_button := Button.new()
+	account_button.text = "SIGN IN / CREATE GRAVITY ACCOUNT"
+	account_button.visible = not bool(manager.call("is_signed_in"))
+	account_button.pressed.connect(_show_gravity_account_dialog)
+	layout.add_child(account_button)
+	var import_row := HBoxContainer.new()
+	layout.add_child(import_row)
+	var import_label := Label.new()
+	import_label.text = "Download into local slot"
+	import_row.add_child(import_label)
+	var slot_selector := OptionButton.new()
+	for slot in range(1, 9):
+		var path := "%s/slot_%02d.json" % [SAVE_DIR, slot]
+		slot_selector.add_item("SLOT %02d%s" % [slot, " (occupied)" if FileAccess.file_exists(path) else ""])
+		slot_selector.set_item_metadata(slot_selector.item_count - 1, slot)
+	import_row.add_child(slot_selector)
+	var account_changed_callback := func(user: Dictionary):
+		account_button.visible = user.is_empty()
+		if user.is_empty():
+			status.text = "Sign in to a Gravity account to access cloud saves."
+		else:
+			status.text = "SIGNED IN AS %s" % str(user.get("username", ""))
+			_refresh_cloud_save_list(window, status, slot_selector)
+	manager.connect("account_changed", account_changed_callback)
+	window.tree_exiting.connect(func():
+		if manager.is_connected("account_changed", account_changed_callback):
+			manager.disconnect("account_changed", account_changed_callback)
+	)
+	var refresh_button := Button.new()
+	refresh_button.text = "REFRESH"
+	refresh_button.pressed.connect(_refresh_cloud_save_list.bind(window, status, slot_selector))
+	import_row.add_child(refresh_button)
+	var local_heading := Label.new()
+	local_heading.text = "LOCAL SAVES"
+	layout.add_child(local_heading)
+	var local_scroll := ScrollContainer.new()
+	local_scroll.custom_minimum_size.y = 150
+	layout.add_child(local_scroll)
+	var local_list := VBoxContainer.new()
+	local_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	local_scroll.add_child(local_list)
+	for slot in range(1, 9):
+		var local_path := "%s/slot_%02d.json" % [SAVE_DIR, slot]
+		if not FileAccess.file_exists(local_path):
+			continue
+		var local_row := HBoxContainer.new()
+		local_list.add_child(local_row)
+		var local_label := Label.new()
+		local_label.text = "SLOT %02d" % slot
+		local_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		local_row.add_child(local_label)
+		var upload_button := Button.new()
+		upload_button.text = "UPLOAD / UPDATE"
+		upload_button.pressed.connect(_upload_local_save_to_cloud.bind(slot, status, window, slot_selector))
+		local_row.add_child(upload_button)
+	if local_list.get_child_count() == 0:
+		var empty_local := Label.new()
+		empty_local.text = "No local saves found."
+		local_list.add_child(empty_local)
+	var cloud_heading := Label.new()
+	cloud_heading.text = "CLOUD SAVES"
+	layout.add_child(cloud_heading)
+	var cloud_scroll := ScrollContainer.new()
+	cloud_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	layout.add_child(cloud_scroll)
+	var cloud_list := VBoxContainer.new()
+	cloud_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cloud_scroll.add_child(cloud_list)
+	window.set_meta("cloud_list", cloud_list)
+	var close_button := Button.new()
+	close_button.text = "CLOSE"
+	close_button.pressed.connect(window.queue_free)
+	layout.add_child(close_button)
+	if manager.call("is_signed_in"):
+		status.text = "SIGNED IN AS %s" % str(manager.get("current_user").get("username", ""))
+		_refresh_cloud_save_list(window, status, slot_selector)
+	else:
+		status.text = "Sign in to view and synchronise cloud saves."
+
+func _refresh_cloud_save_list(window: Window, status: Label, slot_selector: OptionButton) -> void:
+	var manager := get_node_or_null("/root/GravityAccounts")
+	var cloud_list := window.get_meta("cloud_list") as VBoxContainer
+	if manager == null or cloud_list == null:
+		return
+	for child in cloud_list.get_children():
+		child.queue_free()
+	if not bool(manager.call("is_signed_in")):
+		status.text = "Sign in to a Gravity account to access cloud saves."
+		return
+	status.text = "LOADING CLOUD SAVES ..."
+	var result: Dictionary = await manager.call("list_cloud_saves")
+	if not result.get("ok", false):
+		status.text = str(result.get("error", "Could not load cloud saves."))
+		return
+	var saves: Array = result.get("data", {}).get("saves", [])
+	if saves.is_empty():
+		var empty_label := Label.new()
+		empty_label.text = "No cloud saves yet. Upload a local save to get started."
+		cloud_list.add_child(empty_label)
+	else:
+		for save in saves:
+			if not save is Dictionary:
+				continue
+			var row := HBoxContainer.new()
+			cloud_list.add_child(row)
+			var updated_at := Time.get_datetime_string_from_unix_time(int(save.get("updatedAt", 0)), true)
+			var save_label := Label.new()
+			save_label.text = "%s  •  V%d  •  %.1f MB  •  %s" % [
+				str(save.get("name", "Unnamed save")),
+				int(save.get("version", 0)),
+				float(save.get("sizeBytes", 0)) / 1048576.0,
+				updated_at
+			]
+			save_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			save_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			row.add_child(save_label)
+			var download_button := Button.new()
+			download_button.text = "DOWNLOAD"
+			download_button.pressed.connect(_download_cloud_save_to_local.bind(save, slot_selector, status))
+			row.add_child(download_button)
+			var versions_button := Button.new()
+			versions_button.text = "VERSIONS"
+			versions_button.pressed.connect(_show_cloud_save_versions.bind(save, slot_selector, status))
+			row.add_child(versions_button)
+			var delete_button := Button.new()
+			delete_button.text = "DELETE"
+			delete_button.pressed.connect(_delete_cloud_save.bind(str(save.get("id", "")), status, window, slot_selector))
+			row.add_child(delete_button)
+	status.text = "%d CLOUD SAVE(S)  •  DOWNLOADS ARE IMPORTED INTO A LOCAL SLOT" % saves.size()
+
+func _show_cloud_save_versions(save: Dictionary, slot_selector: OptionButton, status: Label) -> void:
+	var manager := get_node_or_null("/root/GravityAccounts")
+	if manager == null:
+		return
+	var window := Window.new()
+	window.title = "CLOUD SAVE HISTORY"
+	window.size = Vector2i(520, 400)
+	window.min_size = Vector2i(420, 300)
+	window.transient = true
+	window.exclusive = true
+	window.close_requested.connect(window.queue_free)
+	add_child(window)
+	var layout := VBoxContainer.new()
+	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layout.add_theme_constant_override("separation", 8)
+	layout.add_theme_constant_override("margin_left", 14)
+	layout.add_theme_constant_override("margin_right", 14)
+	layout.add_theme_constant_override("margin_top", 12)
+	layout.add_theme_constant_override("margin_bottom", 12)
+	window.add_child(layout)
+	var heading := Label.new()
+	heading.text = "%s  •  RETAINED VERSIONS" % str(save.get("name", "CLOUD SAVE"))
+	layout.add_child(heading)
+	var version_list := VBoxContainer.new()
+	version_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	layout.add_child(version_list)
+	var result: Dictionary = await manager.call("list_cloud_save_versions", str(save.get("id", "")))
+	if not result.get("ok", false):
+		var error_label := Label.new()
+		error_label.text = str(result.get("error", "Could not load save history."))
+		version_list.add_child(error_label)
+	else:
+		for entry in result.get("data", {}).get("versions", []):
+			if not entry is Dictionary:
+				continue
+			var row := HBoxContainer.new()
+			version_list.add_child(row)
+			var saved_at := Time.get_datetime_string_from_unix_time(int(entry.get("createdAt", 0)), true)
+			var label := Label.new()
+			label.text = "VERSION %d  •  %.1f MB  •  %s" % [
+				int(entry.get("version", 0)),
+				float(entry.get("sizeBytes", 0)) / 1048576.0,
+				saved_at
+			]
+			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(label)
+			var download_button := Button.new()
+			download_button.text = "RESTORE"
+			var version_save := {
+				"id": str(save.get("id", "")),
+				"name": str(save.get("name", "Cloud save")),
+				"version": int(entry.get("version", 0)),
+				"currentVersion": int(save.get("version", 0))
+			}
+			download_button.pressed.connect(_download_cloud_save_to_local.bind(version_save, slot_selector, status))
+			row.add_child(download_button)
+	var close_button := Button.new()
+	close_button.text = "CLOSE"
+	close_button.pressed.connect(window.queue_free)
+	layout.add_child(close_button)
+	window.popup_centered()
+
+func _upload_local_save_to_cloud(slot: int, status: Label, window: Window, slot_selector: OptionButton) -> void:
+	var manager := get_node_or_null("/root/GravityAccounts")
+	var path := "%s/slot_%02d.json" % [SAVE_DIR, slot]
+	if manager == null or not bool(manager.call("is_signed_in")):
+		status.text = "Sign in to a Gravity account first."
+		return
+	if not FileAccess.file_exists(path):
+		status.text = "LOCAL SLOT %02d DOES NOT EXIST." % slot
+		return
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		status.text = "LOCAL SAVE COULD NOT BE OPENED."
+		return
+	var text_data := file.get_as_text()
+	file.close()
+	var parsed: Variant = JSON.parse_string(text_data)
+	if not parsed is Dictionary:
+		status.text = "LOCAL SAVE IS INVALID AND WAS NOT UPLOADED."
+		return
+	var save_name := str(parsed.get("save_name", "Slot %02d" % slot))
+	status.text = "COMPRESSING AND UPLOADING SLOT %02d ..." % slot
+	var result: Dictionary = await manager.call("upload_local_save", slot, save_name, text_data.to_utf8_buffer())
+	if not result.get("ok", false):
+		status.text = str(result.get("error", "Cloud upload failed."))
+		return
+	status.text = "SLOT %02d UPLOADED. CLOUD VERSION %d." % [slot, int(result.data.get("version", 0))]
+	await _refresh_cloud_save_list(window, status, slot_selector)
+
+func _download_cloud_save_to_local(save: Dictionary, slot_selector: OptionButton, status: Label) -> void:
+	var manager := get_node_or_null("/root/GravityAccounts")
+	if manager == null:
+		return
+	var slot := int(slot_selector.get_item_metadata(slot_selector.selected))
+	var save_id := str(save.get("id", ""))
+	var version := int(save.get("version", 0))
+	var current_version := int(save.get("currentVersion", version))
+	status.text = "DOWNLOADING %s ..." % str(save.get("name", "CLOUD SAVE"))
+	var result: Dictionary = await manager.call("download_cloud_save", save_id, version)
+	if not result.get("ok", false):
+		status.text = str(result.get("error", "Cloud download failed."))
+		return
+	var save_bytes: PackedByteArray = result.data
+	var parsed: Variant = JSON.parse_string(save_bytes.get_string_from_utf8())
+	if not parsed is Dictionary or not parsed.has("vehicles"):
+		status.text = "CLOUD FILE IS NOT A VALID GRAVITY SAVE."
+		return
+	var path := "%s/slot_%02d.json" % [SAVE_DIR, slot]
+	if FileAccess.file_exists(path):
+		var confirmation := ConfirmationDialog.new()
+		confirmation.title = "REPLACE LOCAL SAVE?"
+		confirmation.dialog_text = "Replace local slot %02d? A copy of the current file will be kept in save history." % slot
+		confirmation.ok_button_text = "REPLACE"
+		add_child(confirmation)
+		confirmation.confirmed.connect(func():
+			_import_cloud_save_to_slot(slot, path, parsed, save_id, current_version, status)
+			confirmation.queue_free()
+		)
+		confirmation.canceled.connect(confirmation.queue_free)
+		confirmation.popup_centered()
+	else:
+		_import_cloud_save_to_slot(slot, path, parsed, save_id, current_version, status)
+
+func _import_cloud_save_to_slot(slot: int, path: String, data: Dictionary, save_id: String, version: int, status: Label) -> void:
+	var directory_error := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SAVE_DIR))
+	if directory_error != OK:
+		status.text = "LOCAL SAVE DIRECTORY COULD NOT BE CREATED."
+		return
+	var history_directory := "%s/history/slot_%02d" % [SAVE_DIR, slot]
+	if FileAccess.file_exists(path):
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(history_directory))
+		var existing := FileAccess.get_file_as_bytes(path)
+		var history_path := history_directory.path_join("manual_cloud_import_%d_%d.json" % [int(Time.get_unix_time_from_system()), Time.get_ticks_usec()])
+		var history_file := FileAccess.open(history_path, FileAccess.WRITE)
+		if history_file == null:
+			status.text = "LOCAL SAVE COULD NOT BE BACKED UP. IMPORT CANCELLED."
+			return
+		history_file.store_buffer(existing)
+		history_file.close()
+	if not _write_save_file(path, data):
+		status.text = "CLOUD SAVE COULD NOT BE INSTALLED."
+		return
+	var manager := get_node_or_null("/root/GravityAccounts")
+	if manager != null:
+		manager.call("set_cloud_save_link", slot, save_id, version)
+	status.text = "CLOUD SAVE IMPORTED INTO SLOT %02d." % slot
+
+func _delete_cloud_save(save_id: String, status: Label, window: Window, slot_selector: OptionButton) -> void:
+	var manager := get_node_or_null("/root/GravityAccounts")
+	if manager == null:
+		return
+	status.text = "DELETING CLOUD SAVE ..."
+	var result: Dictionary = await manager.call("delete_cloud_save", save_id)
+	if not result.get("ok", false):
+		status.text = str(result.get("error", "Cloud save deletion failed."))
+		return
+	manager.call("clear_cloud_save_link", save_id)
+	status.text = "CLOUD SAVE DELETED."
+	await _refresh_cloud_save_list(window, status, slot_selector)
 
 func _confirm_delete_save(slot: int, path: String, description: String) -> void:
 	var confirmation := ConfirmationDialog.new()
