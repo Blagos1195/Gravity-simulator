@@ -1,9 +1,6 @@
 const encoder = new TextEncoder();
 const SESSION_SECONDS = 60 * 60 * 24 * 14;
 const PASSWORD_ITERATIONS = 310000;
-const MAX_SAVE_BYTES = 16 * 1024 * 1024;
-const MAX_ACCOUNT_STORAGE_BYTES = 100 * 1024 * 1024;
-const MAX_SAVE_VERSIONS = 5;
 
 function response(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
@@ -15,8 +12,8 @@ function response(data, status = 200, headers = {}) {
 function corsHeaders() {
   return {
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Save-Name, X-Save-Compression, If-Match"
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Authorization, Content-Type"
   };
 }
 
@@ -213,129 +210,6 @@ async function verifyMultiplayerTicket(request, env) {
   return response({ user: { id: row.id, username: row.username, displayName: row.display_name } });
 }
 
-async function saveList(env, user) {
-  const result = await env.DB.prepare(
-    "SELECT id, name, current_version AS version, size_bytes AS sizeBytes, created_at AS createdAt, updated_at AS updatedAt FROM saves WHERE user_id = ? ORDER BY updated_at DESC"
-  ).bind(user.id).all();
-  return response({ saves: result.results || [] });
-}
-
-async function uploadSave(request, env, user, saveId = "") {
-  const name = (request.headers.get("X-Save-Name") || "").trim();
-  const expectedHeader = request.headers.get("If-Match");
-  const expectedVersion = expectedHeader === null ? null : Number(expectedHeader.replaceAll('"', ""));
-  if (!name || name.length > 60 || /[\\u0000-\\u001f\\u007f]/.test(name) || (expectedVersion !== null && (!Number.isInteger(expectedVersion) || expectedVersion < 1))) return response({ error: "Invalid save name or version." }, 400);
-  const contentLength = Number(request.headers.get("Content-Length") || 0);
-  if (contentLength > MAX_SAVE_BYTES) return response({ error: "Save exceeds the 16 MB limit." }, 413);
-  const bytes = await request.arrayBuffer();
-  if (bytes.byteLength === 0 || bytes.byteLength > MAX_SAVE_BYTES) return response({ error: "Save must be between 1 byte and 16 MB." }, 413);
-  const now = Math.floor(Date.now() / 1000);
-  const id = saveId || crypto.randomUUID();
-  const existing = saveId ? await env.DB.prepare("SELECT current_version FROM saves WHERE id = ? AND user_id = ?").bind(id, user.id).first() : null;
-  if (saveId && !existing) return response({ error: "Save not found." }, 404);
-  if (saveId && expectedVersion !== existing.current_version) return response({ error: "Save has changed since it was downloaded.", conflict: true, currentVersion: existing.current_version }, 409);
-  if (!saveId && expectedVersion !== null) return response({ error: "A new save cannot specify an existing version." }, 400);
-  let prunableBytes = 0;
-  if (existing) {
-    const oldVersions = await env.DB.prepare("SELECT COALESCE(SUM(size_bytes), 0) AS total FROM (SELECT size_bytes FROM save_versions WHERE save_id = ? AND user_id = ? ORDER BY version DESC LIMIT -1 OFFSET 4)").bind(id, user.id).first();
-    prunableBytes = oldVersions.total || 0;
-  }
-  const storageDelta = bytes.byteLength - prunableBytes;
-  await env.DB.prepare("INSERT OR IGNORE INTO account_storage (user_id, used_bytes) VALUES (?, 0)").bind(user.id).run();
-  const reservation = await env.DB.prepare("UPDATE account_storage SET used_bytes = used_bytes + ? WHERE user_id = ? AND used_bytes + ? <= ?").bind(storageDelta, user.id, storageDelta, MAX_ACCOUNT_STORAGE_BYTES).run();
-  if (!reservation.meta.changes) return response({ error: "This account has reached its 100 MB cloud-save storage limit." }, 413);
-  const version = existing ? existing.current_version + 1 : 1;
-  const compression = request.headers.get("X-Save-Compression") || "none";
-  if (compression !== "none" && compression !== "zstd") {
-    await env.DB.prepare("UPDATE account_storage SET used_bytes = used_bytes - ? WHERE user_id = ?").bind(storageDelta, user.id).run();
-    return response({ error: "Unsupported save compression." }, 400);
-  }
-  const objectKey = user.id + "/" + id + "/" + version + "-" + crypto.randomUUID() + ".sav";
-  try {
-    await env.SAVES.put(objectKey, bytes, { httpMetadata: { contentType: "application/octet-stream" }, customMetadata: { compression } });
-  } catch {
-    await env.DB.prepare("UPDATE account_storage SET used_bytes = used_bytes - ? WHERE user_id = ?").bind(storageDelta, user.id).run();
-    return response({ error: "Could not store the cloud save." }, 503);
-  }
-  if (!existing) {
-    try {
-      await env.DB.batch([
-        env.DB.prepare("INSERT INTO saves (id, user_id, name, current_version, current_object_key, size_bytes, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?, ?)").bind(id, user.id, name, objectKey, bytes.byteLength, now, now),
-        env.DB.prepare("INSERT INTO save_versions (save_id, user_id, version, object_key, size_bytes, created_at) VALUES (?, ?, 1, ?, ?, ?)").bind(id, user.id, objectKey, bytes.byteLength, now)
-      ]);
-    } catch {
-      await env.SAVES.delete(objectKey);
-      await env.DB.prepare("UPDATE account_storage SET used_bytes = used_bytes - ? WHERE user_id = ?").bind(storageDelta, user.id).run();
-      return response({ error: "Could not create save. Refresh your save list and try again." }, 409);
-    }
-  } else {
-    const results = await env.DB.batch([
-      env.DB.prepare("UPDATE saves SET name = ?, current_version = ?, current_object_key = ?, size_bytes = ?, updated_at = ? WHERE id = ? AND user_id = ? AND current_version = ?").bind(name, version, objectKey, bytes.byteLength, now, id, user.id, expectedVersion),
-      env.DB.prepare("INSERT INTO save_versions (save_id, user_id, version, object_key, size_bytes, created_at) SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM saves WHERE id = ? AND user_id = ? AND current_version = ?)").bind(id, user.id, version, objectKey, bytes.byteLength, now, id, user.id, version)
-    ]);
-    if (!results[0].meta.changes) {
-      await env.SAVES.delete(objectKey);
-      await env.DB.prepare("UPDATE account_storage SET used_bytes = used_bytes - ? WHERE user_id = ?").bind(storageDelta, user.id).run();
-      const latest = await env.DB.prepare("SELECT current_version FROM saves WHERE id = ? AND user_id = ?").bind(id, user.id).first();
-      return response({ error: "Save has changed since it was downloaded.", conflict: true, currentVersion: latest?.current_version ?? null }, 409);
-    }
-  }
-  const oldVersions = await env.DB.prepare(
-    "SELECT version, object_key FROM save_versions WHERE save_id = ? AND user_id = ? ORDER BY version DESC LIMIT -1 OFFSET ?"
-  ).bind(id, user.id, MAX_SAVE_VERSIONS).all();
-  if (oldVersions.results?.length) {
-    await env.SAVES.delete(oldVersions.results.map(row => row.object_key));
-    await env.DB.batch(oldVersions.results.map(row => env.DB.prepare("DELETE FROM save_versions WHERE save_id = ? AND user_id = ? AND version = ?").bind(id, user.id, row.version)));
-  }
-  return response({ id, name, version, sizeBytes: bytes.byteLength, updatedAt: now }, existing ? 200 : 201);
-}
-
-async function listSaveVersions(env, user, saveId) {
-  const save = await env.DB.prepare("SELECT id FROM saves WHERE id = ? AND user_id = ?").bind(saveId, user.id).first();
-  if (!save) return response({ error: "Save not found." }, 404);
-  const result = await env.DB.prepare(
-    "SELECT version, size_bytes AS sizeBytes, created_at AS createdAt FROM save_versions WHERE save_id = ? AND user_id = ? ORDER BY version DESC"
-  ).bind(saveId, user.id).all();
-  return response({ versions: result.results || [] });
-}
-
-async function downloadSave(env, user, saveId, url) {
-  const version = url.searchParams.has("version") ? Number(url.searchParams.get("version")) : null;
-  let row;
-  if (version === null) {
-    row = await env.DB.prepare("SELECT current_version AS version, current_object_key AS object_key, name FROM saves WHERE id = ? AND user_id = ?").bind(saveId, user.id).first();
-  } else if (Number.isInteger(version) && version > 0) {
-    row = await env.DB.prepare("SELECT version, object_key, (SELECT name FROM saves WHERE id = ? AND user_id = ?) AS name FROM save_versions WHERE save_id = ? AND user_id = ? AND version = ?").bind(saveId, user.id, saveId, user.id, version).first();
-  }
-  if (!row) return response({ error: "Save version not found." }, 404);
-  const object = await env.SAVES.get(row.object_key);
-  if (!object) return response({ error: "Save data is temporarily unavailable." }, 503);
-  return new Response(object.body, {
-    headers: {
-      "Content-Type": "application/octet-stream",
-      "Cache-Control": "no-store",
-      "Content-Length": String(object.size),
-      "Content-Disposition": 'attachment; filename="gravity-save.sav"',
-      "X-Save-Version": String(row.version),
-      "X-Save-Name": encodeURIComponent(row.name),
-      "X-Save-Compression": object.customMetadata?.compression || "none"
-    }
-  });
-}
-
-async function deleteSave(env, user, saveId) {
-  const versions = await env.DB.prepare("SELECT object_key, size_bytes FROM save_versions WHERE save_id = ? AND user_id = ?").bind(saveId, user.id).all();
-  if (!versions.results?.length) return response({ error: "Save not found." }, 404);
-  const storedBytes = versions.results.reduce((total, row) => total + row.size_bytes, 0);
-  await env.SAVES.delete(versions.results.map(row => row.object_key));
-  await env.DB.batch([
-    env.DB.prepare("DELETE FROM save_versions WHERE save_id = ? AND user_id = ?").bind(saveId, user.id),
-    env.DB.prepare("DELETE FROM saves WHERE id = ? AND user_id = ?").bind(saveId, user.id),
-    env.DB.prepare("UPDATE account_storage SET used_bytes = MAX(0, used_bytes - ?) WHERE user_id = ?").bind(storedBytes, user.id)
-  ]);
-  return response({ deleted: true });
-}
-
 async function handle(request, env) {
   const url = new URL(request.url);
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders() });
@@ -350,17 +224,6 @@ async function handle(request, env) {
   if (url.pathname === "/api/logout" && request.method === "POST") {
     await env.DB.prepare("UPDATE sessions SET revoked_at = ? WHERE jti = ? AND user_id = ? AND revoked_at IS NULL").bind(Math.floor(Date.now() / 1000), user.jti, user.id).run();
     return response({ loggedOut: true });
-  }
-  if (url.pathname === "/api/saves" && request.method === "GET") return saveList(env, user);
-  if (url.pathname === "/api/saves" && request.method === "POST") return uploadSave(request, env, user);
-  const match = url.pathname.match(/^\/api\/saves\/([0-9a-f-]{36})(?:\/(content|versions))?$/i);
-  if (match) {
-    const saveId = match[1];
-    const suffix = match[2] || "";
-    if (suffix === "versions" && request.method === "GET") return listSaveVersions(env, user, saveId);
-    if (suffix === "content" && request.method === "GET") return downloadSave(env, user, saveId, url);
-    if (suffix === "content" && request.method === "PUT") return uploadSave(request, env, user, saveId);
-    if (suffix === "" && request.method === "DELETE") return deleteSave(env, user, saveId);
   }
   return response({ error: "Not found." }, 404);
 }
