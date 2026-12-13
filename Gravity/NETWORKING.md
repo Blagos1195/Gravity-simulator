@@ -1,50 +1,34 @@
 # Online services and multiplayer
 
-GRAVITY uses Gravity accounts for player identity and cloud saves. Epic Account Portal sign-in is not used. Players do not need an Epic Games account or a custom domain.
+GRAVITY uses Gravity accounts for player identity and EOS for Internet multiplayer. Epic Account Portal sign-in is not used. Players do not need an Epic Games account or a custom domain.
 
-## Gravity accounts and cloud saves
+## Gravity accounts
 
 The Cloudflare Worker is in `cloud/worker`.
 
-- Cloudflare Workers provides the account and save API.
-- D1 stores account records, password hashes, sessions, save metadata and rate-limit counters.
-- R2 stores compressed save files and retained versions.
+- Cloudflare Workers provides the account and multiplayer-ticket API.
+- D1 stores account records, password hashes, sessions and rate-limit counters.
 - Passwords are salted and hashed with PBKDF2-HMAC-SHA-256.
 - Session tokens are signed by a Worker secret and can be revoked.
-- Save operations are scoped to the authenticated account.
-- Uploads use version checks to prevent silent cross-computer overwrites.
-- Each save is limited to 16 MiB compressed.
-- Each account is limited to 100 MiB of retained cloud-save data.
-- The latest five versions of each save are retained.
+- Multiplayer verification tickets are single-use and expire after 60 seconds.
 
 Email verification and password recovery are not included yet. They need an email-delivery provider and must be added before public release.
 
 ### Deploy the Cloudflare service
 
-Follow `cloud/worker/README.md` to create the D1 database and R2 bucket, apply the migration, set `SESSION_SIGNING_KEY` as a Worker secret and deploy.
+Follow `cloud/worker/README.md` to create the D1 database, apply the migrations, set `SESSION_SIGNING_KEY` as a Worker secret and deploy. No R2 bucket or R2 credentials are required.
 
 After deployment, copy the Worker URL into **Project Settings > General > Gravity > Online > API Base URL**. Do not put the Worker signing key or database credentials in the Godot project.
 
 The game stores its short-lived bearer session token in its local user configuration so players can remain signed in. This file is protected by the local operating-system account, not by a separate encrypted credential vault.
 
-### Cloud save workflow
+## Local saves
 
-Open **GAME LOAD > CLOUD SAVES**.
-
-- Upload or update a local save.
-- View cloud save versions and sizes.
-- Download a cloud save into a selected local slot.
-- Restore one of the latest five retained cloud versions.
-- Delete a cloud save.
-- Keep local saves and local history available offline.
-
-Cloud saves are synchronised when the player chooses to upload or download. Autosaves are not uploaded automatically.
-
-If another computer has uploaded a newer version, an outdated upload is rejected with a conflict instead of overwriting it. Download the latest cloud version before continuing to update that cloud save.
+Campaign saves, autosaves and save history remain on the player's computer under the game's local user data directory. There is no cloud-save upload, download or synchronisation feature.
 
 ## EOS setup for Internet multiplayer
 
-EOS is used for lobby discovery and P2P transport, not Gravity account authentication. The game signs into EOS using EOS Connect Device ID authentication after the player signs into a Gravity account. Device IDs are local to each computer; the same Gravity account can therefore have a different EOS Product User ID on another computer. Cloud saves remain linked to the Gravity account.
+EOS is used for lobby discovery and P2P transport, not Gravity account authentication. The game signs into EOS using EOS Connect Device ID authentication after the player signs into a Gravity account. Device IDs are local to each computer; the same Gravity account can therefore have a different EOS Product User ID on another computer.
 
 The EOSG addon is included under `addons/epic-online-services-godot`. Its native extension must load successfully on the target platform.
 
@@ -82,10 +66,9 @@ LAN mode does not require a Gravity account or EOS sign-in.
 
 ## Security and privacy
 
-- Cloudflare validates every account session and checks save ownership on the server.
+- Cloudflare validates every account session and checks multiplayer-ticket ownership on the server.
 - Passwords are never stored as plaintext.
 - Worker signing keys and database credentials remain server-side.
-- Save uploads are size-limited and version-checked.
 - EOS P2P does not make a connected peer trustworthy.
 - The host validates guest control requests and remains authoritative for simulation state.
 - The lobby ID is not a password. Host approval is the access gate.
