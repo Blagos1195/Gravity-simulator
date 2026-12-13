@@ -81,6 +81,49 @@ func verify_multiplayer_ticket(ticket: String, product_user_id: String) -> Dicti
 		"productUserId": product_user_id
 	}, false)
 
+func _request_json(path: String, method: int, payload: Dictionary = {}, authenticated: bool = true) -> Dictionary:
+	var headers := ["Content-Type: application/json"]
+	var body := JSON.stringify(payload).to_utf8_buffer() if method != HTTPClient.METHOD_GET else PackedByteArray()
+	return await _perform_request(path, method, body, "application/json", headers, authenticated)
+
+func _perform_request(path: String, method: int, body: PackedByteArray, content_type: String, extra_headers: Array[String], authenticated: bool) -> Dictionary:
+	if api_base_url.is_empty():
+		return {"ok": false, "error": "Online services are not configured. Set gravity/online/api_base_url in Project Settings."}
+	if not api_base_url.begins_with("https://") and not api_base_url.begins_with("http://127.0.0.1") and not api_base_url.begins_with("http://localhost"):
+		return {"ok": false, "error": "The Gravity online API must use HTTPS."}
+	if authenticated and access_token.is_empty():
+		return {"ok": false, "error": "Sign in to a Gravity account first."}
+	var headers: Array[String] = ["Accept: application/json"]
+	if not content_type.is_empty():
+		headers.append("Content-Type: %s" % content_type)
+	if authenticated:
+		headers.append("Authorization: Bearer %s" % access_token)
+	headers.append_array(extra_headers)
+	var http := HTTPRequest.new()
+	http.timeout = 25.0
+	add_child(http)
+	var request_error := http.request_raw(api_base_url + path, headers, method, body)
+	if request_error != OK:
+		http.queue_free()
+		return {"ok": false, "error": "Could not start the online request: %s" % error_string(request_error)}
+	var completed: Array = await http.request_completed
+	http.queue_free()
+	var response_code := int(completed[1])
+	var response_body: PackedByteArray = completed[3]
+	var response_text := response_body.get_string_from_utf8()
+	var parsed: Variant = JSON.parse_string(response_text) if not response_text.is_empty() else {}
+	var data: Dictionary = parsed if parsed is Dictionary else {}
+	if response_code < 200 or response_code >= 300:
+		return {
+			"ok": false,
+			"status": response_code,
+			"error": str(data.get("error", "Online request failed (%d)." % response_code))
+		}
+	if method == HTTPClient.METHOD_GET and path.contains("/content"):
+		return {"ok": true, "status": response_code, "body": response_body, "headers": completed[2]}
+	return {"ok": true, "status": response_code, "data": data, "headers": completed[2]}
+
+
 func _save_session() -> void:
 	var config := ConfigFile.new()
 	config.set_value("account", "access_token", access_token)
