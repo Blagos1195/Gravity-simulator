@@ -7,7 +7,6 @@ const ACCOUNT_CONFIG_PATH := "user://gravity_account.cfg"
 var api_base_url := ""
 var access_token := ""
 var current_user: Dictionary = {}
-var cloud_save_links: Dictionary = {}
 var request_in_progress := false
 
 func _ready() -> void:
@@ -15,7 +14,6 @@ func _ready() -> void:
 	var config := ConfigFile.new()
 	if config.load(ACCOUNT_CONFIG_PATH) == OK:
 		access_token = str(config.get_value("account", "access_token", ""))
-		cloud_save_links = config.get_value("account", "cloud_save_links", {})
 	if not access_token.is_empty() and not api_base_url.is_empty():
 		call_deferred("_restore_session")
 
@@ -86,7 +84,6 @@ func verify_multiplayer_ticket(ticket: String, product_user_id: String) -> Dicti
 func _save_session() -> void:
 	var config := ConfigFile.new()
 	config.set_value("account", "access_token", access_token)
-	config.set_value("account", "cloud_save_links", cloud_save_links)
 	config.save(ACCOUNT_CONFIG_PATH)
 
 func _clear_session() -> void:
