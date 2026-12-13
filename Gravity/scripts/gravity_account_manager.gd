@@ -119,10 +119,7 @@ func _perform_request(path: String, method: int, body: PackedByteArray, content_
 			"status": response_code,
 			"error": str(data.get("error", "Online request failed (%d)." % response_code))
 		}
-	if method == HTTPClient.METHOD_GET and path.contains("/content"):
-		return {"ok": true, "status": response_code, "body": response_body, "headers": completed[2]}
 	return {"ok": true, "status": response_code, "data": data, "headers": completed[2]}
-
 
 func _save_session() -> void:
 	var config := ConfigFile.new()
