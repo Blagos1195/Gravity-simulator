@@ -3,7 +3,7 @@ name: Multiplayer foundation checks
 on:
   push:
     branches:
-      - feature/eos-multiplayer-foundation
+      - main
     paths:
       - "Gravity/**"
       - ".github/workflows/multiplayer-foundation.yml"
