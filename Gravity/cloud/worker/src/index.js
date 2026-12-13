@@ -153,7 +153,6 @@ async function register(request, env) {
   } catch {
     return response({ error: "That username is already taken." }, 409);
   }
-  await env.DB.prepare("INSERT INTO account_storage (user_id, used_bytes) VALUES (?, 0)").bind(userId).run();
   const token = await createSession(env, userId);
   return response({ token, expiresIn: SESSION_SECONDS, user: { id: userId, username, displayName } }, 201);
 }
