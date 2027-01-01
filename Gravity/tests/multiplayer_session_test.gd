@@ -3,6 +3,8 @@ extends SceneTree
 const MainScene = preload("res://scenes/main.tscn")
 const MultiplayerGameModes = preload("res://scripts/multiplayer_game_modes.gd")
 const CombatSystem = preload("res://scripts/combat_system.gd")
+const RocketAssembly = preload("res://scripts/rocket_assembly.gd")
+const RocketDesign = preload("res://scripts/rocket_design.gd")
 const TEST_PORT := 24567
 
 class MockEOSPlatform extends Node:
@@ -136,6 +138,11 @@ func _run() -> void:
 	assert(not main._join_lan_session("8.8.8.8", TEST_PORT))
 	assert(not main._start_lan_host(TEST_PORT, "0.0.0.0"))
 	if role == "ui":
+		var versus_design: Dictionary = RocketDesign.create_default()
+		var weapon_stage: Dictionary = RocketAssembly.add_component(versus_design.stages[0], "pulse_laser_cannon")
+		assert(not weapon_stage.is_empty())
+		versus_design["stages"][0] = weapon_stage
+		main.rocket_design = versus_design
 		main._start_flight(false)
 		main.network_game_mode = MultiplayerGameModes.PHYSICS_VERSUS
 		main._prepare_network_session("host", "lan")
@@ -149,6 +156,11 @@ func _run() -> void:
 		main.network_weapon_cooldowns["7"] = -100000
 		main._fire_network_weapon(7, CombatSystem.LASER)
 		assert(float(main.network_combat_states["0"].shields) < 50.0)
+		var player_weapon_ammo := -1
+		for component in player_vehicle.rocket_stages[0].get("components", []):
+			if str(component.get("id", "")) == "pulse_laser_cannon":
+				player_weapon_ammo = int(component.get("ammo_remaining", -1))
+		assert(player_weapon_ammo == 119)
 		main._remove_network_player_vehicle(7)
 		assert(main.fleet_sims.size() == 1)
 		assert(not main.network_peer_vehicle_names.has(7))
