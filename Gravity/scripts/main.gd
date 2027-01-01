@@ -7422,7 +7422,6 @@ func _build_flight_hud() -> void:
 	telescope_button = Button.new()
 	telescope_button.text = "ACTIVATE TELESCOPE  [T]"
 	telescope_button.disabled = true
-	telescope_button.visible = not versus_mode
 	telescope_button.pressed.connect(func():
 		if not is_instance_valid(sim):
 			return
