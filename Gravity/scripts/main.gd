@@ -196,6 +196,8 @@ var network_max_mass_kg := 250000.0
 var network_max_weapons := 4
 var network_world_scale := "Multiplayer 0.01x"
 var network_previous_world_scale := "Compressed"
+var network_previous_realism := "Realistic"
+var network_previous_infinite_fuel := false
 var network_vehicle_builder: RocketBuilder
 var network_vehicle_builder_window: Window
 var network_host_scale_selector: OptionButton
@@ -448,6 +450,8 @@ func _join_lan_session(address: String, port: int) -> bool:
 func _prepare_network_session(role: String, transport: String) -> void:
 	if network_role.is_empty():
 		network_previous_world_scale = world_scale
+		network_previous_realism = realism
+		network_previous_infinite_fuel = infinite_weightless_fuel
 	network_role = role
 	network_transport = transport
 	_initialize_network_combat()
@@ -988,6 +992,8 @@ func _leave_network_session() -> void:
 		network_vehicle_builder = null
 	if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS:
 		world_scale = network_previous_world_scale
+		realism = network_previous_realism
+		infinite_weightless_fuel = network_previous_infinite_fuel
 		PlanetarySystem.set_world_scale(world_scale)
 		FlightComputer.set_world_scale(world_scale)
 
@@ -2426,7 +2432,7 @@ func _show_multiplayer_dialog_window() -> void:
 	heading.add_theme_color_override("font_color", Color(0.86, 0.94, 1.0))
 	layout.add_child(heading)
 	var description := Label.new()
-	description.text = "The host runs the campaign. Guests can control the vehicle and assist with staging and guidance."
+	description.text = "Choose a mode and host rules. In Physics Versus, every player builds and controls an independent spacecraft."
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	description.add_theme_color_override("font_color", Color(0.62, 0.74, 0.86))
 	layout.add_child(description)
