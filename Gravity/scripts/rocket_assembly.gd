@@ -576,7 +576,7 @@ static func stage_rcs_elements(stage: Dictionary, stage_center_y: float = 0.0) -
 	]
 	for index in range(components.size()):
 		var component: Dictionary = components[index]
-		if str(component.get("kind", "")) != "rcs" or not bool(component.get("rcs_enabled", true)):
+		if str(component.get("kind", "")) != "rcs" or not bool(component.get("rcs_enabled", true)) or bool(component.get("destroyed", false)) or float(component.get("component_health", 100.0)) <= 0.0:
 			continue
 		var angle := deg_to_rad(float(component.get("rotation_deg", 0.0)))
 		var radius := maxf(0.1, float(component.get("collision_radius_m", 0.65)) * 0.5)
