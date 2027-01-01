@@ -1205,7 +1205,8 @@ func _network_peer_id_for_vehicle(vehicle: SimulationView) -> int:
 func _network_weapon_component(vehicle: SimulationView, weapon_key: String) -> Dictionary:
 	if vehicle == null or not is_instance_valid(vehicle):
 		return {}
-	for stage_index in range(vehicle.stage_index, vehicle.rocket_stages.size()):
+	var unavailable: Dictionary = {}
+	for stage_index in range(maxi(0, vehicle.stage_index), vehicle.rocket_stages.size()):
 		var stage: Dictionary = vehicle.rocket_stages[stage_index]
 		var components: Array = stage.get("components", [])
 		for component_index in range(components.size()):
@@ -1213,9 +1214,13 @@ func _network_weapon_component(vehicle: SimulationView, weapon_key: String) -> D
 			if str(component.get("kind", "")) != "weapon" or str(component.get("weapon_type", "")) != weapon_key:
 				continue
 			var ammo_remaining := int(component.get("ammo_remaining", component.get("ammo_capacity", 0)))
-			if ammo_remaining > 0:
-				return {"stage_index": stage_index, "component_index": component_index, "component": component.duplicate(true), "ammo_remaining": ammo_remaining}
-	return {}
+			var destroyed := bool(component.get("destroyed", false)) or float(component.get("component_health", 100.0)) <= 0.0
+			var result := {"stage_index": stage_index, "component_index": component_index, "component": component.duplicate(true), "ammo_remaining": ammo_remaining, "destroyed": destroyed, "available": not destroyed and ammo_remaining > 0}
+			if bool(result.available):
+				return result
+			if unavailable.is_empty():
+				unavailable = result
+	return unavailable
 
 func _network_weapon_muzzle_position(vehicle: SimulationView, component: Dictionary) -> Vector2:
 	var local_position := Vector2.ZERO
@@ -1363,7 +1368,7 @@ func _fire_network_weapon(sender_id: int, weapon: String) -> void:
 		return
 	var weapon_key := str(weapon)
 	var weapon_location := _network_weapon_component(shooter, weapon_key)
-	if weapon_location.is_empty():
+	if weapon_location.is_empty() or not bool(weapon_location.get("available", false)):
 		return
 	var weapon_component: Dictionary = weapon_location.component
 	var weapon_def: Dictionary = CombatSystem.weapon_definition(weapon_key)
@@ -1510,7 +1515,11 @@ func _network_weapon_ammo_snapshot() -> Dictionary:
 		for stage in vehicle.rocket_stages:
 			for component in stage.get("components", []):
 				if str(component.get("kind", "")) == "weapon":
-					vehicle_ammo[str(component.get("part_uid", ""))] = int(component.get("ammo_remaining", component.get("ammo_capacity", 0)))
+					vehicle_ammo[str(component.get("part_uid", ""))] = {
+						"ammo_remaining": int(component.get("ammo_remaining", component.get("ammo_capacity", 0))),
+						"component_health": float(component.get("component_health", 100.0)),
+						"destroyed": bool(component.get("destroyed", false))
+					}
 		snapshot[str(vehicle.vehicle_name)] = vehicle_ammo
 	return snapshot
 
@@ -1530,8 +1539,12 @@ func _apply_network_weapon_ammo_snapshot(snapshot: Dictionary) -> void:
 				var component: Dictionary = components[component_index]
 				var part_uid := str(component.get("part_uid", ""))
 				if str(component.get("kind", "")) == "weapon" and vehicle_ammo.has(part_uid):
-					component["ammo_remaining"] = maxi(0, int(vehicle_ammo[part_uid]))
-					components[component_index] = component
+					var ammo_state: Variant = vehicle_ammo[part_uid]
+					if ammo_state is Dictionary:
+						component["ammo_remaining"] = maxi(0, int(ammo_state.get("ammo_remaining", 0)))
+						component["component_health"] = clampf(float(ammo_state.get("component_health", 100.0)), 0.0, 100.0)
+						component["destroyed"] = bool(ammo_state.get("destroyed", false))
+						components[component_index] = component
 					changed = true
 			if changed:
 				stage["components"] = components
@@ -5749,6 +5762,12 @@ func _refresh_network_weapon_hud() -> void:
 		if weapon_location.is_empty():
 			button.disabled = true
 			button.text = "%s  •  NOT INSTALLED" % str(weapon_def.get("label", weapon_key))
+		elif bool(weapon_location.get("destroyed", false)):
+			button.disabled = true
+			button.text = "%s  •  DESTROYED" % str(weapon_def.get("label", weapon_key))
+		elif int(weapon_location.get("ammo_remaining", 0)) <= 0:
+			button.disabled = true
+			button.text = "%s  •  EMPTY" % str(weapon_def.get("label", weapon_key))
 		else:
 			button.disabled = false
 			button.text = "%s  •  %d" % [str(weapon_def.get("label", weapon_key)), int(weapon_location.get("ammo_remaining", 0))]
