@@ -461,7 +461,7 @@ func _solar_generation_rate() -> float:
 		var stages: Array = design.get("stages", [])
 		for index in range(int(docked_visual.get("stage_index", 0)), stages.size()):
 			for component in stages[index].get("components", []):
-				if str(component.get("kind", "")) == "power" and bool(component.get("deployed", false)):
+				if str(component.get("kind", "")) == "power" and bool(component.get("deployed", false)) and not bool(component.get("destroyed", false)) and float(component.get("component_health", 100.0)) > 0.0:
 					generation += maxf(0.0, float(component.get("power_generation_w", 0.0)))
 	var solar_distance := maxf(0.1 * PlanetarySystem.ASTRONOMICAL_UNIT, rocket_position.length())
 	return generation * pow(PlanetarySystem.ASTRONOMICAL_UNIT / solar_distance, 2.0)
