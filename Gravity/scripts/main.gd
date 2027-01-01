@@ -1243,7 +1243,7 @@ func _remove_network_player_vehicle(peer_id: int) -> void:
 	var vehicle := _find_vehicle_by_name(vehicle_name)
 	if vehicle != null:
 		var index := fleet_sims.find(vehicle)
-		var was_active := vehicle == sim
+		var was_active: bool = vehicle == sim
 		if index >= 0:
 			fleet_sims.remove_at(index)
 			if index < active_vehicle_index:
