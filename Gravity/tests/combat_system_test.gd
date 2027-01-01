@@ -7,6 +7,8 @@ func _initialize() -> void:
 	assert(CombatSystem.weapon_definition(CombatSystem.LASER).gravity_scale == 0.0)
 	assert(CombatSystem.weapon_definition(CombatSystem.GUN).gravity_scale == 1.0)
 	assert(CombatSystem.weapon_definition(CombatSystem.MISSILE).homing > 0.0)
+	assert(CombatSystem.segment_circle_fraction(Vector2.ZERO, Vector2(100.0, 0.0), Vector2(50.0, 0.0), 5.0) >= 0.0)
+	assert(CombatSystem.segment_circle_fraction(Vector2.ZERO, Vector2(100.0, 0.0), Vector2(50.0, 20.0), 5.0) < 0.0)
 	var state := CombatSystem.new_match_state()
 	state = CombatSystem.apply_damage(state, 60.0)
 	assert(state.shields == 0.0)
