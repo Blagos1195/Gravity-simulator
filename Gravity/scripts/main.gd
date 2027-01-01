@@ -1174,6 +1174,10 @@ func _receive_network_match_config(config: Dictionary) -> void:
 		realism = "Realistic"
 		PlanetarySystem.set_world_scale(network_world_scale)
 		FlightComputer.set_world_scale(network_world_scale)
+		for vehicle in fleet_sims:
+			vehicle.world_scale = world_scale
+			vehicle.realism = realism
+			vehicle.infinite_weightless_fuel = false
 	network_match = MultiplayerGameModes.new_match(
 		network_game_mode,
 		network_host_role,
