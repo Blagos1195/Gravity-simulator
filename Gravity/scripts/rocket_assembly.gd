@@ -10,8 +10,8 @@ static func _catalog() -> Dictionary:
 
 static func component_options() -> Array:
 	var options: Array = []
-	for category in ["tanks", "engines", "decouplers", "structures", "rcs", "rcs_tanks", "docking_ports", "power", "payloads"]:
-		var component_kind: String = str({"rcs": "rcs", "rcs_tanks": "tank", "docking_ports": "docking_port", "power": "power", "payloads": "payload"}.get(category, category.trim_suffix("s")))
+	for category in ["tanks", "engines", "decouplers", "structures", "rcs", "rcs_tanks", "docking_ports", "power", "payloads", "weapons"]:
+		var component_kind: String = str({"rcs": "rcs", "rcs_tanks": "tank", "docking_ports": "docking_port", "power": "power", "payloads": "payload", "weapons": "weapon"}.get(category, category.trim_suffix("s")))
 		for definition in _catalog().get(category, []):
 			var option: Dictionary = definition.duplicate(true)
 			option["kind"] = component_kind
@@ -115,6 +115,8 @@ static func add_component(stage: Dictionary, component_id: String, attachment: S
 		definition["engine_enabled"] = true
 	if str(definition.get("kind", "")) == "tank":
 		definition["fuel_supply_enabled"] = true
+	if str(definition.get("kind", "")) == "weapon":
+		definition["ammo_remaining"] = int(definition.get("ammo_capacity", 0))
 	if attachment in ["radial", "side"]:
 		definition["mirror"] = mirrored
 		definition["side"] = -1 if side < 0 else 1
@@ -272,6 +274,7 @@ static func compile_stage(stage: Dictionary, components: Array) -> Dictionary:
 	var rcs_flow := 0.0
 	var rcs_torque := 0.0
 	var docking_port_count := 0
+	var weapon_count := 0
 	var resource_capacities: Dictionary = {}
 	var total_length := 0.0
 	var maximum_radius := 0.1
@@ -314,6 +317,8 @@ static func compile_stage(stage: Dictionary, components: Array) -> Dictionary:
 			resource_capacities[resource] = float(resource_capacities.get(resource, 0.0)) + float(component_resources[resource]) * copies
 		if str(component.get("kind", "")) == "docking_port":
 			docking_port_count += int(copies)
+		if component_kind == "weapon":
+			weapon_count += int(copies)
 		if attachment == "stack":
 			total_length += maxf(0.0, float(component.get("length_m", 0.0)))
 			maximum_radius = maxf(maximum_radius, float(component.get("collision_radius_m", 0.1)))
@@ -349,6 +354,7 @@ static func compile_stage(stage: Dictionary, components: Array) -> Dictionary:
 	configured["rcs_flow"] = rcs_flow
 	configured["rcs_torque"] = rcs_torque
 	configured["docking_port_count"] = docking_port_count
+	configured["weapon_count"] = weapon_count
 	configured["resource_capacities"] = resource_capacities
 	configured["tank_states"] = ResourceNetwork.create_tank_states(components)
 	configured["engine_count"] = 1
