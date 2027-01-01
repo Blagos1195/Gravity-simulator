@@ -1184,9 +1184,23 @@ func _network_weapon_component(vehicle: SimulationView, weapon_key: String) -> D
 			var component: Dictionary = components[component_index]
 			if str(component.get("kind", "")) != "weapon" or str(component.get("weapon_type", "")) != weapon_key:
 				continue
-			if int(component.get("ammo_remaining", component.get("ammo_capacity", 0))) > 0:
-				return {"stage_index": stage_index, "component_index": component_index}
+			var ammo_remaining := int(component.get("ammo_remaining", component.get("ammo_capacity", 0)))
+			if ammo_remaining > 0:
+				return {"stage_index": stage_index, "component_index": component_index, "component": component.duplicate(true), "ammo_remaining": ammo_remaining}
 	return {}
+
+func _network_weapon_muzzle_position(vehicle: SimulationView, component: Dictionary) -> Vector2:
+	var local_position := Vector2.ZERO
+	match str(component.get("attachment", "stack")):
+		"free":
+			var position_data: Variant = component.get("position_m", [0.0, 0.0])
+			if position_data is Array and position_data.size() >= 2:
+				local_position = Vector2(float(position_data[0]), -float(position_data[1]))
+		"side":
+			local_position = Vector2(float(component.get("side", 1)) * (float(component.get("collision_radius_m", 0.5)) + 1.0), 0.0)
+		_:
+			local_position = Vector2(0.0, -float(component.get("length_m", 1.0)) * 0.5)
+	return vehicle.rocket_position + local_position.rotated(vehicle.rotation_angle)
 
 func _consume_network_weapon_ammo(vehicle: SimulationView, weapon_location: Dictionary) -> void:
 	var stage_index := int(weapon_location.get("stage_index", -1))
@@ -1206,6 +1220,7 @@ func _consume_network_weapon_ammo(vehicle: SimulationView, weapon_location: Dict
 	if stage_index < launch_stages.size():
 		launch_stages[stage_index] = stage.duplicate(true)
 		vehicle.launch_design["stages"] = launch_stages
+	_refresh_network_weapon_hud()
 
 func _place_network_vehicle_in_orbit(vehicle: SimulationView, phase_rad: float) -> bool:
 	if vehicle == null or not is_instance_valid(vehicle):
@@ -1322,7 +1337,11 @@ func _fire_network_weapon(sender_id: int, weapon: String) -> void:
 	var weapon_location := _network_weapon_component(shooter, weapon_key)
 	if weapon_location.is_empty():
 		return
+	var weapon_component: Dictionary = weapon_location.component
 	var weapon_def: Dictionary = CombatSystem.weapon_definition(weapon_key)
+	var weapon_rotation := deg_to_rad(float(weapon_component.get("rotation_deg", 0.0)))
+	var direction := Vector2.UP.rotated(shooter.rotation_angle + weapon_rotation)
+	var muzzle_position := _network_weapon_muzzle_position(shooter, weapon_component)
 	var now_msec := Time.get_ticks_msec()
 	var cooldown_key := str(sender_id)
 	var last_fire_msec := int(network_weapon_cooldowns.get(cooldown_key, 0))
@@ -1354,8 +1373,7 @@ func _fire_network_weapon(sender_id: int, weapon: String) -> void:
 
 	if weapon_key == CombatSystem.LASER:
 		if nearest != null and nearest_distance <= float(weapon_def.range):
-			var direction := Vector2.UP.rotated(shooter.rotation_angle)
-			var to_target: Vector2 = nearest.rocket_position - shooter.rocket_position
+			var to_target: Vector2 = nearest.rocket_position - muzzle_position
 			if to_target.length_squared() > 0.0 and to_target.normalized().dot(direction) >= 0.0:
 				var target_key := str(nearest_peer_id)
 				var target_state: Dictionary = network_combat_states.get(target_key, CombatSystem.new_match_state())
@@ -1371,11 +1389,10 @@ func _fire_network_weapon(sender_id: int, weapon: String) -> void:
 		return
 
 	var speed := float(weapon_def.speed)
-	var direction := Vector2.UP.rotated(shooter.rotation_angle)
 	network_combat_projectiles.append({
 		"owner": sender_id,
 		"weapon": weapon_key,
-		"position": shooter.rocket_position,
+		"position": muzzle_position,
 		"velocity": direction * speed + shooter.velocity,
 		"age": 0.0,
 		"damage": float(weapon_def.damage),
