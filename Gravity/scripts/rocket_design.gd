@@ -352,7 +352,7 @@ static func multiplayer_build_cost(design: Dictionary) -> float:
 	return mass * 500.0 + thrust * 0.05 + float(stages.size()) * 1000000.0 + float(component_count) * 100000.0 + float(weapon_count) * 2000000.0
 
 static func multiplayer_validation_errors(design: Dictionary, budget: float, max_stages: int, max_mass_kg: float, max_weapons: int) -> PackedStringArray:
-	var errors := validation_errors(design)
+	var errors := validation_errors(design, false)
 	var stages: Array = design.get("stages", [])
 	if stages.size() > max_stages:
 		errors.append("The host allows a maximum of %d stages." % max_stages)
