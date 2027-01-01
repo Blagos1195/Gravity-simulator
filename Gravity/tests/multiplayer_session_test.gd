@@ -163,7 +163,7 @@ func _run() -> void:
 		var has_autopilot_control := false
 		var has_flight_computer_control := false
 		for button in versus_hud_buttons:
-			has_pause_control = has_pause_control or str(button.text).begins_with("PAUSE")
+			has_pause_control = has_pause_control or (button.visible and str(button.text).begins_with("PAUSE"))
 			has_autopilot_control = has_autopilot_control or str(button.text) == "AUTOPILOT"
 			has_flight_computer_control = has_flight_computer_control or str(button.text) == "FLIGHT COMPUTER"
 		assert(not has_pause_control)
