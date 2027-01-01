@@ -117,6 +117,8 @@ static func add_component(stage: Dictionary, component_id: String, attachment: S
 		definition["fuel_supply_enabled"] = true
 	if str(definition.get("kind", "")) == "weapon":
 		definition["ammo_remaining"] = int(definition.get("ammo_capacity", 0))
+		definition["component_health"] = float(definition.get("component_health", 100.0))
+		definition["destroyed"] = false
 	if attachment in ["radial", "side"]:
 		definition["mirror"] = mirrored
 		definition["side"] = -1 if side < 0 else 1
