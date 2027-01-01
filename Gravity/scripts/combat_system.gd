@@ -115,6 +115,9 @@ static func segment_component_hit(stages: Array, stage_index: int, vehicle_posit
 		cursor += float(geometry.get("length", 1.0))
 	return best_hit
 
+static func debris_impact_damage(speed: float, radius: float) -> float:
+	return clampf(maxf(0.0, speed) * 0.15 + maxf(0.0, radius) * 2.0, 5.0, 60.0)
+
 static func apply_component_damage(component: Dictionary, damage: float) -> Dictionary:
 	var result := component.duplicate(true)
 	var health := clampf(float(result.get("component_health", 100.0)) - maxf(0.0, damage), 0.0, 100.0)
