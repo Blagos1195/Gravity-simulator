@@ -98,6 +98,7 @@ var network_payload_receivers: Dictionary = {}
 var network_payload_receive_bytes := 0
 var network_authorized_peer_id := 0
 var network_pending_peer_id := 0
+var network_pending_peer_queue: Array[int] = []
 var network_approval_timer: Timer
 var network_approval_dialog: ConfirmationDialog
 var network_control_window_start_msec := 0
@@ -423,6 +424,7 @@ func _prepare_network_session(role: String, transport: String) -> void:
 	_initialize_network_combat()
 	network_authorized_peer_id = 0
 	network_pending_peer_id = 0
+	network_pending_peer_queue.clear()
 	network_authorized_peer_ids.clear()
 	network_match = MultiplayerGameModes.new_match(
 		network_game_mode,
@@ -913,6 +915,7 @@ func _leave_network_session() -> void:
 	network_authorized_peer_id = 0
 	network_authorized_peer_ids.clear()
 	network_pending_peer_id = 0
+	network_pending_peer_queue.clear()
 	network_control_window_start_msec = 0
 	network_control_request_count = 0
 	_clear_network_approval_timer()
@@ -937,6 +940,23 @@ func _leave_network_session() -> void:
 	if is_instance_valid(network_leave_button):
 		network_leave_button.visible = false
 
+func _process_next_network_peer_request() -> void:
+	if network_role != "host" or network_pending_peer_id != 0:
+		return
+	while not network_pending_peer_queue.is_empty():
+		var peer_id := network_pending_peer_queue.pop_front()
+		if not multiplayer.get_peers().has(peer_id):
+			continue
+		network_pending_peer_id = peer_id
+		if network_transport == "eos":
+			if network_peer_accounts.has(peer_id):
+				_prompt_network_peer_approval(peer_id)
+			else:
+				_on_eos_peer_joined(peer_id)
+		else:
+			_prompt_network_peer_approval(peer_id)
+		return
+
 func _on_network_peer_connected(peer_id: int) -> void:
 	if network_role == "host":
 		if multiplayer.multiplayer_peer is ENetMultiplayerPeer and not _network_peer_has_private_source(peer_id):
@@ -947,8 +967,14 @@ func _on_network_peer_connected(peer_id: int) -> void:
 		if not (multiplayer.multiplayer_peer is ENetMultiplayerPeer) and network_transport != "eos":
 			_reject_network_peer(peer_id)
 			return
-		if network_pending_peer_id != 0:
+		if network_authorized_peer_ids.size() + network_pending_peer_queue.size() + int(network_pending_peer_id != 0) >= EOS_MULTIPLAYER_MAX_PLAYERS - 1:
 			_reject_network_peer(peer_id)
+			return
+		if network_pending_peer_id != 0:
+			if not network_pending_peer_queue.has(peer_id):
+				network_pending_peer_queue.append(peer_id)
+			if network_transport == "eos":
+				_on_eos_peer_joined(peer_id)
 			return
 		if network_authorized_peer_ids.size() >= EOS_MULTIPLAYER_MAX_PLAYERS - 1:
 			_reject_network_peer(peer_id)
@@ -970,7 +996,7 @@ func _on_network_peer_connected(peer_id: int) -> void:
 func _on_eos_peer_joined(peer_id: int) -> void:
 	if network_role != "host" or network_transport != "eos":
 		return
-	if peer_id != network_pending_peer_id:
+	if peer_id != network_pending_peer_id and not network_pending_peer_queue.has(peer_id):
 		_reject_network_peer(peer_id)
 		return
 	var eos_multiplayer := _eos_multiplayer_service()
@@ -1047,6 +1073,7 @@ func _authorize_network_peer(peer_id: int) -> void:
 		return
 	_send_network_snapshot(peer_id)
 	_send_network_match_config(peer_id)
+	_process_next_network_peer_request()
 	if is_instance_valid(status_label):
 		status_label.text = ("EOS HOST" if network_transport == "eos" else "PRIVATE NETWORK HOST") + "  •  GUEST AUTHORIZED"
 
@@ -1615,6 +1642,7 @@ func _reject_network_peer(peer_id: int) -> void:
 			eos_multiplayer.call("kick_peer_async", peer_id)
 	if multiplayer.get_peers().has(peer_id):
 		multiplayer.multiplayer_peer.disconnect_peer(peer_id, true)
+	_process_next_network_peer_request()
 	if is_instance_valid(status_label):
 		status_label.text = ("EOS HOST" if network_transport == "eos" else "PRIVATE NETWORK HOST") + "  •  GUEST ACCESS REJECTED"
 
@@ -1640,11 +1668,13 @@ func _on_network_peer_disconnected(peer_id: int) -> void:
 		network_pending_peer_id = 0
 		_clear_network_approval_timer()
 		_clear_network_approval_dialog()
+	network_pending_peer_queue.erase(peer_id)
 	if peer_id == network_authorized_peer_id:
 		network_authorized_peer_id = 0
 	_update_network_rotation_inputs()
 	if network_role == "host" and is_instance_valid(status_label):
 		status_label.text = "%s HOST  •  %d GUEST(S) CONNECTED" % ["EOS" if network_transport == "eos" else "LAN", multiplayer.get_peers().size()]
+	_process_next_network_peer_request()
 
 func _on_network_connected_to_server() -> void:
 	_set_network_status("CONNECTED  •  WAITING FOR HOST APPROVAL")
@@ -1671,7 +1701,7 @@ func _send_local_player_identity() -> void:
 @rpc("any_peer", "call_remote", "reliable")
 func _network_share_local_identity(username: String, product_user_id: String) -> void:
 	var sender_id := multiplayer.get_remote_sender_id()
-	if network_role != "host" or network_transport != "eos" or sender_id == 0 or sender_id != network_pending_peer_id:
+	if network_role != "host" or network_transport != "eos" or sender_id == 0 or (sender_id != network_pending_peer_id and not network_pending_peer_queue.has(sender_id)):
 		return
 	var cleaned_username := username.strip_edges().replace("\n", "").replace("\r", "")
 	if cleaned_username.is_empty() or cleaned_username.length() > 20 or product_user_id.length() < 8 or product_user_id.length() > 128:
@@ -1692,9 +1722,10 @@ func _network_share_local_identity(username: String, product_user_id: String) ->
 		_reject_network_peer(sender_id)
 		return
 	network_peer_accounts[sender_id] = {"username": cleaned_username}
-	_prompt_network_peer_approval(sender_id)
+	if sender_id == network_pending_peer_id:
+		_prompt_network_peer_approval(sender_id)
 	if is_instance_valid(status_label):
-		status_label.text = "EOS HOST  •  REVIEWING %s" % cleaned_username
+		status_label.text = "EOS HOST  •  RECEIVED IDENTITY FROM %s" % cleaned_username
 
 func _on_network_connection_failed() -> void:
 	_leave_network_session()
