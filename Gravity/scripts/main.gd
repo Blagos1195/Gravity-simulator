@@ -6894,7 +6894,7 @@ func _build_flight_hud() -> void:
 	network_match_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	network_match_label.visible = not network_role.is_empty()
 	info.add_child(network_match_label)
-	if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS:
+	if network_game_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.ASYMMETRIC]:
 		var weapon_row := HBoxContainer.new()
 		info.add_child(weapon_row)
 		network_weapon_buttons.clear()
