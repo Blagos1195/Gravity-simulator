@@ -39,6 +39,7 @@ const NETWORK_EOS_TRANSFER_TIMEOUT_MSEC := 30000
 const NETWORK_PAYLOAD_SNAPSHOT := 1
 const NETWORK_PAYLOAD_STATE := 2
 const NETWORK_MAX_CONTROL_REQUESTS_PER_SECOND := 40
+const NETWORK_MAX_COMBAT_PROJECTILES := 128
 const NETWORK_APPROVAL_TIMEOUT_S := 30.0
 const EOS_MULTIPLAYER_MAX_PLAYERS := 16
 const EOS_MULTIPLAYER_BUCKET_ID := "gravity-simulator-v1"
@@ -197,6 +198,7 @@ var network_match_label: Label
 var network_combat_states: Dictionary = {}
 var network_combat_projectiles: Array[Dictionary] = []
 var network_weapon_cooldowns: Dictionary = {}
+var network_combat_last_sync_msec := 0
 var network_selected_weapon := CombatSystem.LASER
 var network_weapon_buttons: Dictionary = {}
 var network_host_privacy: OptionButton
@@ -1210,6 +1212,8 @@ func _save_network_match_result() -> void:
 func _initialize_network_combat() -> void:
 	network_combat_states.clear()
 	network_combat_projectiles.clear()
+	network_combat_last_sync_msec = 0
+	network_weapon_cooldowns.clear()
 	network_combat_states["0"] = CombatSystem.new_match_state()
 
 func _network_requires_player_vehicles() -> bool:
@@ -1489,6 +1493,8 @@ func _fire_network_weapon(sender_id: int, weapon: String) -> void:
 		"homing": float(weapon_def.get("homing", 0.0)),
 		"target_name": "" if nearest == null else nearest.vehicle_name
 	})
+	if network_combat_projectiles.size() > NETWORK_MAX_COMBAT_PROJECTILES:
+		network_combat_projectiles.pop_front()
 
 func _update_network_combat(delta: float) -> void:
 	if network_role != "host" or not is_instance_valid(sim):
@@ -1606,11 +1612,15 @@ func _apply_network_weapon_ammo_snapshot(snapshot: Dictionary) -> void:
 func _broadcast_network_combat_state() -> void:
 	if network_role != "host":
 		return
+	var now_msec := Time.get_ticks_msec()
+	if now_msec - network_combat_last_sync_msec < 100:
+		return
+	network_combat_last_sync_msec = now_msec
 	var projectiles: Array[Dictionary] = []
 	for projectile in network_combat_projectiles:
 		projectiles.append(projectile)
 	var payload := {"states": network_combat_states, "projectiles": projectiles, "weapon_ammo": _network_weapon_ammo_snapshot()}
-	for peer_id in multiplayer.get_peers():
+	for peer_id in network_authorized_peer_ids:
 		rpc_id(peer_id, "_receive_network_combat_state", payload)
 
 @rpc("authority", "call_remote", "reliable")
