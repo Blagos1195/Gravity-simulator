@@ -1405,6 +1405,25 @@ func _damage_network_weapon_component(vehicle: SimulationView, damage: float) ->
 	}
 	_damage_network_component(vehicle, hit, damage, Vector2.ZERO)
 
+
+func _spawn_network_hull_wreckage(vehicle: SimulationView) -> void:
+	if vehicle == null or not is_instance_valid(vehicle):
+		return
+	var radius := CombatSystem.vehicle_collision_radius(vehicle.rocket_stages, vehicle.stage_index)
+	network_combat_debris.append({
+		"position": vehicle.rocket_position,
+		"velocity": vehicle.velocity,
+		"rotation": vehicle.rotation_angle,
+		"angular_velocity": 0.22,
+		"age": 0.0,
+		"lifetime": 120.0,
+		"length": maxf(2.0, radius * 1.4),
+		"radius": maxf(0.5, radius * 0.35),
+		"kind": "hull"
+	})
+	if network_combat_debris.size() > 256:
+		network_combat_debris.pop_front()
+
 func _network_weapon_muzzle_position(vehicle: SimulationView, component: Dictionary) -> Vector2:
 	var local_position := Vector2.ZERO
 	match str(component.get("attachment", "stack")):
@@ -1624,6 +1643,7 @@ func _fire_network_weapon(sender_id: int, weapon: String) -> void:
 			network_combat_states[target_key] = target_state
 			laser_hit_vehicle.crashed = bool(target_state.crashed)
 			if not was_crashed and bool(target_state.crashed):
+				_spawn_network_hull_wreckage(laser_hit_vehicle)
 				owner_state.kills = int(owner_state.kills) + 1
 				network_combat_states[owner_key] = owner_state
 			if is_instance_valid(status_label):
@@ -1704,6 +1724,7 @@ func _update_network_combat(delta: float) -> void:
 			network_combat_states[target_key] = target_state
 			hit_vehicle.crashed = bool(target_state.crashed)
 			if not was_crashed and bool(target_state.crashed):
+				_spawn_network_hull_wreckage(hit_vehicle)
 				var owner_key := str(projectile.owner)
 				var owner_state: Dictionary = network_combat_states.get(owner_key, CombatSystem.new_match_state())
 				owner_state.kills = int(owner_state.kills) + 1
