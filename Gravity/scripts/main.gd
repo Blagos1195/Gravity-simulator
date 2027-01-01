@@ -2237,7 +2237,7 @@ func _network_submit_vehicle_design(design: Dictionary) -> void:
 	if replacement == null:
 		rpc_id(sender_id, "_receive_network_design_result", false, "The host could not construct that spacecraft.")
 		return
-	var position_components: PackedFloat64Array = old_vehicle._get_rocket_position_components()
+	var position_components: PackedFloat64Array = old_vehicle.rocket_position_precise.duplicate()
 	replacement._set_rocket_position_components(float(position_components[0]), float(position_components[1]))
 	replacement.velocity = old_vehicle.velocity
 	replacement.rotation_angle = old_vehicle.rotation_angle
@@ -4389,7 +4389,8 @@ func _show_vehicle_component_editor(stage_index: int) -> void:
 		if active_builder == builder:
 			active_builder = null
 	)
-	builder.configure(rocket_design, stage_index)
+	var builder_constraints := _network_build_constraints() if not pending_network_host_transport.is_empty() and network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS else {}
+	builder.configure(rocket_design, stage_index, builder_constraints)
 	builder.design_changed.connect(func(updated_design: Dictionary):
 		rocket_design = updated_design.duplicate(true)
 		_update_design_stats()
@@ -8650,13 +8651,14 @@ func _load_game_from_path(path: String) -> void:
 	if status_label:
 		status_label.text = "LOADED  •  SLOT %02d  •  %d VEHICLES" % [save_slot, fleet_sims.size()]
 
-func _add_button(parent: Node, text_value: String, callback: Callable) -> void:
+func _add_button(parent: Node, text_value: String, callback: Callable) -> Button:
 	var button := Button.new()
 	button.text = text_value
 	button.custom_minimum_size = Vector2(0, 48)
 	button.add_theme_font_size_override("font_size", 15)
 	button.pressed.connect(callback)
 	parent.add_child(button)
+	return button
 
 func _add_setting_label(parent: Node, value: String) -> void:
 	var label := Label.new()
