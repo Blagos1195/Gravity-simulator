@@ -435,6 +435,9 @@ func _prepare_network_session(role: String, transport: String) -> void:
 		realism = "Arcade"
 		PlanetarySystem.set_world_scale("Compressed")
 		FlightComputer.set_world_scale("Compressed")
+\tif role == "host" and _network_requires_player_vehicles() and is_instance_valid(sim):
+\t\tif not _place_network_vehicle_in_orbit(sim, 0.0):
+\t\t\t_set_network_status("COULD NOT PREPARE THE MULTIPLAYER STARTING ORBIT.")
 	network_rotation_controls.clear()
 	network_payload_transfer_id = 0
 	network_payload_receivers.clear()
@@ -1032,6 +1035,9 @@ func _authorize_network_peer(peer_id: int) -> void:
 	network_pending_peer_id = 0
 	_clear_network_approval_timer()
 	_clear_network_approval_dialog()
+	if not _spawn_network_player_vehicle(peer_id):
+		_reject_network_peer(peer_id)
+		return
 	_send_network_snapshot(peer_id)
 	_send_network_match_config(peer_id)
 	if is_instance_valid(status_label):
