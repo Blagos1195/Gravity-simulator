@@ -1592,7 +1592,8 @@ func _update_network_combat(delta: float) -> void:
 		projectile.age = age
 		if age >= float(projectile.lifetime):
 			continue
-		var position: Vector2 = projectile.position
+		var previous_position: Vector2 = projectile.position
+		var position := previous_position
 		var velocity: Vector2 = projectile.velocity
 		var gravity_acceleration := PlanetarySystem.gravity_acceleration(position, sim.sim_time)
 		velocity += gravity_acceleration * float(projectile.gravity_scale) * delta
@@ -1603,37 +1604,45 @@ func _update_network_combat(delta: float) -> void:
 		var target_name := str(projectile.get("target_name", ""))
 		if float(projectile.homing) > 0.0:
 			var target := _find_vehicle_by_name(target_name)
-			if target != null:
+			if target != null and is_instance_valid(target) and not target.crashed:
 				var desired := (target.rocket_position - position).normalized() * speed
 				velocity = velocity.lerp(desired, clampf(float(projectile.homing) * delta, 0.0, 1.0))
 		position += velocity * delta
 		projectile.position = position
 		projectile.velocity = velocity
 		var hit := false
+		var earliest_fraction := INF
+		var hit_vehicle: SimulationView = null
+		var hit_peer_id := -1
 		for vehicle in fleet_sims:
-			if not is_instance_valid(vehicle):
+			if not is_instance_valid(vehicle) or vehicle == _network_vehicle_for_peer(int(projectile.owner)):
 				continue
 			var target_peer_id := _network_peer_id_for_vehicle(vehicle)
 			if target_peer_id < 0 or target_peer_id == int(projectile.owner):
 				continue
-			if position.distance_to(vehicle.rocket_position) < 5000.0:
-				var target_key := str(target_peer_id)
-				var target_state: Dictionary = network_combat_states.get(target_key, CombatSystem.new_match_state())
-				if bool(target_state.get("crashed", false)):
-					hit = true
-					break
-				var was_crashed := bool(target_state.crashed)
-				target_state = CombatSystem.apply_damage(target_state, float(projectile.damage))
-				_damage_network_weapon_component(vehicle, float(projectile.damage))
-				network_combat_states[target_key] = target_state
-				vehicle.crashed = bool(target_state.crashed)
-				if not was_crashed and bool(target_state.crashed):
-					var owner_key := str(projectile.owner)
-					var owner_state: Dictionary = network_combat_states.get(owner_key, CombatSystem.new_match_state())
-					owner_state.kills = int(owner_state.kills) + 1
-					network_combat_states[owner_key] = owner_state
-				hit = true
-				break
+			var target_state: Dictionary = network_combat_states.get(str(target_peer_id), {})
+			if bool(target_state.get("crashed", false)):
+				continue
+			var collision_radius := CombatSystem.vehicle_collision_radius(vehicle.rocket_stages, vehicle.stage_index)
+			var fraction := CombatSystem.segment_circle_fraction(previous_position, position, vehicle.rocket_position, collision_radius)
+			if fraction >= 0.0 and fraction < earliest_fraction:
+				earliest_fraction = fraction
+				hit_vehicle = vehicle
+				hit_peer_id = target_peer_id
+		if hit_vehicle != null:
+			var target_key := str(hit_peer_id)
+			var target_state: Dictionary = network_combat_states.get(target_key, CombatSystem.new_match_state())
+			var was_crashed := bool(target_state.crashed)
+			target_state = CombatSystem.apply_damage(target_state, float(projectile.damage))
+			_damage_network_weapon_component(hit_vehicle, float(projectile.damage))
+			network_combat_states[target_key] = target_state
+			hit_vehicle.crashed = bool(target_state.crashed)
+			if not was_crashed and bool(target_state.crashed):
+				var owner_key := str(projectile.owner)
+				var owner_state: Dictionary = network_combat_states.get(owner_key, CombatSystem.new_match_state())
+				owner_state.kills = int(owner_state.kills) + 1
+				network_combat_states[owner_key] = owner_state
+			hit = true
 		if not hit:
 			surviving_projectiles.append(projectile)
 	network_combat_projectiles = surviving_projectiles
