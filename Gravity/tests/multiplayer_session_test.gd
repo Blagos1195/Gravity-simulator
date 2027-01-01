@@ -168,9 +168,23 @@ func _run() -> void:
 			if str(component.get("id", "")) == "pulse_laser_cannon":
 				player_weapon_ammo = int(component.get("ammo_remaining", -1))
 		assert(player_weapon_ammo == 119)
+		assert(main._spawn_network_player_vehicle(8))
+		assert(main._spawn_network_player_vehicle(9))
+		var second_player_vehicle = main._network_vehicle_for_peer(8)
+		var third_player_vehicle = main._network_vehicle_for_peer(9)
+		assert(main.fleet_sims.size() == 4)
+		assert(second_player_vehicle != player_vehicle and third_player_vehicle != player_vehicle and third_player_vehicle != second_player_vehicle)
+		main.network_peer_rotation_controls[7] = {"rotate_left": true, "rotate_right": false}
+		main.network_peer_rotation_controls[8] = {"rotate_left": false, "rotate_right": true}
+		main._update_network_rotation_inputs()
+		assert(is_equal_approx(player_vehicle.remote_rotation_input, -1.0))
+		assert(is_equal_approx(second_player_vehicle.remote_rotation_input, 1.0))
+		assert(is_equal_approx(third_player_vehicle.remote_rotation_input, 0.0))
 		main._remove_network_player_vehicle(7)
+		main._remove_network_player_vehicle(8)
+		main._remove_network_player_vehicle(9)
 		assert(main.fleet_sims.size() == 1)
-		assert(not main.network_peer_vehicle_names.has(7))
+		assert(main.network_peer_vehicle_names.is_empty())
 		print("Versus players receive separate spacecraft and combat damage is applied to the correct player.")
 	elif role == "host":
 		main._start_flight(false)
