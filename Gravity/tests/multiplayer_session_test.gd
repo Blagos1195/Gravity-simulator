@@ -174,6 +174,9 @@ func _run() -> void:
 		assert(player_vehicle != null and player_vehicle != host_vehicle)
 		assert(main.fleet_sims.size() == 2)
 		assert(main._network_peer_id_for_vehicle(player_vehicle) == 7)
+		var player_weapon_stage: Dictionary = RocketAssembly.add_component(player_vehicle.rocket_stages[0], "pulse_laser_cannon")
+		player_vehicle.rocket_stages[0] = player_weapon_stage
+		player_vehicle.launch_design["stages"][0] = player_weapon_stage.duplicate(true)
 		player_vehicle.rotation_angle = (host_vehicle.rocket_position - player_vehicle.rocket_position).angle() - Vector2.UP.angle()
 		main.network_weapon_cooldowns["7"] = -100000
 		main._fire_network_weapon(7, CombatSystem.LASER)
