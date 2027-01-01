@@ -5051,7 +5051,7 @@ func _load_rocket_design() -> void:
 	window.popup_centered()
 
 func _launch_designed_vehicle() -> void:
-	var errors := RocketDesign.validation_errors(rocket_design)
+	var errors := RocketDesign.multiplayer_validation_errors(rocket_design, network_build_budget, network_max_stages, network_max_mass_kg, network_max_weapons) if not pending_network_host_transport.is_empty() and network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS else RocketDesign.validation_errors(rocket_design)
 	if not errors.is_empty():
 		_update_design_stats()
 		return
