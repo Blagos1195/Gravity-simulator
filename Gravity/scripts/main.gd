@@ -213,6 +213,7 @@ var network_match_elapsed_seconds := 0.0
 var network_match_label: Label
 var network_combat_states: Dictionary = {}
 var network_combat_projectiles: Array[Dictionary] = []
+var network_combat_debris: Array[Dictionary] = []
 var network_weapon_cooldowns: Dictionary = {}
 var network_combat_last_sync_msec := 0
 var network_selected_weapon := CombatSystem.LASER
@@ -1296,6 +1297,7 @@ func _save_network_match_result() -> void:
 func _initialize_network_combat() -> void:
 	network_combat_states.clear()
 	network_combat_projectiles.clear()
+	network_combat_debris.clear()
 	network_combat_last_sync_msec = 0
 	network_weapon_cooldowns.clear()
 	network_combat_states["0"] = CombatSystem.new_match_state()
@@ -1344,27 +1346,44 @@ func _network_weapon_component(vehicle: SimulationView, weapon_key: String) -> D
 				unavailable = result
 	return unavailable
 
-func _damage_network_weapon_component(vehicle: SimulationView, damage: float) -> void:
-	if vehicle == null or not is_instance_valid(vehicle):
+func _damage_network_component(vehicle: SimulationView, hit: Dictionary, damage: float, impact_velocity: Vector2) -> void:
+	if vehicle == null or not is_instance_valid(vehicle) or hit.is_empty():
 		return
-	for stage_index in range(maxi(0, vehicle.stage_index), vehicle.rocket_stages.size()):
-		var stage: Dictionary = vehicle.rocket_stages[stage_index].duplicate(true)
-		var components: Array = stage.get("components", []).duplicate(true)
-		for component_index in range(components.size()):
-			var component: Dictionary = components[component_index]
-			if str(component.get("kind", "")) != "weapon" or bool(component.get("destroyed", false)):
-				continue
-			var health := clampf(float(component.get("component_health", 100.0)) - maxf(1.0, damage * 0.5), 0.0, 100.0)
-			component["component_health"] = health
-			component["destroyed"] = health <= 0.0
-			components[component_index] = component
-			stage["components"] = components
-			vehicle.rocket_stages[stage_index] = stage
-			var launch_stages: Array = vehicle.launch_design.get("stages", []).duplicate(true)
-			if stage_index < launch_stages.size():
-				launch_stages[stage_index] = stage.duplicate(true)
-				vehicle.launch_design["stages"] = launch_stages
-			return
+	var stage_index := int(hit.get("stage_index", -1))
+	var component_index := int(hit.get("component_index", -1))
+	if stage_index < 0 or stage_index >= vehicle.rocket_stages.size():
+		return
+	var stage: Dictionary = vehicle.rocket_stages[stage_index].duplicate(true)
+	var components: Array = stage.get("components", []).duplicate(true)
+	if component_index < 0 or component_index >= components.size():
+		return
+	var component: Dictionary = components[component_index]
+	var was_destroyed := bool(component.get("destroyed", false))
+	component = CombatSystem.apply_component_damage(component, damage)
+	components[component_index] = component
+	stage["components"] = components
+	vehicle.rocket_stages[stage_index] = stage
+	var launch_stages: Array = vehicle.launch_design.get("stages", []).duplicate(true)
+	if stage_index < launch_stages.size():
+		launch_stages[stage_index] = stage.duplicate(true)
+		vehicle.launch_design["stages"] = launch_stages
+	if bool(component.get("destroyed", false)) and not was_destroyed:
+		var debris_direction := impact_velocity.normalized()
+		if debris_direction.length_squared() < 0.0001:
+			debris_direction = Vector2.RIGHT.rotated(vehicle.rotation_angle + float(component_index) * 0.73)
+		network_combat_debris.append({
+			"position": Vector2(hit.get("world_position", vehicle.rocket_position)),
+			"velocity": vehicle.velocity + debris_direction * clampf(impact_velocity.length() * 0.12, 2.0, 80.0),
+			"rotation": vehicle.rotation_angle + deg_to_rad(float(component.get("rotation_deg", 0.0))),
+			"angular_velocity": float((component_index % 5) - 2) * 0.35,
+			"age": 0.0,
+			"lifetime": 90.0,
+			"length": maxf(0.5, float(component.get("length_m", 1.0))),
+			"radius": maxf(0.2, float(component.get("collision_radius_m", 0.5))),
+			"kind": str(component.get("kind", "structure"))
+		})
+		if network_combat_debris.size() > 256:
+			network_combat_debris.pop_front()
 
 func _network_weapon_muzzle_position(vehicle: SimulationView, component: Dictionary) -> Vector2:
 	var local_position := Vector2.ZERO
@@ -1548,21 +1567,39 @@ func _fire_network_weapon(sender_id: int, weapon: String) -> void:
 			nearest_distance = distance
 
 	if weapon_key == CombatSystem.LASER:
-		if nearest != null and nearest_distance <= float(weapon_def.range):
-			var to_target: Vector2 = nearest.rocket_position - muzzle_position
-			if to_target.length_squared() > 0.0 and to_target.normalized().dot(direction) >= 0.0:
-				var target_key := str(nearest_peer_id)
-				var target_state: Dictionary = network_combat_states.get(target_key, CombatSystem.new_match_state())
-				var was_crashed := bool(target_state.crashed)
-				target_state = CombatSystem.apply_damage(target_state, float(weapon_def.damage))
-				_damage_network_weapon_component(nearest, float(weapon_def.damage))
-				network_combat_states[target_key] = target_state
-				nearest.crashed = bool(target_state.crashed)
-				if not was_crashed and bool(target_state.crashed):
-					owner_state.kills = int(owner_state.kills) + 1
-					network_combat_states[owner_key] = owner_state
-				if is_instance_valid(status_label):
-					status_label.text = "LASER HIT  •  %s  •  HULL %.0f%%" % [nearest.vehicle_name, target_state.hull]
+		var laser_end := muzzle_position + direction * float(weapon_def.range)
+		var laser_hit_vehicle: SimulationView = null
+		var laser_hit: Dictionary = {}
+		var laser_hit_peer_id := -1
+		var laser_fraction := INF
+		for vehicle in fleet_sims:
+			if not is_instance_valid(vehicle) or vehicle == shooter:
+				continue
+			var target_peer_id := _network_peer_id_for_vehicle(vehicle)
+			if target_peer_id < 0 or target_peer_id == sender_id:
+				continue
+			var target_state: Dictionary = network_combat_states.get(str(target_peer_id), {})
+			if bool(target_state.get("crashed", false)):
+				continue
+			var candidate_hit := CombatSystem.segment_component_hit(vehicle.rocket_stages, vehicle.stage_index, vehicle.rocket_position, vehicle.rotation_angle, muzzle_position, laser_end)
+			if not candidate_hit.is_empty() and float(candidate_hit.fraction) < laser_fraction:
+				laser_fraction = float(candidate_hit.fraction)
+				laser_hit_vehicle = vehicle
+				laser_hit = candidate_hit
+				laser_hit_peer_id = target_peer_id
+		if laser_hit_vehicle != null:
+			var target_key := str(laser_hit_peer_id)
+			var target_state: Dictionary = network_combat_states.get(target_key, CombatSystem.new_match_state())
+			var was_crashed := bool(target_state.crashed)
+			target_state = CombatSystem.apply_damage(target_state, float(weapon_def.damage))
+			_damage_network_component(laser_hit_vehicle, laser_hit, float(weapon_def.damage), direction * 1200.0)
+			network_combat_states[target_key] = target_state
+			laser_hit_vehicle.crashed = bool(target_state.crashed)
+			if not was_crashed and bool(target_state.crashed):
+				owner_state.kills = int(owner_state.kills) + 1
+				network_combat_states[owner_key] = owner_state
+			if is_instance_valid(status_label):
+				status_label.text = "LASER HIT  •  %s  •  %s" % [laser_hit_vehicle.vehicle_name, str(laser_hit.component.get("id", "COMPONENT")).to_upper()]
 		return
 
 	var speed := float(weapon_def.speed)
@@ -1613,6 +1650,7 @@ func _update_network_combat(delta: float) -> void:
 		var hit := false
 		var earliest_fraction := INF
 		var hit_vehicle: SimulationView = null
+		var hit_component: Dictionary = {}
 		var hit_peer_id := -1
 		for vehicle in fleet_sims:
 			if not is_instance_valid(vehicle) or vehicle == _network_vehicle_for_peer(int(projectile.owner)):
@@ -1623,18 +1661,18 @@ func _update_network_combat(delta: float) -> void:
 			var target_state: Dictionary = network_combat_states.get(str(target_peer_id), {})
 			if bool(target_state.get("crashed", false)):
 				continue
-			var collision_radius := CombatSystem.vehicle_collision_radius(vehicle.rocket_stages, vehicle.stage_index)
-			var fraction := CombatSystem.segment_circle_fraction(previous_position, position, vehicle.rocket_position, collision_radius)
-			if fraction >= 0.0 and fraction < earliest_fraction:
-				earliest_fraction = fraction
+			var candidate_hit := CombatSystem.segment_component_hit(vehicle.rocket_stages, vehicle.stage_index, vehicle.rocket_position, vehicle.rotation_angle, previous_position, position)
+			if not candidate_hit.is_empty() and float(candidate_hit.fraction) < earliest_fraction:
+				earliest_fraction = float(candidate_hit.fraction)
 				hit_vehicle = vehicle
+				hit_component = candidate_hit
 				hit_peer_id = target_peer_id
 		if hit_vehicle != null:
 			var target_key := str(hit_peer_id)
 			var target_state: Dictionary = network_combat_states.get(target_key, CombatSystem.new_match_state())
 			var was_crashed := bool(target_state.crashed)
 			target_state = CombatSystem.apply_damage(target_state, float(projectile.damage))
-			_damage_network_weapon_component(hit_vehicle, float(projectile.damage))
+			_damage_network_component(hit_vehicle, hit_component, float(projectile.damage), velocity)
 			network_combat_states[target_key] = target_state
 			hit_vehicle.crashed = bool(target_state.crashed)
 			if not was_crashed and bool(target_state.crashed):
@@ -1646,6 +1684,20 @@ func _update_network_combat(delta: float) -> void:
 		if not hit:
 			surviving_projectiles.append(projectile)
 	network_combat_projectiles = surviving_projectiles
+	for debris_index in range(network_combat_debris.size() - 1, -1, -1):
+		var debris: Dictionary = network_combat_debris[debris_index]
+		debris["age"] = float(debris.get("age", 0.0)) + delta
+		if float(debris.age) >= float(debris.get("lifetime", 90.0)):
+			network_combat_debris.remove_at(debris_index)
+			continue
+		var debris_velocity: Vector2 = debris.get("velocity", Vector2.ZERO)
+		debris_velocity += PlanetarySystem.gravity_acceleration(Vector2(debris.position), sim.sim_time) * delta
+		debris["velocity"] = debris_velocity
+		debris["position"] = Vector2(debris.position) + debris_velocity * delta
+		debris["rotation"] = float(debris.get("rotation", 0.0)) + float(debris.get("angular_velocity", 0.0)) * delta
+		network_combat_debris[debris_index] = debris
+	if is_instance_valid(sim):
+		sim.combat_debris = network_combat_debris
 	for state_key in network_combat_states:
 		var state: Dictionary = network_combat_states[state_key]
 		if not bool(state.crashed):
@@ -1714,7 +1766,7 @@ func _broadcast_network_combat_state() -> void:
 	var projectiles: Array[Dictionary] = []
 	for projectile in network_combat_projectiles:
 		projectiles.append(projectile)
-	var payload := {"states": network_combat_states, "projectiles": projectiles, "weapon_ammo": _network_weapon_ammo_snapshot()}
+	var payload := {"states": network_combat_states, "projectiles": projectiles, "weapon_ammo": _network_weapon_ammo_snapshot(), "debris": network_combat_debris}
 	for peer_id in network_authorized_peer_ids:
 		rpc_id(peer_id, "_receive_network_combat_state", payload)
 
@@ -1731,6 +1783,11 @@ func _receive_network_combat_state(payload: Dictionary) -> void:
 	var weapon_ammo: Variant = payload.get("weapon_ammo", null)
 	if weapon_ammo is Dictionary:
 		_apply_network_weapon_ammo_snapshot(weapon_ammo)
+	var debris: Variant = payload.get("debris", null)
+	if debris is Array:
+		network_combat_debris = debris
+		if is_instance_valid(sim):
+			sim.combat_debris = network_combat_debris
 
 func _reject_network_peer(peer_id: int) -> void:
 	if network_role != "host":
