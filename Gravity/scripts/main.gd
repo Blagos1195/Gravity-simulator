@@ -2582,8 +2582,8 @@ func _show_multiplayer_dialog_window() -> void:
 	versus_heading.text = "PHYSICS VERSUS SETTINGS"
 	versus_settings.add_child(versus_heading)
 	network_host_scale_selector = OptionButton.new()
-	network_host_network_host_scale_selector.add_item("Compact system  •  0.01×")
-	network_host_network_host_scale_selector.set_item_metadata(0, "Multiplayer 0.01x")
+	network_host_scale_selector.add_item("Compact system  •  0.01×")
+	network_host_scale_selector.set_item_metadata(0, "Multiplayer 0.01x")
 	network_host_scale_selector.add_item("Wider system  •  0.05×")
 	network_host_scale_selector.set_item_metadata(1, "Multiplayer 0.05x")
 	network_host_scale_selector.select(0)
