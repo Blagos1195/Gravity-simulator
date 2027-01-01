@@ -1,6 +1,7 @@
 extends SceneTree
 
 const CombatSystem = preload("res://scripts/combat_system.gd")
+const RocketAssembly = preload("res://scripts/rocket_assembly.gd")
 
 func _initialize() -> void:
 	assert(CombatSystem.weapon_definitions().size() == 3)
@@ -19,6 +20,22 @@ func _initialize() -> void:
 	var component_hit := CombatSystem.segment_component_hit([test_stage], 0, Vector2.ZERO, 0.0, Vector2(0.0, -10.0), Vector2(0.0, 10.0))
 	assert(not component_hit.is_empty())
 	assert(str(component_hit.component.part_uid) == "tank_a")
+	var engine_component := {
+		"kind": "engine",
+		"attachment": "stack",
+		"length_m": 2.0,
+		"collision_radius_m": 0.5,
+		"vacuum_thrust": 1000.0,
+		"thrust": 1000.0,
+		"flow": 1.0,
+		"fuel_type": "liquid_propellant",
+		"engine_enabled": true
+	}
+	var engine_stage := {"components": [engine_component]}
+	assert(RocketAssembly.stage_engine_elements(engine_stage, 1.0).size() == 1)
+	engine_component["destroyed"] = true
+	engine_stage["components"] = [engine_component]
+	assert(RocketAssembly.stage_engine_elements(engine_stage, 1.0).is_empty())
 	var state := CombatSystem.new_match_state()
 	state = CombatSystem.apply_damage(state, 60.0)
 	assert(state.shields == 0.0)
