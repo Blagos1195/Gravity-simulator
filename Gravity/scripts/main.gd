@@ -195,6 +195,7 @@ var network_max_stages := 6
 var network_max_mass_kg := 250000.0
 var network_max_weapons := 4
 var network_world_scale := "Multiplayer 0.01x"
+var network_previous_world_scale := "Compressed"
 var network_vehicle_builder: RocketBuilder
 var network_vehicle_builder_window: Window
 var network_host_scale_selector: OptionButton
@@ -440,6 +441,8 @@ func _join_lan_session(address: String, port: int) -> bool:
 	return true
 
 func _prepare_network_session(role: String, transport: String) -> void:
+	if network_role.is_empty():
+		network_previous_world_scale = world_scale
 	network_role = role
 	network_transport = transport
 	_initialize_network_combat()
@@ -965,6 +968,14 @@ func _leave_network_session() -> void:
 			host_code_row.visible = false
 	if is_instance_valid(network_leave_button):
 		network_leave_button.visible = false
+	if is_instance_valid(network_vehicle_builder_window):
+		network_vehicle_builder_window.queue_free()
+		network_vehicle_builder_window = null
+		network_vehicle_builder = null
+	if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS:
+		world_scale = network_previous_world_scale
+		PlanetarySystem.set_world_scale(world_scale)
+		FlightComputer.set_world_scale(world_scale)
 
 func _process_next_network_peer_request() -> void:
 	if network_role != "host" or network_pending_peer_id != 0:
@@ -2406,18 +2417,28 @@ func _show_multiplayer_dialog_window() -> void:
 	pages.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	pages.add_theme_constant_override("separation", 16)
 	layout.add_child(pages)
+	var host_scroll := ScrollContainer.new()
+	host_scroll.custom_minimum_size.x = 420
+	host_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	host_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	host_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	pages.add_child(host_scroll)
 	var host_page := VBoxContainer.new()
 	host_page.name = "Host settings"
-	host_page.custom_minimum_size.x = 420
 	host_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	host_page.add_theme_constant_override("separation", 10)
-	pages.add_child(host_page)
+	host_scroll.add_child(host_page)
+	var join_scroll := ScrollContainer.new()
+	join_scroll.custom_minimum_size.x = 360
+	join_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	join_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	join_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	pages.add_child(join_scroll)
 	var join_page := VBoxContainer.new()
 	join_page.name = "Join game"
-	join_page.custom_minimum_size.x = 360
 	join_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	join_page.add_theme_constant_override("separation", 10)
-	pages.add_child(join_page)
+	join_scroll.add_child(join_page)
 
 	var host_transport := OptionButton.new()
 	host_transport.add_item("EOS Internet")
