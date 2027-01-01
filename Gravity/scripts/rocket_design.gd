@@ -332,6 +332,46 @@ static func total_delta_v(design: Dictionary) -> float:
 		mass = final_mass - stage_total_dry_mass(stage)
 	return delta_v
 
+static func multiplayer_build_cost(design: Dictionary) -> float:
+	var stages: Array = design.get("stages", [])
+	var mass := total_initial_mass(design)
+	var thrust := 0.0
+	var component_count := 0
+	var weapon_count := 0
+	for stage_variant in stages:
+		if not stage_variant is Dictionary:
+			continue
+		var stage: Dictionary = stage_variant
+		thrust += stage_total_thrust(stage, true)
+		for component_variant in stage.get("components", []):
+			if not component_variant is Dictionary:
+				continue
+			component_count += 1
+			if str(component_variant.get("kind", "")) == "weapon":
+				weapon_count += 1
+	return mass * 500.0 + thrust * 0.05 + float(stages.size()) * 1000000.0 + float(component_count) * 100000.0 + float(weapon_count) * 2000000.0
+
+static func multiplayer_validation_errors(design: Dictionary, budget: float, max_stages: int, max_mass_kg: float, max_weapons: int) -> PackedStringArray:
+	var errors := validation_errors(design)
+	var stages: Array = design.get("stages", [])
+	if stages.size() > max_stages:
+		errors.append("The host allows a maximum of %d stages." % max_stages)
+	var mass := total_initial_mass(design)
+	if mass > max_mass_kg:
+		errors.append("Vehicle mass exceeds the host limit of %.0f kg." % max_mass_kg)
+	var weapons := 0
+	for stage_variant in stages:
+		if not stage_variant is Dictionary:
+			continue
+		for component_variant in stage_variant.get("components", []):
+			if component_variant is Dictionary and str(component_variant.get("kind", "")) == "weapon":
+				weapons += 1
+	if weapons > max_weapons:
+		errors.append("The host allows a maximum of %d weapon components." % max_weapons)
+	if multiplayer_build_cost(design) > budget:
+		errors.append("Vehicle exceeds the host construction budget of %.0f credits." % budget)
+	return errors
+
 static func validation_errors(design: Dictionary, require_launch_capability: bool = true) -> PackedStringArray:
 	var errors := PackedStringArray()
 	var stages: Array = design.get("stages", [])
