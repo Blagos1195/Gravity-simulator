@@ -454,7 +454,7 @@ func _solar_generation_rate() -> float:
 	var generation := 0.0
 	for index in range(stage_index, rocket_stages.size()):
 		for component in rocket_stages[index].get("components", []):
-			if str(component.get("kind", "")) == "power" and bool(component.get("deployed", false)):
+			if str(component.get("kind", "")) == "power" and bool(component.get("deployed", false)) and not bool(component.get("destroyed", false)) and float(component.get("component_health", 100.0)) > 0.0:
 				generation += maxf(0.0, float(component.get("power_generation_w", 0.0)))
 	for docked_visual in docked_visuals:
 		var design: Dictionary = docked_visual.get("design", {})
