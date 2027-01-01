@@ -3675,6 +3675,200 @@
             }
           ]
         }
+      ],
+      "weapons": [
+        {
+          "id": "pulse_laser_cannon",
+          "label": "Pulse laser cannon",
+          "weapon_type": "laser",
+          "ammo_capacity": 120,
+          "dry_mass": 420,
+          "length_m": 2.4,
+          "collision_radius_m": 0.7,
+          "color_rgb": [
+            0.32,
+            0.78,
+            0.95
+          ],
+          "attachment_nodes": [
+            {
+              "id": "top",
+              "position": [
+                0,
+                -0.5
+              ],
+              "direction": [
+                0,
+                -1
+              ],
+              "type": "structural"
+            },
+            {
+              "id": "bottom",
+              "position": [
+                0,
+                0.5
+              ],
+              "direction": [
+                0,
+                1
+              ],
+              "type": "structural"
+            },
+            {
+              "id": "left",
+              "position": [
+                -0.5,
+                0
+              ],
+              "direction": [
+                -1,
+                0
+              ],
+              "type": "structural"
+            },
+            {
+              "id": "right",
+              "position": [
+                0.5,
+                0
+              ],
+              "direction": [
+                1,
+                0
+              ],
+              "type": "structural"
+            }
+          ]
+        },
+        {
+          "id": "ballistic_cannon",
+          "label": "Ballistic cannon",
+          "weapon_type": "gun",
+          "ammo_capacity": 200,
+          "dry_mass": 650,
+          "length_m": 3.2,
+          "collision_radius_m": 0.85,
+          "color_rgb": [
+            0.56,
+            0.64,
+            0.76
+          ],
+          "attachment_nodes": [
+            {
+              "id": "top",
+              "position": [
+                0,
+                -0.5
+              ],
+              "direction": [
+                0,
+                -1
+              ],
+              "type": "structural"
+            },
+            {
+              "id": "bottom",
+              "position": [
+                0,
+                0.5
+              ],
+              "direction": [
+                0,
+                1
+              ],
+              "type": "structural"
+            },
+            {
+              "id": "left",
+              "position": [
+                -0.5,
+                0
+              ],
+              "direction": [
+                -1,
+                0
+              ],
+              "type": "structural"
+            },
+            {
+              "id": "right",
+              "position": [
+                0.5,
+                0
+              ],
+              "direction": [
+                1,
+                0
+              ],
+              "type": "structural"
+            }
+          ]
+        },
+        {
+          "id": "guided_missile_launcher",
+          "label": "Guided missile launcher",
+          "weapon_type": "missile",
+          "ammo_capacity": 8,
+          "dry_mass": 900,
+          "length_m": 4.5,
+          "collision_radius_m": 1,
+          "color_rgb": [
+            0.74,
+            0.52,
+            0.38
+          ],
+          "attachment_nodes": [
+            {
+              "id": "top",
+              "position": [
+                0,
+                -0.5
+              ],
+              "direction": [
+                0,
+                -1
+              ],
+              "type": "structural"
+            },
+            {
+              "id": "bottom",
+              "position": [
+                0,
+                0.5
+              ],
+              "direction": [
+                0,
+                1
+              ],
+              "type": "structural"
+            },
+            {
+              "id": "left",
+              "position": [
+                -0.5,
+                0
+              ],
+              "direction": [
+                -1,
+                0
+              ],
+              "type": "structural"
+            },
+            {
+              "id": "right",
+              "position": [
+                0.5,
+                0
+              ],
+              "direction": [
+                1,
+                0
+              ],
+              "type": "structural"
+            }
+          ]
+        }
       ]
     }
   },
@@ -3751,5 +3945,40 @@
       "count": 3,
       "reward": 25000000
     }
-  ]
+  ],
+  "combat": {
+    "weapons": {
+      "laser": {
+        "label": "Pulse laser",
+        "damage": 35,
+        "cooldown": 0.35,
+        "range": 180000,
+        "speed": 0,
+        "gravity_scale": 0,
+        "drag": 0,
+        "lifetime": 0.18
+      },
+      "gun": {
+        "label": "Ballistic gun",
+        "damage": 18,
+        "cooldown": 0.16,
+        "range": 600000,
+        "speed": 900,
+        "gravity_scale": 1,
+        "drag": 0.0008,
+        "lifetime": 6
+      },
+      "missile": {
+        "label": "Guided missile",
+        "damage": 70,
+        "cooldown": 2.5,
+        "range": 1200000,
+        "speed": 260,
+        "gravity_scale": 0.35,
+        "drag": 0.0001,
+        "lifetime": 20,
+        "homing": 0.8
+      }
+    }
+  }
 }
