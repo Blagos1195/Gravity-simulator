@@ -158,7 +158,7 @@ func _run() -> void:
 		main.network_game_mode = MultiplayerGameModes.PHYSICS_VERSUS
 		main._prepare_network_session("host", "lan")
 		assert(main.network_world_scale == "Multiplayer 0.01x")
-		var versus_hud_buttons := main.hud_root.find_children("*", "Button", true, false)
+		var versus_hud_buttons: Array = main.hud_root.find_children("*", "Button", true, false)
 		var has_pause_control := false
 		var has_autopilot_control := false
 		var has_flight_computer_control := false
