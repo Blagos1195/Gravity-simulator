@@ -241,6 +241,8 @@ func _run() -> void:
 		assert(main.sim != null)
 		assert(not main.network_local_vehicle_name.is_empty())
 		assert(main.sim.vehicle_name == main.network_local_vehicle_name)
+		assert(main.network_weapon_buttons.size() == 3)
+		assert(not main.network_weapon_buttons[CombatSystem.LASER].disabled)
 		main.rpc_id(1, "_network_request_control", "engine_toggle", true)
 		elapsed = 0.0
 		while elapsed < 3.0 and not main.sim.thrust_key_down:
