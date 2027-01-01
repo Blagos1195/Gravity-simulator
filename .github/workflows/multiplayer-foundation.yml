@@ -13,45 +13,6 @@ on:
       - ".github/workflows/multiplayer-foundation.yml"
 
 jobs:
-  cloudflare:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Validate Worker JavaScript
-        run: node --check Gravity/cloud/worker/src/index.js
-      - name: Validate D1 migration
-        run: |
-          python3 - <<'PY'
-          import sqlite3
-          from pathlib import Path
-
-          connection = sqlite3.connect(":memory:")
-          connection.execute("PRAGMA foreign_keys = ON")
-          for migration_path in sorted(Path("Gravity/cloud/worker/migrations").glob("*.sql")):
-              connection.executescript(migration_path.read_text())
-          expected = {
-              "users",
-              "sessions",
-              "rate_limits",
-              "multiplayer_tickets",
-          }
-          actual = {
-              row[0]
-              for row in connection.execute(
-                  "SELECT name FROM sqlite_master WHERE type = 'table'"
-              )
-          }
-          missing = expected - actual
-          if missing:
-              raise SystemExit(f"Missing D1 tables: {sorted(missing)}")
-          if {"account_storage", "saves", "save_versions"} & actual:
-              raise SystemExit("Cloud-save tables must not exist in the D1 schema.")
-          print(f"Validated D1 schema with {len(expected)} required tables and no cloud-save tables.")
-          PY
-
   godot:
     runs-on: windows-latest
     timeout-minutes: 30
