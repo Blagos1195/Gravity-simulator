@@ -1,6 +1,7 @@
 extends SceneTree
 
 const MainScene = preload("res://scenes/main.tscn")
+const MultiplayerGameModes = preload("res://scripts/multiplayer_game_modes.gd")
 const TEST_PORT := 24567
 
 class MockEOSPlatform extends Node:
@@ -80,37 +81,37 @@ func _run() -> void:
 	await process_frame
 	main._show_multiplayer_dialog()
 	await process_frame
-	var multiplayer_window: Window
+	var multiplayer_window: Control
 	for child in main.get_children():
-		if child is Window and child.title == "EXPERIMENTAL MULTIPLAYER":
+		if str(child.name) == "MultiplayerOverlay":
 			multiplayer_window = child
 			break
 	assert(multiplayer_window != null)
+	var modal_panels := multiplayer_window.find_children("*", "PanelContainer", true, false)
+	assert(modal_panels.size() >= 1)
 	var option_buttons := multiplayer_window.find_children("*", "OptionButton", true, false)
 	assert(option_buttons.size() >= 2)
 	var transport_selector: OptionButton
 	for option_button in option_buttons:
 		var candidate := option_button as OptionButton
-		if candidate.item_count == 2 and candidate.get_item_text(0) == "LAN / private VPN":
+		if candidate.item_count == 2 and candidate.get_item_text(0) == "EOS Internet" and candidate.get_item_text(1) == "LAN / private VPN":
 			transport_selector = candidate
-			break
 	assert(transport_selector != null)
-	transport_selector.select(1)
-	transport_selector.item_selected.emit(1)
-	var address_input: LineEdit = main.network_invite_code_field
-	assert(address_input != null)
-	assert(address_input.placeholder_text == "EOS lobby code (ask the host)")
 	transport_selector.select(0)
 	transport_selector.item_selected.emit(0)
-	assert(address_input.placeholder_text == "Host private LAN/VPN IPv4 address")
+	var address_input: LineEdit = main.network_invite_code_field
+	assert(address_input != null)
+	assert(address_input.placeholder_text == "6-character lobby code")
+	transport_selector.select(1)
+	transport_selector.item_selected.emit(1)
+	assert(address_input.placeholder_text == "Host private IPv4 address")
 	if not main._eos_services_available():
-		var account_manager := root.get_node("GravityAccounts")
-		account_manager.set("access_token", "test-account-token")
-		account_manager.set("current_user", {"id": "test-gravity-user", "username": "Test Pilot"})
+		var profile := root.get_node("LocalPlayer")
+		assert(profile.call("set_username", "Test Pilot"))
 		assert(not await main._ensure_eos_online_ready())
 		assert(main.network_dialog_status.text.begins_with("EOSG IS NOT INSTALLED."))
-		transport_selector.select(1)
-		transport_selector.item_selected.emit(1)
+		transport_selector.select(0)
+		transport_selector.item_selected.emit(0)
 		assert(main.network_eos_account_button.visible)
 		await _validate_eos_account_login(main)
 	multiplayer_window.queue_free()
@@ -123,10 +124,14 @@ func _run() -> void:
 	assert(not main._is_private_multiplayer_address("8.8.8.8"))
 	assert(not main._is_private_multiplayer_address("203.0.113.10"))
 	assert(not main._is_private_multiplayer_address("example.com"))
-	assert(main._is_valid_eos_lobby_id("sample-lobby-code"))
+	assert(main._is_valid_eos_lobby_id("A7K9M2"))
 	assert(not main._is_valid_eos_lobby_id(""))
-	assert(not main._is_valid_eos_lobby_id("x".repeat(129)))
-	assert(not main._is_valid_eos_lobby_id("invalid\nlobby"))
+	assert(not main._is_valid_eos_lobby_id("A7K9M"))
+	assert(not main._is_valid_eos_lobby_id("A7K9M20"))
+	assert(not main._is_valid_eos_lobby_id("A7K0M2"))
+	assert(MultiplayerGameModes.mode_options().size() == 4)
+	assert(MultiplayerGameModes.role_options().size() == 4)
+	assert(MultiplayerGameModes.challenge_options().size() == 4)
 	assert(not main._join_lan_session("8.8.8.8", TEST_PORT))
 	assert(not main._start_lan_host(TEST_PORT, "0.0.0.0"))
 	if role == "ui":
@@ -190,11 +195,9 @@ func _run() -> void:
 
 func _validate_eos_account_login(main: Variant) -> void:
 	main.eos_credentials_factory = func(_values: Dictionary): return RefCounted.new()
-	var account_manager := root.get_node("GravityAccounts")
-	var previous_user: Dictionary = account_manager.get("current_user").duplicate(true)
-	var previous_token := str(account_manager.get("access_token"))
-	account_manager.set("access_token", "test-account-token")
-	account_manager.set("current_user", {"id": "test-gravity-user", "username": "Test Pilot"})
+	var profile := root.get_node("LocalPlayer")
+	var previous_username := str(profile.get("username"))
+	assert(profile.call("set_username", "Test Pilot"))
 	var test_credentials := {
 		"eosg/credentials/product_id": "test-product-id",
 		"eosg/credentials/sandbox_id": "test-sandbox-id",
@@ -217,9 +220,9 @@ func _validate_eos_account_login(main: Variant) -> void:
 	assert(auth.portal_attempts == 0)
 	assert(auth.epic_account_id.is_empty())
 	assert(not auth.product_user_id.is_empty())
-	assert(main.network_eos_account_button.text == "GRAVITY ACCOUNT: Test Pilot")
-	assert(main.network_dialog_status.text.begins_with("GRAVITY ACCOUNT VERIFIED"))
-	account_manager.set("current_user", {"id": "test-gravity-user", "username": "Second Pilot"})
+	assert(main.network_eos_account_button.text == "PLAYER: Test Pilot")
+	assert(main.network_dialog_status.text.begins_with("LOCAL USERNAME READY"))
+	assert(profile.call("set_username", "Second Pilot"))
 	assert(await main._ensure_eos_online_ready())
 	assert(auth.logout_attempts == 1)
 	assert(auth.anonymous_attempts == 2)
@@ -232,7 +235,9 @@ func _validate_eos_account_login(main: Variant) -> void:
 	root.remove_child(platform)
 	auth.free()
 	platform.free()
-	account_manager.set("current_user", previous_user)
-	account_manager.set("access_token", previous_token)
+	if previous_username.is_empty():
+		profile.call("clear_profile")
+	else:
+		profile.call("set_username", previous_username)
 	for setting_name in previous_credentials:
 		ProjectSettings.set_setting(setting_name, previous_credentials[setting_name])

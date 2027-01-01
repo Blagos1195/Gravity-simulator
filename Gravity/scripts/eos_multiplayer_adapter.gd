@@ -2,12 +2,15 @@ extends Node
 
 const SOCKET_NAME := "GravitySimulator"
 const DEFAULT_BUCKET_ID := "gravity-simulator-v1"
+const JOIN_CODE_ALPHABET := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 var transport := 1
 var peer: MultiplayerPeer
 var lobby: Variant
+var join_code := ""
 var last_result := ""
 var active := false
+signal peer_joined(peer_id: int)
 
 func host_async(options: Dictionary) -> bool:
 	if active:
@@ -24,18 +27,34 @@ func host_async(options: Dictionary) -> bool:
 	if product_user_id.is_empty():
 		last_result = "EOS Connect sign-in is required before hosting."
 		return false
-	var lobby_options = EOS.Lobby.CreateLobbyOptions.new()
-	lobby_options.local_user_id = product_user_id
-	lobby_options.max_lobby_members = clampi(int(options.get("max_players", 2)), 2, 2)
-	lobby_options.permission_level = EOS.Lobby.LobbyPermissionLevel.PublicAdvertised
-	lobby_options.presence_enabled = false
-	lobby_options.allow_invites = false
-	lobby_options.disable_host_migration = true
-	lobby_options.enable_join_by_id = true
-	lobby_options.bucket_id = str(options.get("bucket_id", DEFAULT_BUCKET_ID))
-	lobby = await get_node("/root/HLobbies").call("create_lobby_async", lobby_options)
+	var lobby_service := get_node("/root/HLobbies")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = Time.get_unix_time_from_system() * 1000003 + Time.get_ticks_usec()
+	for attempt in range(8):
+		var join_code := _generate_join_code(rng)
+		self.join_code = ""
+		var lobby_options = EOS.Lobby.CreateLobbyOptions.new()
+		lobby_options.local_user_id = product_user_id
+		lobby_options.lobby_id = join_code
+		var requested_max_players := clampi(int(options.get("max_players", 16)), 2, 16)
+		lobby_options.max_lobby_members = requested_max_players
+		var public_lobby := bool(options.get("public", false))
+		lobby_options.permission_level = (
+			EOS.Lobby.LobbyPermissionLevel.PublicAdvertised
+			if public_lobby
+			else EOS.Lobby.LobbyPermissionLevel.InviteOnly
+		)
+		lobby_options.presence_enabled = false
+		lobby_options.allow_invites = false
+		lobby_options.disable_host_migration = true
+		lobby_options.enable_join_by_id = true
+		lobby_options.bucket_id = str(options.get("bucket_id", DEFAULT_BUCKET_ID))
+		lobby = await lobby_service.call("create_lobby_async", lobby_options)
+		if lobby != null:
+			self.join_code = join_code
+			break
 	if lobby == null:
-		last_result = "EOS could not create the lobby."
+		last_result = "EOS could not create a lobby with an available join code."
 		return false
 	var new_peer: Variant = ClassDB.instantiate("EOSGMultiplayerPeer")
 	if new_peer == null or not new_peer is MultiplayerPeer:
@@ -49,6 +68,8 @@ func host_async(options: Dictionary) -> bool:
 		lobby = null
 		last_result = "EOS P2P server creation failed: %s" % error_string(create_result)
 		return false
+	if new_peer.has_method("set_auto_accept_connection_requests"):
+		new_peer.call("set_auto_accept_connection_requests", true)
 	peer = new_peer
 	active = true
 	last_result = ""
@@ -68,15 +89,35 @@ func join_async(lobby_id: String) -> bool:
 	if str(auth.get("product_user_id")).is_empty():
 		last_result = "EOS Connect sign-in is required before joining."
 		return false
-	lobby = await get_node("/root/HLobbies").call("join_by_id_async", lobby_id)
+	var normalized_code := lobby_id.strip_edges().replace(" ", "").replace("-", "").to_upper()
+	var lobby_service := get_node("/root/HLobbies")
+	lobby = await lobby_service.call("join_by_id_async", normalized_code)
+	if lobby == null:
+		var search_results: Variant = await lobby_service.call("search_by_lobby_id_async", normalized_code)
+		if search_results is Array:
+			for search_result in search_results:
+				if search_result != null and str(search_result.get("lobby_id")) == normalized_code:
+					lobby = await lobby_service.call("join_async", search_result)
+					if lobby != null:
+						break
 	if lobby == null:
 		last_result = "EOS could not join that lobby."
 		return false
-	var host_user_id := str(lobby.get("owner_product_user_id"))
+	var host_user_id := str(lobby.get("owner_product_user_id")).strip_edges()
+	for attempt in range(20):
+		if not host_user_id.is_empty():
+			break
+		await get_tree().create_timer(0.05).timeout
+		host_user_id = str(lobby.get("owner_product_user_id")).strip_edges()
 	if host_user_id.is_empty():
 		await lobby.call("leave_async")
 		lobby = null
 		last_result = "The lobby did not identify its host."
+		return false
+	if host_user_id == str(auth.get("product_user_id")).strip_edges():
+		await lobby.call("leave_async")
+		lobby = null
+		last_result = "EOS reports the same Product User ID on this device. Join from a separate PC."
 		return false
 	var new_peer: Variant = ClassDB.instantiate("EOSGMultiplayerPeer")
 	if new_peer == null or not new_peer is MultiplayerPeer:
@@ -90,15 +131,39 @@ func join_async(lobby_id: String) -> bool:
 		lobby = null
 		last_result = "EOS P2P connection setup failed: %s" % error_string(create_result)
 		return false
+	if new_peer.has_method("set_auto_accept_connection_requests"):
+		new_peer.call("set_auto_accept_connection_requests", true)
 	peer = new_peer
 	active = true
 	last_result = ""
 	return true
 
+func list_public_lobbies_async(bucket_id: String = DEFAULT_BUCKET_ID) -> Array:
+	var lobby_service := get_node_or_null("/root/HLobbies")
+	if lobby_service == null:
+		last_result = "EOS lobby search service is unavailable."
+		return []
+	var results: Variant = await lobby_service.call("search_by_bucket_id_async", bucket_id)
+	if not results is Array:
+		last_result = "EOS public lobby search returned no results."
+		return []
+	var public_lobbies: Array = []
+	for lobby_result in results:
+		if lobby_result == null:
+			continue
+		if int(lobby_result.get("max_members", 0)) > 0:
+			if int(lobby_result.get("available_slots", 0)) > 0:
+				public_lobbies.append(lobby_result)
+	return public_lobbies
+
 func is_active() -> bool:
 	return active
 
-func get_peer_user_id(_peer_id: int) -> String:
+func get_peer_user_id(peer_id: int) -> String:
+	if peer != null and peer.has_method("get_peer_user_id"):
+		var native_user_id := str(peer.call("get_peer_user_id", peer_id))
+		if not native_user_id.is_empty():
+			return native_user_id
 	if lobby == null:
 		return ""
 	var owner_user_id := str(lobby.get("owner_product_user_id"))
@@ -130,8 +195,29 @@ func leave_async() -> bool:
 	else:
 		last_result = ""
 	lobby = null
+	join_code = ""
 	active = false
 	return leave_succeeded
+
+func kick_peer_async(peer_id: int) -> bool:
+	if lobby == null or not bool(lobby.call("is_owner")):
+		return false
+	var product_user_id := get_peer_user_id(peer_id)
+	if product_user_id.is_empty():
+		return false
+	var member: Variant = lobby.call("get_member_by_product_user_id", product_user_id)
+	if member == null:
+		return false
+	var kicked := bool(await member.call("kick_member_async"))
+	if not kicked:
+		last_result = "EOS could not remove the rejected lobby member."
+	return kicked
+
+func _generate_join_code(rng: RandomNumberGenerator) -> String:
+	var code := ""
+	for index in range(6):
+		code += JOIN_CODE_ALPHABET.substr(rng.randi_range(0, JOIN_CODE_ALPHABET.length() - 1), 1)
+	return code
 
 func _services_available() -> bool:
 	return get_node_or_null("/root/HAuth") != null and get_node_or_null("/root/HLobbies") != null

@@ -1,34 +1,20 @@
 # Online services and multiplayer
 
-GRAVITY uses Gravity accounts for player identity and EOS for Internet multiplayer. Epic Account Portal sign-in is not used. Players do not need an Epic Games account or a custom domain.
+GRAVITY uses EOS only for Internet lobby discovery and P2P transport. It does not use Epic Account Portal sign-in or an online account service.
 
-## Gravity accounts
+## Local player name
 
-The Cloudflare Worker is in `cloud/worker`.
+The multiplayer dialog stores one username in the local Godot user configuration:
 
-- Cloudflare Workers provides the account and multiplayer-ticket API.
-- D1 stores account records, password hashes, sessions and rate-limit counters.
-- Passwords are salted and hashed with PBKDF2-HMAC-SHA-256.
-- Session tokens are signed by a Worker secret and can be revoked.
-- Multiplayer verification tickets are single-use and expire after 60 seconds.
+```text
+user://gravity_local_profile.cfg
+```
 
-Email verification and password recovery are not included yet. They need an email-delivery provider and must be added before public release.
-
-### Deploy the Cloudflare service
-
-Follow `cloud/worker/README.md` to create the D1 database, apply the migrations, set `SESSION_SIGNING_KEY` as a Worker secret and deploy. No R2 bucket or R2 credentials are required.
-
-After deployment, copy the Worker URL into **Project Settings > General > Gravity > Online > API Base URL**. Do not put the Worker signing key or database credentials in the Godot project.
-
-The game stores its short-lived bearer session token in its local user configuration so players can remain signed in. This file is protected by the local operating-system account, not by a separate encrypted credential vault.
-
-## Local saves
-
-Campaign saves, autosaves and save history remain on the player's computer under the game's local user data directory. There is no cloud-save upload, download or synchronisation feature.
+The name is a display label only. It is not encrypted, not tied to a server account, and is not identity verification. The host must approve each player and should confirm participants out of band.
 
 ## EOS setup for Internet multiplayer
 
-EOS is used for lobby discovery and P2P transport, not Gravity account authentication. The game signs into EOS using EOS Connect Device ID authentication after the player signs into a Gravity account. Device IDs are local to each computer; the same Gravity account can therefore have a different EOS Product User ID on another computer.
+EOS Connect Device ID authentication is used for P2P identity. The local device ID and EOS Product User ID are managed by EOSG.
 
 The EOSG addon is included under `addons/epic-online-services-godot`. Its native extension must load successfully on the target platform.
 
@@ -40,21 +26,22 @@ The EOSG addon is included under `addons/epic-online-services-godot`. Its native
 4. Copy the Product ID, Sandbox ID, Deployment ID, Client ID and Client Secret into **Project Settings > General > Eosg > Credentials**.
 5. Keep the product name as `GRAVITY` and version as `0.1.0`.
 
-Players do not sign in through Epic Account Portal. The game uses Device ID authentication through EOS Connect, which does not require players to own Epic accounts or complete a website-based account flow.
-
-A normal EOS game-client Client ID and Client Secret are distributed with the game by design. They are not server passwords. This is only appropriate for a restricted game-client policy such as Peer2Peer. Never ship TrustedServer credentials, Cloudflare secrets or an EOS encryption key used for private data.
+A normal EOS game-client Client ID and Client Secret are distributed with the game by design. They are not server passwords. This is only appropriate for a restricted game-client policy such as Peer2Peer. Never ship TrustedServer credentials or an EOS encryption key used for private data.
 
 ## Hosting and joining
 
-1. Sign into a Gravity account.
-2. Open **MULTIPLAYER TEST** and select **EOS Internet (lobby code)**.
-3. Choose **HOST** and share the generated lobby ID privately.
-4. The other player signs into their own Gravity account, enters the lobby ID and chooses **JOIN**.
-5. The host verifies a short-lived, one-time Gravity account ticket against the EOS Product User ID observed by the host, then must approve the incoming player before they receive the flight state or can control the host's vehicle.
+1. Set a local username.
+2. Open **MULTIPLAYER** and select **EOS Internet (lobby code)**.
+3. Choose **HOST** and share the generated 6-character lobby code privately.
+4. The other player sets a local username, enters the lobby code and chooses **JOIN**.
+5. The guest sends its local name and EOS Product User ID to the host.
+6. The host approves the incoming player before they receive the flight state or can send controls.
 
 The lobby is publicly advertised by EOS and the lobby ID is not an authentication secret. Host approval is required. Only approve people you trust.
 
-The current session supports one guest. The host owns the campaign and runs the authoritative simulation. Guests send validated flight-control requests. Network state is sent at the existing 10 Hz baseline and clients interpolate received states for display.
+The lobby supports up to 16 players. The host owns the campaign and runs the authoritative simulation. Guests send validated flight-control requests. Network state is sent at the existing 10 Hz baseline and clients interpolate received states for display.
+
+Physics Versus forces Compressed world scale and infinite propellant. Lasers are instant but range-limited, ballistic guns use gravity and drag, and missiles use bounded homing. Hull and shields are host-authoritative and destroyed players respawn after five seconds.
 
 EOS P2P attempts direct connectivity and can use EOS relay fallback. Connectivity still depends on the platform, firewall and EOS service conditions.
 
@@ -62,14 +49,12 @@ EOS P2P attempts direct connectivity and can use EOS relay fallback. Connectivit
 
 Choose **LAN / private VPN** for the existing direct ENet connection. The host binds to a selected private IPv4 address and the guest enters it with the UDP port shown in the dialog. Public addresses are rejected. No router port forwarding is required.
 
-LAN mode does not require a Gravity account or EOS sign-in.
+LAN mode does not require EOS sign-in or a local username.
 
 ## Security and privacy
 
-- Cloudflare validates every account session and checks multiplayer-ticket ownership on the server.
-- Passwords are never stored as plaintext.
-- Worker signing keys and database credentials remain server-side.
 - EOS P2P does not make a connected peer trustworthy.
+- The locally stored username is a display label, not authentication.
 - The host validates guest control requests and remains authoritative for simulation state.
 - The lobby ID is not a password. Host approval is the access gate.
 - A guest's local game can be modified; do not treat a client-reported display name or local state as proof of identity.

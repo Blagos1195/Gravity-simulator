@@ -2252,6 +2252,11 @@ func _show_preset_dialog() -> void:
 	load_button.pressed.connect(func():
 		var preset_design := RocketDesign.create_preset(str(selector.get_selected_metadata()))
 		if preset_design.is_empty():
+			description.text = "This preset could not be loaded."
+			return
+		var preset_errors := RocketDesign.validation_errors(preset_design)
+		if not preset_errors.is_empty():
+			description.text = "This preset is invalid: %s" % "; ".join(preset_errors)
 			return
 		_push_undo()
 		design = preset_design
@@ -2260,13 +2265,16 @@ func _show_preset_dialog() -> void:
 			stages[index] = RocketAssembly.ensure_stage_components(stages[index])
 		design["stages"] = stages
 		design = RocketAssembly.add_preset_hardware(design)
-		_vehicle_name.text = str(design.get("name", "Custom Vehicle"))
-		_payload_mass_input.set_value_no_signal(float(design.get("payload_mass", 500.0)))
-		for index in range(_payload_selector.item_count):
-			var payload_option: Dictionary = _payload_selector.get_item_metadata(index)
-			if str(payload_option.get("id", "")) == str(design.get("payload_type", "")):
-				_payload_selector.select(index)
-				break
+		if is_instance_valid(_vehicle_name):
+			_vehicle_name.text = str(design.get("name", "Custom Vehicle"))
+		if is_instance_valid(_payload_mass_input):
+			_payload_mass_input.text = "PAYLOAD MASS  •  %.0f KG" % float(design.get("payload_mass", 500.0))
+		if is_instance_valid(_payload_selector):
+			for index in range(_payload_selector.item_count):
+				var payload_option: Dictionary = _payload_selector.get_item_metadata(index)
+				if str(payload_option.get("id", "")) == str(design.get("payload_type", "")):
+					_payload_selector.select(index)
+					break
 		selected_stage_index = 0
 		selected_component_index = -1
 		_changed()

@@ -42,6 +42,30 @@ static func _static_init() -> void:
 		})
 	SATELLITE_TARGETS = _build_satellite_targets(PlanetarySystem.PLANETS)
 
+static func set_world_scale(scale_name: String) -> void:
+	PlanetarySystem.set_world_scale(scale_name)
+	EARTH_MU = G * PlanetarySystem.EARTH_MASS
+	EARTH_RADIUS = PlanetarySystem.EARTH_RADIUS
+	MOON_ORBIT_RADIUS = PlanetarySystem.MOON_TRANSFER_ORBIT_RADIUS
+	MOON_MASS = PlanetarySystem.MOON_MASS
+	MOON_RADIUS = PlanetarySystem.MOON_RADIUS
+	MOON_MU = G * MOON_MASS
+	SUN_MU = G * PlanetarySystem.SUN_MASS
+	PLANET_TARGETS = []
+	for planet in PlanetarySystem.PLANETS:
+		if str(planet.get("name", "")) == "Earth":
+			EARTH_ORBIT_RADIUS = float(planet.get("a", EARTH_ORBIT_RADIUS / PlanetarySystem.ORIGINAL_ASTRONOMICAL_UNIT)) * PlanetarySystem.ASTRONOMICAL_UNIT
+			EARTH_ORBIT_PERIOD = float(planet.get("orbital_period", 365.256)) * 86400.0 * pow(PlanetarySystem.WORLD_DISTANCE_SCALE, 1.5)
+			continue
+		PLANET_TARGETS.append({
+			"name": str(planet.get("name", "")),
+			"radius": float(planet.get("a", 0.0)) * PlanetarySystem.ASTRONOMICAL_UNIT,
+			"planet_radius": float(planet.get("radius", 0.0)),
+			"mass": float(planet.get("mass", 0.0)),
+			"period_days": float(planet.get("orbital_period", 0.0)) * pow(PlanetarySystem.WORLD_DISTANCE_SCALE, 1.5)
+		})
+	SATELLITE_TARGETS = _build_satellite_targets(PlanetarySystem.PLANETS)
+
 static func _build_satellite_targets(planets: Array) -> Array[Dictionary]:
 	var targets: Array[Dictionary] = []
 	for planet in planets:

@@ -118,6 +118,12 @@ jobs:
           if echo "$changed_files" | grep -Eq 'main.gd|scenario_lab'; then
             run_check scenario_lab_test
           fi
+          if echo "$changed_files" | grep -Eq 'planetary_system|flight_computer|main.gd|world_scale_test'; then
+            run_check world_scale_test
+          fi
+          if echo "$changed_files" | grep -Eq 'combat_system|main.gd|multiplayer_game_modes'; then
+            run_check combat_system_test
+          fi
           if echo "$changed_files" | grep -Eq 'main.gd|simulation_view|space_object_physics|rocket_design'; then
             run_check multi_vehicle_test
             run_check docking_fuel_test
@@ -197,3 +203,5 @@ jobs:
           run_check leo_autopilot_mission_test
           run_check body_agnostic_orbit_test
           run_check scenario_lab_test
+          run_check world_scale_test
+          run_check combat_system_test

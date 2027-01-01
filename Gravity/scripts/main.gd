@@ -13,6 +13,8 @@ const RocketVisual = preload("res://scripts/rocket_visual.gd")
 const FlightComputer = preload("res://scripts/flight_computer.gd")
 const PlanetarySystem = preload("res://scripts/planetary_system.gd")
 const RoutePlanner = preload("res://scripts/route_planner.gd")
+const MultiplayerGameModes = preload("res://scripts/multiplayer_game_modes.gd")
+const CombatSystem = preload("res://scripts/combat_system.gd")
 const OrbitalPropagator = preload("res://scripts/orbital_propagator.gd")
 const SpaceDiscovery = preload("res://scripts/space_discovery.gd")
 const MissionSystem = preload("res://scripts/mission_system.gd")
@@ -31,12 +33,54 @@ const DOCKING_ASSIST_MAX_CLOSING_SPEED := 8.0
 const RENDEZVOUS_ESTIMATED_ASCENT_TIME_S := 360.0
 const NETWORK_MAX_SNAPSHOT_BYTES := 4194304
 const NETWORK_MAX_VEHICLES := 32
+const NETWORK_EOS_CHUNK_BYTES := 900
+const NETWORK_EOS_MAX_CHUNKS := 5000
+const NETWORK_EOS_TRANSFER_TIMEOUT_MSEC := 30000
+const NETWORK_PAYLOAD_SNAPSHOT := 1
+const NETWORK_PAYLOAD_STATE := 2
 const NETWORK_MAX_CONTROL_REQUESTS_PER_SECOND := 40
 const NETWORK_APPROVAL_TIMEOUT_S := 30.0
-const EOS_MULTIPLAYER_MAX_PLAYERS := 2
+const EOS_MULTIPLAYER_MAX_PLAYERS := 16
 const EOS_MULTIPLAYER_BUCKET_ID := "gravity-simulator-v1"
+const EOS_JOIN_CODE_ALPHABET := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const EOS_MULTIPLAYER_TRANSPORT := 1
 const EOS_WINDOWS_ENABLE_OVERLAY_OPENGL_FLAG := 64
+
+class OrbitPreviewControl extends Control:
+	var preview_bound := true
+	var preview_eccentricity := 0.0
+	var preview_periapsis := 0.0
+	var preview_apoapsis := 0.0
+
+	func set_orbit(bound: bool, eccentricity: float, periapsis: float, apoapsis: float) -> void:
+		preview_bound = bound
+		preview_eccentricity = clampf(eccentricity, 0.0, 0.95)
+		preview_periapsis = maxf(0.0, periapsis)
+		preview_apoapsis = maxf(preview_periapsis, apoapsis)
+		queue_redraw()
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_RESIZED:
+			queue_redraw()
+
+	func _draw() -> void:
+		var center := size * 0.5
+		var body_radius := clampf(minf(size.x, size.y) * 0.075, 10.0, 18.0)
+		draw_circle(center, body_radius + 5.0, Color(0.12, 0.28, 0.44, 0.45))
+		draw_circle(center, body_radius, Color(0.16, 0.39, 0.72))
+		draw_arc(center, body_radius, 0.0, TAU, 72, Color(0.45, 0.72, 1.0), 1.5)
+		var orbit_radius := clampf(minf(size.x, size.y) * 0.28, 55.0, 96.0)
+		var curves := [
+			{"radius": orbit_radius * (1.0 - preview_eccentricity * 0.18), "color": Color(0.35, 0.78, 1.0, 0.72)},
+			{"radius": orbit_radius * 0.78, "color": Color(0.55, 0.88, 1.0, 0.34)},
+			{"radius": orbit_radius * 1.20, "color": Color(0.55, 0.88, 1.0, 0.22)}
+		]
+		for curve in curves:
+			draw_arc(center, float(curve.radius), 0.0, TAU, 96, curve.color, 1.4)
+		var angle := 0.55
+		var marker_radius := orbit_radius * (1.0 - preview_eccentricity * 0.18)
+		var marker := center + Vector2(cos(angle), sin(angle)) * marker_radius
+		draw_circle(marker, 4.5, Color(1.0, 0.86, 0.35))
 
 var mode := "menu"
 var network_role := ""
@@ -49,6 +93,9 @@ var network_state_sequence := 0
 var network_last_state_sequence := -1
 var network_interpolation := NetworkInterpolation.new()
 var network_roster_signature := ""
+var network_payload_transfer_id := 0
+var network_payload_receivers: Dictionary = {}
+var network_payload_receive_bytes := 0
 var network_authorized_peer_id := 0
 var network_pending_peer_id := 0
 var network_approval_timer: Timer
@@ -57,7 +104,6 @@ var network_control_window_start_msec := 0
 var network_control_request_count := 0
 var network_rotation_controls: Dictionary = {}
 var network_peer_accounts: Dictionary = {}
-var network_authenticating_peer_ids: Dictionary = {}
 var realism := "Realistic"
 var world_scale := "Compressed"
 var game_mode := "Sandbox"
@@ -74,6 +120,10 @@ var simulator_scenario := {
 var simulate_belt_collisions := false
 var save_slot := 1
 var new_game_slot := 1
+var network_host_save_slot := 0
+var pending_network_host_transport := ""
+var pending_network_host_port := 24565
+var pending_network_host_bind_address := "127.0.0.1"
 var sim
 var active_route_planner: Window
 var fleet_sims: Array = []
@@ -102,6 +152,7 @@ var rebinding_action := ""
 var rebinding_button: Button
 var network_dialog_status: Label
 var network_invite_code_field: LineEdit
+var network_host_code_field: LineEdit
 var network_copy_code_button: Button
 var network_leave_button: Button
 var network_eos_account_button: Button
@@ -124,6 +175,27 @@ var flight_hud_right_panel: PanelContainer
 var flight_hud_right_scroll: ScrollContainer
 var flight_hud_bottom: Label
 var flight_hud_right: VBoxContainer
+var network_lobby_code_label: Label
+var network_lobby_code := ""
+var network_host_is_public := false
+var network_game_mode := MultiplayerGameModes.COOP_CAMPAIGN
+var network_host_role := "pilot"
+var network_guest_role := "pilot"
+var network_challenge := "earth_orbit"
+var network_match: Dictionary = MultiplayerGameModes.new_match()
+var network_match_started_msec := 0
+var network_match_last_sync_msec := 0
+var network_authorized_peer_ids: Dictionary = {}
+var network_match_elapsed_seconds := 0.0
+var network_match_label: Label
+var network_combat_states: Dictionary = {}
+var network_combat_projectiles: Array[Dictionary] = []
+var network_weapon_cooldowns: Dictionary = {}
+var network_selected_weapon := CombatSystem.LASER
+var network_host_privacy: OptionButton
+var network_join_lobby_mode: OptionButton
+var network_public_lobby_row: VBoxContainer
+var network_public_lobby_selector: OptionButton
 var scale_factor := 1.0
 var rocket_design: Dictionary = RocketDesign.create_default()
 var active_builder: Control
@@ -186,6 +258,20 @@ func _input(event: InputEvent) -> void:
 			rpc_id(1, "_network_request_control", network_action, event.pressed)
 			get_viewport().set_input_as_handled()
 			return
+	if network_role == "host" and mode == "flight" and event is InputEventKey and event.pressed:
+		match event.keycode:
+			KEY_F1:
+				_fire_network_weapon(0, CombatSystem.LASER)
+				get_viewport().set_input_as_handled()
+				return
+			KEY_F2:
+				_fire_network_weapon(0, CombatSystem.GUN)
+				get_viewport().set_input_as_handled()
+				return
+			KEY_F3:
+				_fire_network_weapon(0, CombatSystem.MISSILE)
+				get_viewport().set_input_as_handled()
+				return
 	if rebinding_action.is_empty() or not event is InputEventKey or not event.pressed or event.echo:
 		return
 	if event.keycode == KEY_ESCAPE:
@@ -234,16 +320,20 @@ func _add_rebind_button(parent: Node, action: String) -> void:
 
 func _process(delta: float) -> void:
 	_fit_windows_to_screen()
+	_expire_network_payloads()
 	if mode == "flight":
 		if network_role == "client":
 			_update_network_interpolation()
+			_update_network_gameification()
 			return
 		_advance_fleet(delta)
+		_update_network_combat(delta)
 		autosave_elapsed += delta
 		if autosave_enabled and autosave_elapsed >= AUTOSAVE_INTERVAL:
 			autosave_elapsed = 0.0
 			_save_game(true)
 		if network_role == "host":
+			_update_network_gameification()
 			network_snapshot_elapsed += delta
 			if network_snapshot_elapsed >= 0.1:
 				network_snapshot_elapsed = 0.0
@@ -266,6 +356,12 @@ func _network_action_for_key(event: InputEventKey) -> String:
 			return "stage_separation" if event.pressed else ""
 		KEY_H:
 			return "guidance_toggle" if event.pressed else ""
+		KEY_F1:
+			return "fire_laser" if event.pressed else ""
+		KEY_F2:
+			return "fire_gun" if event.pressed else ""
+		KEY_F3:
+			return "fire_missile" if event.pressed else "" if event.pressed else ""
 		KEY_A:
 			return "rotate_left"
 		KEY_D:
@@ -318,11 +414,30 @@ func _join_lan_session(address: String, port: int) -> bool:
 func _prepare_network_session(role: String, transport: String) -> void:
 	network_role = role
 	network_transport = transport
+	_initialize_network_combat()
 	network_authorized_peer_id = 0
 	network_pending_peer_id = 0
+	network_authorized_peer_ids.clear()
+	network_match = MultiplayerGameModes.new_match(
+		network_game_mode,
+		network_host_role,
+		network_guest_role,
+		network_challenge
+	)
+	network_match_started_msec = Time.get_ticks_msec()
+	if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS:
+		world_scale = "Compressed"
+		infinite_weightless_fuel = true
+		realism = "Arcade"
+		PlanetarySystem.set_world_scale("Compressed")
+		FlightComputer.set_world_scale("Compressed")
 	network_rotation_controls.clear()
+	network_payload_transfer_id = 0
+	network_payload_receivers.clear()
+	network_payload_receive_bytes = 0
 	network_peer_accounts.clear()
-	network_authenticating_peer_ids.clear()
+	network_payload_receivers.clear()
+	network_payload_receive_bytes = 0
 	network_state_sequence = 0
 	network_last_state_sequence = -1
 	network_interpolation.reset()
@@ -363,22 +478,21 @@ func _eos_services_available() -> bool:
 func _refresh_eos_account_button() -> void:
 	if not is_instance_valid(network_eos_account_button):
 		return
-	var account_manager := get_node_or_null("/root/GravityAccounts")
-	if account_manager != null and account_manager.call("is_signed_in"):
-		var user: Dictionary = account_manager.get("current_user")
-		network_eos_account_button.text = "GRAVITY ACCOUNT: %s" % str(user.get("username", "SIGNED IN"))
+	var profile := get_node_or_null("/root/LocalPlayer")
+	if profile != null and bool(profile.call("is_signed_in")):
+		network_eos_account_button.text = "PLAYER: %s" % str(profile.get("username"))
 		network_eos_account_button.disabled = false
 	else:
-		network_eos_account_button.text = "SIGN IN / CREATE GRAVITY ACCOUNT"
+		network_eos_account_button.text = "SET LOCAL USERNAME"
 		network_eos_account_button.disabled = false
 
 func _sign_in_to_eos() -> void:
-	_show_gravity_account_dialog()
+	_show_local_player_dialog()
 
 func _ensure_eos_online_ready() -> bool:
-	var account_manager := get_node_or_null("/root/GravityAccounts")
-	if account_manager == null or not bool(account_manager.call("is_signed_in")):
-		_set_network_status("SIGN IN TO A GRAVITY ACCOUNT BEFORE USING EOS INTERNET PLAY.")
+	var profile := get_node_or_null("/root/LocalPlayer")
+	if profile == null or not bool(profile.call("is_signed_in")):
+		_set_network_status("SET A LOCAL USERNAME BEFORE USING EOS INTERNET PLAY.")
 		return false
 	if not _eos_services_available():
 		_set_network_status("EOSG IS NOT INSTALLED. ENABLE IT IN PROJECT SETTINGS > PLUGINS.")
@@ -396,10 +510,9 @@ func _ensure_eos_online_ready() -> bool:
 			_set_network_status("EOS PLATFORM SETUP FAILED. CHECK THE EOSG LOG AND CREDENTIALS.")
 			return false
 		eos_platform_ready = true
-	var account: Dictionary = account_manager.get("current_user")
-	var display_name := str(account.get("username", "")).strip_edges()
+	var display_name := str(profile.get("username")).strip_edges()
 	if display_name.is_empty():
-		_set_network_status("YOUR GRAVITY ACCOUNT HAS NO VALID USERNAME.")
+		_set_network_status("ENTER A LOCAL USERNAME.")
 		return false
 	var product_user_id := str(auth.get("product_user_id"))
 	var current_display_name := str(auth.get("display_name"))
@@ -407,13 +520,13 @@ func _ensure_eos_online_ready() -> bool:
 		if not product_user_id.is_empty():
 			var eos_multiplayer := _eos_multiplayer_service()
 			if eos_multiplayer != null and bool(eos_multiplayer.call("is_active")):
-				_set_network_status("LEAVE YOUR EOS SESSION BEFORE SWITCHING GRAVITY ACCOUNTS.")
+				_set_network_status("LEAVE YOUR EOS SESSION BEFORE SWITCHING LOCAL USERNAMES.")
 				return false
 			var logout_result: Variant = await auth.call("logout_async")
 			if logout_result is int and logout_result != 0:
 				_set_network_status("COULD NOT SWITCH THE EOS DEVICE SESSION. CHECK THE EOSG LOG.")
 				return false
-		_set_network_status("CONNECTING TO EOS USING YOUR GRAVITY ACCOUNT NAME ...")
+		_set_network_status("CONNECTING TO EOS USING YOUR LOCAL USERNAME ...")
 		var login_succeeded := bool(await auth.call("login_anonymous_async", display_name))
 		if not login_succeeded:
 			_set_network_status("EOS DEVICE SIGN-IN FAILED. CHECK THE EOSG LOG.")
@@ -422,18 +535,18 @@ func _ensure_eos_online_ready() -> bool:
 		_set_network_status("EOS DID NOT RETURN A PRODUCT USER ID.")
 		return false
 	_refresh_eos_account_button()
-	_set_network_status("GRAVITY ACCOUNT VERIFIED. EOS DEVICE IDENTITY READY AS %s." % display_name)
+	_set_network_status("LOCAL USERNAME READY. EOS DEVICE IDENTITY READY AS %s." % display_name)
 	return true
 
-func _show_gravity_account_dialog() -> void:
-	var manager := get_node_or_null("/root/GravityAccounts")
-	if manager == null:
-		_set_network_status("GRAVITY ACCOUNT SERVICE IS NOT AVAILABLE.")
+func _show_local_player_dialog_window() -> void:
+	var profile := get_node_or_null("/root/LocalPlayer")
+	if profile == null:
+		_set_network_status("LOCAL PLAYER PROFILE IS NOT AVAILABLE.")
 		return
 	var window := Window.new()
-	window.title = "GRAVITY ACCOUNT"
-	window.size = Vector2i(480, 390)
-	window.min_size = Vector2i(400, 340)
+	window.title = "LOCAL PLAYER"
+	window.size = Vector2i(480, 260)
+	window.min_size = Vector2i(400, 220)
 	window.transient = true
 	window.exclusive = true
 	window.close_requested.connect(window.queue_free)
@@ -447,26 +560,17 @@ func _show_gravity_account_dialog() -> void:
 	layout.add_theme_constant_override("margin_bottom", 16)
 	window.add_child(layout)
 	var description := Label.new()
-	description.text = "Use a Gravity account for Internet multiplayer. Epic account sign-in is not required."
+	description.text = "Choose a display name stored only on this device. It is not an account or identity verification."
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	layout.add_child(description)
 	var username := LineEdit.new()
 	username.placeholder_text = "Username"
 	username.max_length = 20
+	username.text = str(profile.get("username"))
 	layout.add_child(username)
-	var display_name := LineEdit.new()
-	display_name.placeholder_text = "Display name (optional)"
-	display_name.max_length = 24
-	layout.add_child(display_name)
-	var password := LineEdit.new()
-	password.placeholder_text = "Password (12+ characters)"
-	password.secret = true
-	password.max_length = 128
-	layout.add_child(password)
 	var status := Label.new()
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var current_user: Dictionary = manager.get("current_user")
-	status.text = "SIGNED IN AS %s" % str(current_user.get("username", "")) if manager.call("is_signed_in") else "Create an account or sign in."
+	status.text = "SAVED LOCALLY AS %s" % str(profile.get("username")) if bool(profile.call("is_signed_in")) else "Enter a username."
 	layout.add_child(status)
 	var actions := HBoxContainer.new()
 	actions.alignment = BoxContainer.ALIGNMENT_END
@@ -475,39 +579,107 @@ func _show_gravity_account_dialog() -> void:
 	close_button.text = "CLOSE"
 	close_button.pressed.connect(window.queue_free)
 	actions.add_child(close_button)
-	var logout_button := Button.new()
-	logout_button.text = "LOG OUT"
-	logout_button.disabled = not network_role.is_empty()
-	logout_button.visible = manager.call("is_signed_in")
-	logout_button.pressed.connect(func():
-		await manager.call("logout_account")
-		status.text = "SIGNED OUT."
-		logout_button.visible = false
+	var clear_button := Button.new()
+	clear_button.text = "CLEAR"
+	clear_button.disabled = not network_role.is_empty()
+	clear_button.pressed.connect(func():
+		profile.call("clear_profile")
+		username.text = ""
+		status.text = "LOCAL USERNAME CLEARED."
 		_refresh_eos_account_button()
 	)
-	actions.add_child(logout_button)
-	var login_button := Button.new()
-	login_button.text = "LOG IN"
-	login_button.disabled = not network_role.is_empty()
-	login_button.pressed.connect(func():
-		var result: Dictionary = await manager.call("login_account", username.text, password.text)
-		status.text = "SIGNED IN." if result.get("ok", false) else str(result.get("error", "LOGIN FAILED"))
-		if result.get("ok", false):
-			logout_button.visible = true
+	actions.add_child(clear_button)
+	var save_button := Button.new()
+	save_button.text = "SAVE"
+	save_button.disabled = not network_role.is_empty()
+	save_button.pressed.connect(func():
+		if bool(profile.call("set_username", username.text)):
+			status.text = "SAVED LOCALLY AS %s" % str(profile.get("username"))
 			_refresh_eos_account_button()
+		else:
+			status.text = "ENTER A USERNAME."
 	)
-	actions.add_child(login_button)
-	var register_button := Button.new()
-	register_button.text = "CREATE ACCOUNT"
-	register_button.disabled = not network_role.is_empty()
-	register_button.pressed.connect(func():
-		var result: Dictionary = await manager.call("register_account", username.text, display_name.text, password.text)
-		status.text = "ACCOUNT CREATED AND SIGNED IN." if result.get("ok", false) else str(result.get("error", "REGISTRATION FAILED"))
-		if result.get("ok", false):
-			logout_button.visible = true
+	actions.add_child(save_button)
+
+func _show_local_player_dialog() -> void:
+	var profile := get_node_or_null("/root/LocalPlayer")
+	if profile == null:
+		_set_network_status("LOCAL PLAYER PROFILE IS NOT AVAILABLE.")
+		return
+	for child in get_children():
+		if str(child.name) == "LocalPlayerOverlay":
+			child.queue_free()
+
+	var overlay := ColorRect.new()
+	overlay.name = "LocalPlayerOverlay"
+	overlay.color = Color(0.0, 0.0, 0.0, 0.72)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.z_index = 102
+	add_child(overlay)
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(480, 230)
+	panel.size = Vector2(480, 230)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	panel.offset_left = -240
+	panel.offset_right = 240
+	panel.offset_top = -115
+	panel.offset_bottom = 115
+	panel.z_index = 103
+	overlay.add_child(panel)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 18)
+	margin.add_theme_constant_override("margin_right", 18)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	panel.add_child(margin)
+	var layout := VBoxContainer.new()
+	layout.add_theme_constant_override("separation", 10)
+	margin.add_child(layout)
+	var heading := Label.new()
+	heading.text = "Local username"
+	heading.add_theme_font_size_override("font_size", 22)
+	layout.add_child(heading)
+	var description := Label.new()
+	description.text = "Stored only on this device. This is a display name, not account authentication."
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	layout.add_child(description)
+	var username := LineEdit.new()
+	username.placeholder_text = "Username"
+	username.max_length = 20
+	username.text = str(profile.get("username"))
+	layout.add_child(username)
+	var status := Label.new()
+	status.text = "SAVED LOCALLY AS %s" % str(profile.get("username")) if bool(profile.call("is_signed_in")) else "Enter a username."
+	layout.add_child(status)
+	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_END
+	layout.add_child(actions)
+	var close_button := Button.new()
+	close_button.text = "Close"
+	close_button.pressed.connect(overlay.queue_free)
+	actions.add_child(close_button)
+	var clear_button := Button.new()
+	clear_button.text = "Clear"
+	clear_button.disabled = not network_role.is_empty()
+	clear_button.pressed.connect(func():
+		profile.call("clear_profile")
+		username.text = ""
+		status.text = "LOCAL USERNAME CLEARED."
+		_refresh_eos_account_button()
+	)
+	actions.add_child(clear_button)
+	var save_button := Button.new()
+	save_button.text = "Save"
+	save_button.disabled = not network_role.is_empty()
+	save_button.pressed.connect(func():
+		if bool(profile.call("set_username", username.text)):
+			status.text = "SAVED LOCALLY AS %s" % str(profile.get("username"))
 			_refresh_eos_account_button()
+		else:
+			status.text = "ENTER A USERNAME."
 	)
-	actions.add_child(register_button)
+	actions.add_child(save_button)
 
 func _create_eos_credentials() -> Variant:
 	var setting_names := {
@@ -555,7 +727,7 @@ func _host_eos_session() -> void:
 		return
 	var eos_multiplayer := _eos_multiplayer_service()
 	if eos_multiplayer == null:
-		_set_network_status("EPIC ACCOUNT SETUP SUCCEEDED, BUT EOS LOBBY HOSTING IS NOT WIRED INTO THIS BUILD YET.")
+		_set_network_status("EOS LOBBY HOSTING IS UNAVAILABLE. ENABLE EOSG AND THE MULTIPLAYER ADAPTER.")
 		network_operation_in_progress = false
 		return
 	if bool(eos_multiplayer.call("is_active")):
@@ -563,7 +735,11 @@ func _host_eos_session() -> void:
 		network_operation_in_progress = false
 		return
 	eos_multiplayer.set("transport", EOS_MULTIPLAYER_TRANSPORT)
-	if mode != "flight":
+	if network_host_save_slot > 0 and _save_exists(network_host_save_slot):
+		save_slot = network_host_save_slot
+		_start_flight(false)
+		_load_game()
+	elif mode != "flight":
 		game_mode = "Sandbox"
 		career_enabled = false
 		rocket_design = RocketDesign.create_default()
@@ -573,7 +749,8 @@ func _host_eos_session() -> void:
 	network_roster_signature = _network_roster_signature()
 	var host_succeeded := bool(await eos_multiplayer.call("host_async", {
 		"max_players": EOS_MULTIPLAYER_MAX_PLAYERS,
-		"bucket_id": EOS_MULTIPLAYER_BUCKET_ID
+		"bucket_id": EOS_MULTIPLAYER_BUCKET_ID,
+		"public": network_host_is_public
 	}))
 	if not host_succeeded:
 		_set_network_status("EOS HOST FAILED (%s)." % str(eos_multiplayer.get("last_result")))
@@ -588,7 +765,9 @@ func _host_eos_session() -> void:
 		return
 	multiplayer.multiplayer_peer = eos_peer
 	var lobby: Variant = eos_multiplayer.get("lobby")
-	var lobby_id := str(lobby.get("lobby_id")) if lobby is Object and is_instance_valid(lobby) else ""
+	var lobby_id := str(eos_multiplayer.get("join_code")).strip_edges()
+	if lobby_id.is_empty():
+		lobby_id = str(lobby.get("lobby_id")) if lobby is Object and is_instance_valid(lobby) else ""
 	if lobby_id.is_empty():
 		_set_network_status("EOS HOSTED THE SESSION BUT DID NOT RETURN A LOBBY CODE.")
 		_leave_network_session()
@@ -598,6 +777,14 @@ func _host_eos_session() -> void:
 		network_invite_code_field.text = lobby_id
 		network_invite_code_field.select_all()
 		network_invite_code_field.grab_focus()
+	if is_instance_valid(network_host_code_field):
+		network_host_code_field.text = lobby_id
+		if is_instance_valid(network_host_code_field.get_parent().get_parent()):
+			network_host_code_field.get_parent().get_parent().visible = true
+	network_lobby_code = lobby_id
+	if is_instance_valid(network_lobby_code_label):
+		network_lobby_code_label.text = "LOBBY CODE  %s" % lobby_id
+		network_lobby_code_label.visible = true
 	if is_instance_valid(network_copy_code_button):
 		network_copy_code_button.visible = true
 	if is_instance_valid(network_leave_button):
@@ -608,7 +795,7 @@ func _host_eos_session() -> void:
 	network_operation_in_progress = false
 
 func _join_eos_session(lobby_id: String) -> void:
-	var code := lobby_id.strip_edges()
+	var code := _normalize_eos_lobby_code(lobby_id)
 	if not _is_valid_eos_lobby_id(code):
 		_set_network_status("ENTER A VALID EOS LOBBY CODE.")
 		return
@@ -620,7 +807,7 @@ func _join_eos_session(lobby_id: String) -> void:
 		return
 	var eos_multiplayer := _eos_multiplayer_service()
 	if eos_multiplayer == null:
-		_set_network_status("EPIC ACCOUNT SETUP SUCCEEDED, BUT EOS LOBBY JOINING IS NOT WIRED INTO THIS BUILD YET.")
+		_set_network_status("EOS LOBBY JOINING IS UNAVAILABLE. ENABLE EOSG AND THE MULTIPLAYER ADAPTER.")
 		network_operation_in_progress = false
 		return
 	if bool(eos_multiplayer.call("is_active")):
@@ -646,16 +833,24 @@ func _join_eos_session(lobby_id: String) -> void:
 	multiplayer.multiplayer_peer = eos_peer
 	if is_instance_valid(network_leave_button):
 		network_leave_button.visible = true
+	network_lobby_code = code
+	if is_instance_valid(network_lobby_code_label):
+		network_lobby_code_label.text = "LOBBY CODE  %s" % code
+		network_lobby_code_label.visible = true
 	_set_network_status("CONNECTED TO EOS LOBBY. WAITING FOR THE HOST TO APPROVE YOU.")
 	network_operation_in_progress = false
 
 func _is_valid_eos_lobby_id(lobby_id: String) -> bool:
-	return (
-		not lobby_id.is_empty()
-		and lobby_id.length() <= 128
-		and not lobby_id.contains("\n")
-		and not lobby_id.contains("\r")
-	)
+	var code := _normalize_eos_lobby_code(lobby_id)
+	if code.length() != 6:
+		return false
+	for index in range(code.length()):
+		if not EOS_JOIN_CODE_ALPHABET.contains(code.substr(index, 1)):
+			return false
+	return true
+
+func _normalize_eos_lobby_code(lobby_id: String) -> String:
+	return lobby_id.strip_edges().replace(" ", "").replace("-", "").to_upper()
 
 func _leave_eos_session(eos_multiplayer: Node) -> void:
 	var leave_succeeded := bool(await eos_multiplayer.call("leave_async"))
@@ -696,9 +891,14 @@ func _leave_network_session() -> void:
 		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	network_role = ""
 	network_transport = ""
+	network_lobby_code = ""
+	if is_instance_valid(network_lobby_code_label):
+		network_lobby_code_label.visible = false
+	network_host_save_slot = 0
 	network_snapshot_elapsed = 0.0
 	network_roster_signature = ""
 	network_authorized_peer_id = 0
+	network_authorized_peer_ids.clear()
 	network_pending_peer_id = 0
 	network_control_window_start_msec = 0
 	network_control_request_count = 0
@@ -706,12 +906,16 @@ func _leave_network_session() -> void:
 	_clear_network_approval_dialog()
 	network_rotation_controls.clear()
 	network_peer_accounts.clear()
-	network_authenticating_peer_ids.clear()
 	network_state_sequence = 0
 	network_last_state_sequence = -1
 	network_interpolation.reset()
 	if is_instance_valid(network_copy_code_button):
 		network_copy_code_button.visible = false
+	if is_instance_valid(network_host_code_field):
+		network_host_code_field.text = ""
+		var host_code_row: Node = network_host_code_field.get_parent().get_parent()
+		if is_instance_valid(host_code_row):
+			host_code_row.visible = false
 	if is_instance_valid(network_leave_button):
 		network_leave_button.visible = false
 
@@ -725,7 +929,10 @@ func _on_network_peer_connected(peer_id: int) -> void:
 		if not (multiplayer.multiplayer_peer is ENetMultiplayerPeer) and network_transport != "eos":
 			_reject_network_peer(peer_id)
 			return
-		if network_pending_peer_id != 0 or network_authorized_peer_id != 0:
+		if network_pending_peer_id != 0:
+			_reject_network_peer(peer_id)
+			return
+		if network_authorized_peer_ids.size() >= EOS_MULTIPLAYER_MAX_PLAYERS:
 			_reject_network_peer(peer_id)
 			return
 		network_pending_peer_id = peer_id
@@ -745,7 +952,7 @@ func _on_network_peer_connected(peer_id: int) -> void:
 func _on_eos_peer_joined(peer_id: int) -> void:
 	if network_role != "host" or network_transport != "eos":
 		return
-	if peer_id != network_pending_peer_id or network_authorized_peer_id != 0:
+	if peer_id != network_pending_peer_id:
 		_reject_network_peer(peer_id)
 		return
 	var eos_multiplayer := _eos_multiplayer_service()
@@ -764,7 +971,7 @@ func _on_eos_peer_joined(peer_id: int) -> void:
 		_reject_network_peer(peer_id)
 		return
 	if is_instance_valid(status_label):
-		status_label.text = "EOS HOST  •  VERIFYING GRAVITY ACCOUNT ..."
+		status_label.text = "EOS HOST  •  WAITING FOR LOCAL USERNAME ..."
 
 
 func _network_peer_has_private_source(peer_id: int) -> bool:
@@ -775,7 +982,7 @@ func _network_peer_has_private_source(peer_id: int) -> bool:
 	return packet_peer != null and _is_private_multiplayer_address(packet_peer.get_remote_address())
 
 func _prompt_network_peer_approval(peer_id: int) -> void:
-	if network_role != "host" or network_authorized_peer_id != 0:
+	if network_role != "host" or network_authorized_peer_ids.size() >= EOS_MULTIPLAYER_MAX_PLAYERS:
 		_reject_network_peer(peer_id)
 		return
 	_clear_network_approval_timer()
@@ -790,8 +997,8 @@ func _prompt_network_peer_approval(peer_id: int) -> void:
 		var eos_multiplayer := _eos_multiplayer_service()
 		var product_user_id := str(eos_multiplayer.call("get_peer_user_id", peer_id)) if eos_multiplayer != null else ""
 		var account: Dictionary = network_peer_accounts.get(peer_id, {})
-		dialog.title = "ALLOW GRAVITY PLAYER?"
-		dialog.dialog_text = "Gravity account %s has been verified. EOS peer ID: %s. Allowing this player shares your live flight and lets them send controls that affect your campaign. Only accept someone you trust. The request expires after 30 seconds." % [str(account.get("username", "Unknown")), product_user_id]
+		dialog.title = "ALLOW EOS PLAYER?"
+		dialog.dialog_text = "Local player name: %s\nEOS peer ID: %s\nThis name is not identity verification. Allowing this player shares your live flight and lets them send controls that affect your campaign. Only accept someone you trust. The request expires after 30 seconds." % [str(account.get("username", "Unknown")), product_user_id]
 	else:
 		dialog.title = "ALLOW PRIVATE-NETWORK GUEST?"
 		dialog.dialog_text = "Peer %d is requesting access. Allowing them shares your live flight and lets them send flight controls that affect your campaign. Only accept someone you trust; this peer ID does not verify their identity. The request expires after 30 seconds." % peer_id
@@ -807,28 +1014,279 @@ func _prompt_network_peer_approval(peer_id: int) -> void:
 	dialog.popup_centered()
 
 func _authorize_network_peer(peer_id: int) -> void:
-	if network_role != "host" or network_pending_peer_id != peer_id or network_authorized_peer_id != 0 or not multiplayer.get_peers().has(peer_id):
+	if network_role != "host" or network_pending_peer_id != peer_id or network_authorized_peer_ids.has(peer_id) or not multiplayer.get_peers().has(peer_id):
 		return
 	if network_transport == "eos" and not network_peer_accounts.has(peer_id):
 		_reject_network_peer(peer_id)
 		return
 	network_authorized_peer_id = peer_id
+	network_authorized_peer_ids[peer_id] = true
 	network_pending_peer_id = 0
 	_clear_network_approval_timer()
 	_clear_network_approval_dialog()
 	_send_network_snapshot(peer_id)
+	_send_network_match_config(peer_id)
 	if is_instance_valid(status_label):
 		status_label.text = ("EOS HOST" if network_transport == "eos" else "PRIVATE NETWORK HOST") + "  •  GUEST AUTHORIZED"
 
-func _reject_network_peer(peer_id: int) -> void:
-	if network_role != "host" or peer_id == network_authorized_peer_id:
+func _send_network_match_config(peer_id: int) -> void:
+	if network_role != "host":
 		return
+	rpc_id(peer_id, "_receive_network_match_config", {
+		"mode": network_game_mode,
+		"host_role": network_host_role,
+		"guest_role": network_guest_role,
+		"challenge": network_challenge
+	})
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_network_match_config(config: Dictionary) -> void:
+	if network_role != "client" and network_role != "joining":
+		return
+	network_game_mode = str(config.get("mode", MultiplayerGameModes.COOP_CAMPAIGN))
+	network_host_role = str(config.get("host_role", "pilot"))
+	network_guest_role = str(config.get("guest_role", "engineer"))
+	network_challenge = str(config.get("challenge", "earth_orbit"))
+	if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS:
+		world_scale = "Compressed"
+		infinite_weightless_fuel = true
+		realism = "Arcade"
+		PlanetarySystem.set_world_scale("Compressed")
+		FlightComputer.set_world_scale("Compressed")
+	network_match = MultiplayerGameModes.new_match(
+		network_game_mode,
+		network_host_role,
+		network_guest_role,
+		network_challenge
+	)
+	network_match_started_msec = Time.get_ticks_msec()
+	_refresh_network_match_label()
+
+func _update_network_gameification() -> void:
+	if not is_instance_valid(sim) or network_role.is_empty():
+		return
+	var elapsed_seconds := maxf(0.0, float(Time.get_ticks_msec() - network_match_started_msec) / 1000.0)
+	if network_role == "host":
+		var was_completed := bool(network_match.completed)
+		network_match = MultiplayerGameModes.update_objective(network_match, sim, elapsed_seconds)
+		if not was_completed and bool(network_match.completed):
+			_save_network_match_result()
+		if network_match_elapsed_sync_due():
+			_broadcast_network_match_state()
+	_refresh_network_match_label()
+
+func network_match_elapsed_sync_due() -> bool:
+	var now_msec := Time.get_ticks_msec()
+	if now_msec - network_match_last_sync_msec < 1000:
+		return false
+	network_match_last_sync_msec = now_msec
+	return true
+
+func _broadcast_network_match_state() -> void:
+	if network_role != "host" or network_authorized_peer_ids.is_empty():
+		return
+	for peer_id in network_authorized_peer_ids:
+		rpc_id(peer_id, "_receive_network_match_state", network_match)
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_network_match_state(match_state: Dictionary) -> void:
+	if network_role != "client":
+		return
+	network_match = match_state
+	_refresh_network_match_label()
+
+func _refresh_network_match_label() -> void:
+	if not is_instance_valid(network_match_label):
+		return
+	var mode_label := MultiplayerGameModes.mode_label(str(network_match.get("mode", network_game_mode)))
+	var role_label := MultiplayerGameModes.role_label(str(network_guest_role if network_role == "client" else network_host_role))
+	var elapsed_minutes := float(network_match.get("elapsed_seconds", 0.0)) / 60.0
+	var objective := str(network_match.get("objective", ""))
+	network_match_label.text = "%s  •  %s  •  %.1f MIN\n%s" % [mode_label, role_label, elapsed_minutes, objective]
+	network_match_label.visible = not network_role.is_empty()
+
+func _save_network_match_result() -> void:
+	var config := ConfigFile.new()
+	var path := "user://network_leaderboard.cfg"
+	var load_error := config.load(path)
+	var key := "%s/%s" % [str(network_match.mode), str(network_match.challenge)]
+	var previous: Array = config.get_value("leaderboard", key, []) if load_error == OK else []
+	var result := {
+		"score": float(network_match.host_score),
+		"guest_score": float(network_match.guest_score),
+		"elapsed_seconds": float(network_match.elapsed_seconds),
+		"completed_at": int(Time.get_unix_time_from_system())
+	}
+	previous.append(result)
+	previous.sort_custom(func(a: Dictionary, b: Dictionary): return float(a.score) > float(b.score))
+	if previous.size() > 20:
+		previous.resize(20)
+	config.set_value("leaderboard", key, previous)
+	config.save(path)
+
+func _initialize_network_combat() -> void:
+	network_combat_states.clear()
+	network_combat_projectiles.clear()
+	network_combat_states["0"] = CombatSystem.new_match_state()
+
+func _fire_network_weapon(sender_id: int, weapon: String) -> void:
+	if network_role != "host" or not is_instance_valid(sim):
+		return
+	var weapon_key := str(weapon)
+	var weapon_def: Dictionary = CombatSystem.weapon_definition(weapon_key)
+	var now_msec := Time.get_ticks_msec()
+	var cooldown_key := str(sender_id)
+	var last_fire_msec := int(network_weapon_cooldowns.get(cooldown_key, 0))
+	if now_msec - last_fire_msec < int(float(weapon_def.cooldown) * 1000.0):
+		return
+	network_weapon_cooldowns[cooldown_key] = now_msec
+	var owner_key := str(sender_id)
+	if not network_combat_states.has(owner_key):
+		network_combat_states[owner_key] = CombatSystem.new_match_state()
+	var owner_state: Dictionary = network_combat_states[owner_key]
+	if bool(owner_state.crashed):
+		return
+
+	var shooter: SimulationView = sim as SimulationView
+	var nearest: SimulationView = null
+	var nearest_distance: float = INF
+	for vehicle in fleet_sims:
+		if vehicle == shooter or not is_instance_valid(vehicle):
+			continue
+		var distance: float = shooter.rocket_position.distance_to(vehicle.rocket_position)
+		if distance < nearest_distance:
+			nearest = vehicle
+			nearest_distance = distance
+
+	if weapon_key == CombatSystem.LASER:
+		if nearest != null and nearest_distance <= float(weapon_def.range):
+			var direction := Vector2.UP.rotated(shooter.rotation_angle)
+			var to_target: Vector2 = nearest.rocket_position - shooter.rocket_position
+			if to_target.normalized().dot(direction) >= 0.0:
+				var target_key := str(nearest.vehicle_name)
+				var target_state: Dictionary = network_combat_states.get(target_key, CombatSystem.new_match_state())
+				target_state = CombatSystem.apply_damage(target_state, float(weapon_def.damage))
+				network_combat_states[target_key] = target_state
+				if bool(target_state.crashed) and is_instance_valid(nearest):
+					nearest.crashed = true
+				owner_state.kills = int(owner_state.kills) + 1 if bool(target_state.crashed) else int(owner_state.kills)
+				network_combat_states[owner_key] = owner_state
+				if is_instance_valid(status_label):
+					status_label.text = "LASER HIT  •  %s  •  HULL %.0f%%" % [nearest.vehicle_name, target_state.hull]
+		return
+
+	var speed := float(weapon_def.speed)
+	var direction := Vector2.UP.rotated(shooter.rotation_angle)
+	network_combat_projectiles.append({
+		"owner": sender_id,
+		"weapon": weapon_key,
+		"position": shooter.rocket_position,
+		"velocity": direction * speed + shooter.velocity,
+		"age": 0.0,
+		"damage": float(weapon_def.damage),
+		"gravity_scale": float(weapon_def.gravity_scale),
+		"drag": float(weapon_def.drag),
+		"lifetime": float(weapon_def.lifetime),
+		"homing": float(weapon_def.get("homing", 0.0)),
+		"target_name": "" if nearest == null else nearest.vehicle_name
+	})
+
+func _update_network_combat(delta: float) -> void:
+	if network_role != "host":
+		return
+	var surviving_projectiles: Array[Dictionary] = []
+	for projectile_variant in network_combat_projectiles:
+		var projectile: Dictionary = projectile_variant
+		var age := float(projectile.age) + delta
+		projectile.age = age
+		if age >= float(projectile.lifetime):
+			continue
+		var position: Vector2 = projectile.position
+		var velocity: Vector2 = projectile.velocity
+		var gravity_acceleration := PlanetarySystem.gravity_acceleration(position, sim.sim_time)
+		velocity += gravity_acceleration * float(projectile.gravity_scale) * delta
+		var speed := velocity.length()
+		if speed > 0.001:
+			var drag_acceleration := velocity.normalized() * float(projectile.drag) * speed * speed
+			velocity -= drag_acceleration * delta
+		var target_name := str(projectile.get("target_name", ""))
+		if float(projectile.homing) > 0.0:
+			var target := _find_vehicle_by_name(target_name)
+			if target != null:
+				var desired := (target.rocket_position - position).normalized() * speed
+				velocity = velocity.lerp(desired, clampf(float(projectile.homing) * delta, 0.0, 1.0))
+		position += velocity * delta
+		projectile.position = position
+		projectile.velocity = velocity
+		var hit := false
+		for vehicle in fleet_sims:
+			if not is_instance_valid(vehicle):
+				continue
+			if int(projectile.owner) == 0 and vehicle == sim:
+				continue
+			if position.distance_to(vehicle.rocket_position) < maxf(500.0, 5000.0):
+				var target_key := str(vehicle.vehicle_name)
+				var target_state: Dictionary = network_combat_states.get(target_key, CombatSystem.new_match_state())
+				target_state = CombatSystem.apply_damage(target_state, float(projectile.damage))
+				network_combat_states[target_key] = target_state
+				vehicle.crashed = bool(target_state.crashed)
+				if bool(target_state.crashed):
+					var owner_key := str(projectile.owner)
+					var owner_state: Dictionary = network_combat_states.get(owner_key, CombatSystem.new_match_state())
+					owner_state.kills = int(owner_state.kills) + 1
+					network_combat_states[owner_key] = owner_state
+				hit = true
+				break
+		if not hit:
+			surviving_projectiles.append(projectile)
+	network_combat_projectiles = surviving_projectiles
+	for state_key in network_combat_states:
+		var state: Dictionary = network_combat_states[state_key]
+		if bool(state.crashed):
+			network_combat_states[state_key] = CombatSystem.respawn(state, delta)
+			if not bool(network_combat_states[state_key].crashed):
+				if state_key == "0" and is_instance_valid(sim):
+					sim.crashed = false
+				else:
+					var respawn_vehicle := _find_vehicle_by_name(state_key)
+					if respawn_vehicle != null:
+						respawn_vehicle.crashed = false
+	_broadcast_network_combat_state()
+
+func _broadcast_network_combat_state() -> void:
+	if network_role != "host":
+		return
+	var projectiles: Array[Dictionary] = []
+	for projectile in network_combat_projectiles:
+		projectiles.append(projectile)
+	var payload := {"states": network_combat_states, "projectiles": projectiles}
+	for peer_id in multiplayer.get_peers():
+		rpc_id(peer_id, "_receive_network_combat_state", payload)
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_network_combat_state(payload: Dictionary) -> void:
+	if network_role != "client":
+		return
+	var states: Variant = payload.get("states", null)
+	if states is Dictionary:
+		network_combat_states = states
+	var projectiles: Variant = payload.get("projectiles", null)
+	if projectiles is Array:
+		network_combat_projectiles = projectiles
+
+func _reject_network_peer(peer_id: int) -> void:
+	if network_role != "host":
+		return
+	network_authorized_peer_ids.erase(peer_id)
 	if peer_id == network_pending_peer_id:
 		network_pending_peer_id = 0
 		network_peer_accounts.erase(peer_id)
-		network_authenticating_peer_ids.erase(peer_id)
 		_clear_network_approval_timer()
 		_clear_network_approval_dialog()
+	if network_transport == "eos":
+		var eos_multiplayer := _eos_multiplayer_service()
+		if eos_multiplayer != null and eos_multiplayer.has_method("kick_peer_async"):
+			eos_multiplayer.call("kick_peer_async", peer_id)
 	if multiplayer.get_peers().has(peer_id):
 		multiplayer.multiplayer_peer.disconnect_peer(peer_id, true)
 	if is_instance_valid(status_label):
@@ -847,7 +1305,7 @@ func _clear_network_approval_dialog() -> void:
 
 func _on_network_peer_disconnected(peer_id: int) -> void:
 	network_peer_accounts.erase(peer_id)
-	network_authenticating_peer_ids.erase(peer_id)
+	network_authorized_peer_ids.erase(peer_id)
 	if peer_id == network_pending_peer_id:
 		network_pending_peer_id = 0
 		_clear_network_approval_timer()
@@ -863,44 +1321,36 @@ func _on_network_peer_disconnected(peer_id: int) -> void:
 		status_label.text = "%s HOST  •  %d GUEST(S) CONNECTED" % ["EOS" if network_transport == "eos" else "LAN", multiplayer.get_peers().size()]
 
 func _on_network_connected_to_server() -> void:
-	_set_network_status("CONNECTED  •  VERIFYING GRAVITY ACCOUNT")
+	_set_network_status("CONNECTED  •  WAITING FOR HOST APPROVAL")
 	if network_transport == "eos":
-		_send_gravity_account_ticket()
+		_send_local_player_identity()
 
-func _send_gravity_account_ticket() -> void:
+func _send_local_player_identity() -> void:
 	await get_tree().create_timer(0.15).timeout
 	if network_role != "joining" and network_role != "client":
 		return
-	var manager := get_node_or_null("/root/GravityAccounts")
+	var profile := get_node_or_null("/root/LocalPlayer")
 	var auth := _eos_auth_service()
-	if manager == null or auth == null or not bool(manager.call("is_signed_in")):
-		_set_network_status("SIGN IN TO A GRAVITY ACCOUNT BEFORE JOINING.")
+	if profile == null or auth == null or not bool(profile.call("is_signed_in")):
+		_set_network_status("SET A LOCAL USERNAME BEFORE JOINING.")
 		_leave_network_session()
 		return
 	var product_user_id := str(auth.get("product_user_id"))
-	var result: Dictionary = await manager.call("create_multiplayer_ticket", product_user_id)
-	if not result.get("ok", false):
-		_set_network_status(str(result.get("error", "GRAVITY ACCOUNT VERIFICATION FAILED.")))
+	if product_user_id.is_empty():
+		_set_network_status("EOS DEVICE IDENTITY IS NOT READY.")
 		_leave_network_session()
 		return
-	var ticket := str(result.data.get("ticket", ""))
-	if ticket.is_empty():
-		_set_network_status("GRAVITY ACCOUNT SERVICE RETURNED AN INVALID MULTIPLAYER TICKET.")
-		_leave_network_session()
-		return
-	rpc_id(1, "_network_authenticate_guest", ticket, product_user_id)
+	rpc_id(1, "_network_share_local_identity", str(profile.get("username")), product_user_id)
 
 @rpc("any_peer", "call_remote", "reliable")
-func _network_authenticate_guest(ticket: String, product_user_id: String) -> void:
+func _network_share_local_identity(username: String, product_user_id: String) -> void:
 	var sender_id := multiplayer.get_remote_sender_id()
 	if network_role != "host" or network_transport != "eos" or sender_id == 0 or sender_id != network_pending_peer_id:
 		return
-	if ticket.length() != 43 or product_user_id.length() < 8 or product_user_id.length() > 128:
+	var cleaned_username := username.strip_edges().replace("\n", "").replace("\r", "")
+	if cleaned_username.is_empty() or cleaned_username.length() > 20 or product_user_id.length() < 8 or product_user_id.length() > 128:
 		_reject_network_peer(sender_id)
 		return
-	if network_authenticating_peer_ids.has(sender_id):
-		return
-	network_authenticating_peer_ids[sender_id] = true
 	var eos_multiplayer := _eos_multiplayer_service()
 	var observed_product_user_id := ""
 	for attempt in range(10):
@@ -911,34 +1361,14 @@ func _network_authenticate_guest(ticket: String, product_user_id: String) -> voi
 			break
 		await get_tree().create_timer(0.1).timeout
 		if sender_id != network_pending_peer_id:
-			network_authenticating_peer_ids.erase(sender_id)
 			return
 	if observed_product_user_id.is_empty() or observed_product_user_id != product_user_id:
-		network_authenticating_peer_ids.erase(sender_id)
 		_reject_network_peer(sender_id)
 		return
-	var manager := get_node_or_null("/root/GravityAccounts")
-	if manager == null:
-		network_authenticating_peer_ids.erase(sender_id)
-		_reject_network_peer(sender_id)
-		return
-	var result: Dictionary = await manager.call("verify_multiplayer_ticket", ticket, observed_product_user_id)
-	network_authenticating_peer_ids.erase(sender_id)
-	if sender_id != network_pending_peer_id or not multiplayer.get_peers().has(sender_id):
-		return
-	if not result.get("ok", false):
-		_reject_network_peer(sender_id)
-		if is_instance_valid(status_label):
-			status_label.text = "EOS HOST  •  GRAVITY ACCOUNT VERIFICATION FAILED"
-		return
-	var verified_user: Dictionary = result.data.get("user", {})
-	if verified_user.is_empty():
-		_reject_network_peer(sender_id)
-		return
-	network_peer_accounts[sender_id] = verified_user
+	network_peer_accounts[sender_id] = {"username": cleaned_username}
 	_prompt_network_peer_approval(sender_id)
 	if is_instance_valid(status_label):
-		status_label.text = "EOS HOST  •  REVIEWING %s" % str(verified_user.get("username", "PLAYER"))
+		status_label.text = "EOS HOST  •  REVIEWING %s" % cleaned_username
 
 func _on_network_connection_failed() -> void:
 	_leave_network_session()
@@ -967,8 +1397,8 @@ func _build_network_snapshot() -> Dictionary:
 	return data
 
 func _broadcast_network_snapshot() -> void:
-	if network_authorized_peer_id != 0:
-		_send_network_snapshot(network_authorized_peer_id)
+	for peer_id in network_authorized_peer_ids:
+		_send_network_snapshot(peer_id)
 
 func _send_network_snapshot(peer_id: int) -> void:
 	if network_role != "host" or fleet_sims.is_empty():
@@ -982,7 +1412,148 @@ func _send_network_snapshot(peer_id: int) -> void:
 		if multiplayer.get_peers().has(peer_id):
 			multiplayer.multiplayer_peer.disconnect_peer(peer_id, true)
 		return
-	rpc_id(peer_id, "_receive_network_snapshot", snapshot)
+	if network_transport == "eos":
+		_send_eos_payload(peer_id, NETWORK_PAYLOAD_SNAPSHOT, snapshot)
+	else:
+		rpc_id(peer_id, "_receive_network_snapshot", snapshot)
+
+func _send_eos_payload(peer_id: int, payload_kind: int, payload: Dictionary) -> bool:
+	var raw_bytes := JSON.stringify(payload).to_utf8_buffer()
+	if raw_bytes.is_empty() or raw_bytes.size() > NETWORK_MAX_SNAPSHOT_BYTES:
+		_set_network_status("EOS FLIGHT DATA EXCEEDS THE SAFE SIZE LIMIT.")
+		return false
+	var chunk_count := maxi(1, ceili(float(raw_bytes.size()) / float(NETWORK_EOS_CHUNK_BYTES)))
+	if chunk_count > NETWORK_EOS_MAX_CHUNKS:
+		_set_network_status("EOS FLIGHT DATA REQUIRES TOO MANY PACKETS.")
+		return false
+	network_payload_transfer_id += 1
+	if network_payload_transfer_id <= 0:
+		network_payload_transfer_id = 1
+	for chunk_index in range(chunk_count):
+		var start := chunk_index * NETWORK_EOS_CHUNK_BYTES
+		var end := mini(start + NETWORK_EOS_CHUNK_BYTES, raw_bytes.size())
+		rpc_id(
+			peer_id,
+			"_receive_eos_payload_chunk",
+			network_payload_transfer_id,
+			payload_kind,
+			chunk_index,
+			chunk_count,
+			raw_bytes.size(),
+			raw_bytes.slice(start, end)
+		)
+	return true
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_eos_payload_chunk(
+	transfer_id: int,
+	payload_kind: int,
+	chunk_index: int,
+	chunk_count: int,
+	uncompressed_size: int,
+	chunk: PackedByteArray
+) -> void:
+	if network_role != "joining" and network_role != "client":
+		return
+	if multiplayer.get_remote_sender_id() != 1:
+		_abort_eos_payload("EOS DATA CAME FROM AN UNEXPECTED PEER.")
+		return
+	if (
+		transfer_id <= 0
+		or payload_kind not in [NETWORK_PAYLOAD_SNAPSHOT, NETWORK_PAYLOAD_STATE]
+		or chunk_count < 1
+		or chunk_count > NETWORK_EOS_MAX_CHUNKS
+		or chunk_index < 0
+		or chunk_index >= chunk_count
+		or uncompressed_size < 1
+		or uncompressed_size > NETWORK_MAX_SNAPSHOT_BYTES
+		or chunk.is_empty()
+		or chunk.size() > NETWORK_EOS_CHUNK_BYTES
+	):
+		_abort_eos_payload("EOS SENT INVALID FLIGHT DATA.")
+		return
+	_expire_network_payloads()
+	if not network_payload_receivers.has(transfer_id):
+		if network_payload_receivers.size() >= 2:
+			_abort_eos_payload("TOO MANY EOS DATA TRANSFERS ARE IN PROGRESS.")
+			return
+		var chunks: Array = []
+		chunks.resize(chunk_count)
+		network_payload_receivers[transfer_id] = {
+			"kind": payload_kind,
+			"chunk_count": chunk_count,
+			"uncompressed_size": uncompressed_size,
+			"chunks": chunks,
+			"received_count": 0,
+			"received_bytes": 0,
+			"started_at": Time.get_ticks_msec()
+		}
+	var transfer: Dictionary = network_payload_receivers[transfer_id]
+	if (
+		int(transfer.kind) != payload_kind
+		or int(transfer.chunk_count) != chunk_count
+		or int(transfer.uncompressed_size) != uncompressed_size
+	):
+		_abort_eos_payload("EOS SENT INCONSISTENT FLIGHT DATA.")
+		return
+	var chunks: Array = transfer.chunks
+	if chunks[chunk_index] != null:
+		return
+	var next_receive_bytes := int(transfer.received_bytes) + chunk.size()
+	if next_receive_bytes > NETWORK_MAX_SNAPSHOT_BYTES or network_payload_receive_bytes + chunk.size() > NETWORK_MAX_SNAPSHOT_BYTES * 2:
+		_abort_eos_payload("EOS FLIGHT DATA EXCEEDS THE SAFE SIZE LIMIT.")
+		return
+	chunks[chunk_index] = chunk
+	transfer.chunks = chunks
+	transfer.received_count = int(transfer.received_count) + 1
+	transfer.received_bytes = next_receive_bytes
+	network_payload_receive_bytes += chunk.size()
+	network_payload_receivers[transfer_id] = transfer
+	if int(transfer.received_count) != chunk_count:
+		return
+
+	var raw_bytes := PackedByteArray()
+	for part in chunks:
+		if not part is PackedByteArray:
+			_abort_eos_payload("EOS FLIGHT DATA IS INCOMPLETE.")
+			return
+		raw_bytes.append_array(part)
+	network_payload_receive_bytes -= int(transfer.received_bytes)
+	network_payload_receivers.erase(transfer_id)
+	var parsed := JSON.new()
+	if parsed.parse(raw_bytes.get_string_from_utf8()) != OK or not parsed.data is Dictionary:
+		_abort_eos_payload("EOS FLIGHT DATA IS NOT VALID JSON.")
+		return
+	var payload: Dictionary = parsed.data
+	if payload_kind == NETWORK_PAYLOAD_SNAPSHOT:
+		call("_receive_network_snapshot", payload)
+	elif payload_kind == NETWORK_PAYLOAD_STATE:
+		if payload.get("states") is Array and payload.get("active_vehicle") is String and payload.get("sequence") is int:
+			call("_receive_network_state", payload.states, payload.active_vehicle, int(payload.sequence))
+		else:
+			_abort_eos_payload("EOS SENT AN INVALID FLIGHT UPDATE.")
+	else:
+		_abort_eos_payload("EOS SENT AN UNKNOWN FLIGHT DATA TYPE.")
+
+func _expire_network_payloads() -> void:
+	if network_payload_receivers.is_empty():
+		return
+	var now_msec := Time.get_ticks_msec()
+	var expired: Array[int] = []
+	for transfer_id in network_payload_receivers:
+		var transfer: Dictionary = network_payload_receivers[transfer_id]
+		if now_msec - int(transfer.started_at) >= NETWORK_EOS_TRANSFER_TIMEOUT_MSEC:
+			expired.append(int(transfer_id))
+	for transfer_id in expired:
+		var transfer: Dictionary = network_payload_receivers[transfer_id]
+		network_payload_receive_bytes -= int(transfer.received_bytes)
+		network_payload_receivers.erase(transfer_id)
+	if not expired.is_empty():
+		_abort_eos_payload("EOS FLIGHT DATA TRANSFER TIMED OUT.")
+
+func _abort_eos_payload(message: String) -> void:
+	_set_network_status(message)
+	_leave_network_session()
 
 @rpc("authority", "call_remote", "reliable")
 func _receive_network_snapshot(snapshot: Dictionary) -> void:
@@ -1169,7 +1740,7 @@ func _network_number_in_range(state: Dictionary, key: String, minimum: float, ma
 @rpc("any_peer", "call_remote", "reliable")
 func _network_request_control(action: String, pressed: bool) -> void:
 	var sender_id := multiplayer.get_remote_sender_id()
-	if network_role != "host" or sender_id == 0 or sender_id != network_authorized_peer_id:
+	if network_role != "host" or sender_id == 0 or not network_authorized_peer_ids.has(sender_id):
 		return
 	if not multiplayer.get_peers().has(sender_id):
 		return
@@ -1180,8 +1751,22 @@ func _network_request_control(action: String, pressed: bool) -> void:
 	if network_control_request_count >= NETWORK_MAX_CONTROL_REQUESTS_PER_SECOND:
 		return
 	network_control_request_count += 1
-	if not ["engine_toggle", "engine_cutoff", "stage_next", "stage_separation", "guidance_toggle", "rotate_left", "rotate_right"].has(action):
+	if not ["engine_toggle", "engine_cutoff", "stage_next", "stage_separation", "guidance_toggle", "rotate_left", "rotate_right", "fire_laser", "fire_gun", "fire_missile"].has(action):
 		return
+	match network_guest_role:
+		"pilot":
+			if action not in ["engine_toggle", "engine_cutoff", "stage_next", "stage_separation", "rotate_left", "rotate_right", "fire_laser", "fire_gun", "fire_missile"]:
+				return
+		"navigator":
+			if action not in ["guidance_toggle", "rotate_left", "rotate_right"]:
+				return
+		"engineer":
+			if action not in ["stage_next", "stage_separation", "engine_cutoff"]:
+				return
+		"mission_control":
+			if action not in ["guidance_toggle", "stage_next", "engine_cutoff"]:
+				return
+	network_match.guest_score = float(network_match.get("guest_score", 0.0)) + 1.0
 	if not is_instance_valid(sim):
 		return
 	if action in ["rotate_left", "rotate_right"]:
@@ -1190,6 +1775,12 @@ func _network_request_control(action: String, pressed: bool) -> void:
 	elif not pressed:
 		return
 	match action:
+		"fire_laser":
+			_fire_network_weapon(sender_id, CombatSystem.LASER)
+		"fire_gun":
+			_fire_network_weapon(sender_id, CombatSystem.GUN)
+		"fire_missile":
+			_fire_network_weapon(sender_id, CombatSystem.MISSILE)
 		"engine_toggle":
 			if sim.autopilot_enabled:
 				sim.autopilot_enabled = false
@@ -1210,7 +1801,7 @@ func _network_request_control(action: String, pressed: bool) -> void:
 				sim.thrust_key_down = false
 
 func _broadcast_network_state() -> void:
-	if network_role != "host" or network_authorized_peer_id == 0 or fleet_sims.is_empty():
+	if network_role != "host" or network_authorized_peer_ids.is_empty() or fleet_sims.is_empty():
 		return
 	var states: Array[Dictionary] = []
 	for vehicle in fleet_sims:
@@ -1232,13 +1823,22 @@ func _broadcast_network_state() -> void:
 			"status_message": vehicle.status_message
 		})
 	network_state_sequence += 1
-	rpc_id(network_authorized_peer_id, "_receive_network_state", states, sim.vehicle_name, network_state_sequence)
+	if network_transport == "eos":
+		for peer_id in network_authorized_peer_ids:
+			_send_eos_payload(peer_id, NETWORK_PAYLOAD_STATE, {
+				"states": states,
+				"active_vehicle": sim.vehicle_name,
+				"sequence": network_state_sequence
+			})
+	else:
+		for peer_id in network_authorized_peer_ids:
+			rpc_id(peer_id, "_receive_network_state", states, sim.vehicle_name, network_state_sequence)
 
-func _show_multiplayer_dialog() -> void:
+func _show_multiplayer_dialog_window() -> void:
 	var window := Window.new()
-	window.title = "EXPERIMENTAL MULTIPLAYER"
-	window.size = Vector2i(620, 520)
-	window.min_size = Vector2i(500, 420)
+	window.title = "MULTIPLAYER"
+	window.size = Vector2i(640, 460)
+	window.min_size = Vector2i(520, 380)
 	window.transient = true
 	window.exclusive = true
 	window.close_requested.connect(window.queue_free)
@@ -1251,27 +1851,75 @@ func _show_multiplayer_dialog() -> void:
 	layout.add_theme_constant_override("margin_top", 14)
 	layout.add_theme_constant_override("margin_bottom", 14)
 	window.add_child(layout)
-	var note := Label.new()
-	note.text = "Sign in with a Gravity account for Internet play. Epic account sign-in is not required. LAN/private VPN remains available without an account. The host owns the campaign save; guests can send flight controls."
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	layout.add_child(note)
-	var transport_selector := OptionButton.new()
-	transport_selector.add_item("LAN / private VPN")
-	transport_selector.set_item_metadata(0, "lan")
-	transport_selector.add_item("EOS Internet (lobby code)")
-	transport_selector.set_item_metadata(1, "eos")
-	transport_selector.select(0)
-	layout.add_child(transport_selector)
+	var heading := Label.new()
+	heading.text = "Play together"
+	heading.add_theme_font_size_override("font_size", 24)
+	heading.add_theme_color_override("font_color", Color(0.86, 0.94, 1.0))
+	layout.add_child(heading)
+	var description := Label.new()
+	description.text = "The host runs the campaign. Guests can control the vehicle and assist with staging and guidance."
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	description.add_theme_color_override("font_color", Color(0.62, 0.74, 0.86))
+	layout.add_child(description)
+
+	var tabs := TabContainer.new()
+	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	layout.add_child(tabs)
+	var host_page := VBoxContainer.new()
+	host_page.name = "Host"
+	host_page.add_theme_constant_override("separation", 10)
+	tabs.add_child(host_page)
+	var join_page := VBoxContainer.new()
+	join_page.name = "Join"
+	join_page.add_theme_constant_override("separation", 10)
+	tabs.add_child(join_page)
+
+	var host_transport := OptionButton.new()
+	host_transport.add_item("EOS Internet")
+	host_transport.set_item_metadata(0, "eos")
+	host_transport.add_item("LAN / private VPN")
+	host_transport.set_item_metadata(1, "lan")
+	host_transport.select(0)
+	host_page.add_child(host_transport)
+
 	network_eos_account_button = Button.new()
-	network_eos_account_button.text = "SIGN IN / CREATE GRAVITY ACCOUNT"
-	network_eos_account_button.visible = false
-	network_eos_account_button.pressed.connect(func(): _show_gravity_account_dialog())
-	layout.add_child(network_eos_account_button)
-	var bind_row := HBoxContainer.new()
-	layout.add_child(bind_row)
+	network_eos_account_button.text = "Set local username"
+	network_eos_account_button.pressed.connect(func(): _show_local_player_dialog())
+	host_page.add_child(network_eos_account_button)
+
+	var host_campaign_row := VBoxContainer.new()
+	host_campaign_row.add_theme_constant_override("separation", 4)
+	host_page.add_child(host_campaign_row)
+	var host_campaign_label := Label.new()
+	host_campaign_label.text = "Campaign"
+	host_campaign_row.add_child(host_campaign_label)
+	var save_selector := OptionButton.new()
+	save_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for slot in range(1, 9):
+		var path := "%s/slot_%02d.json" % [SAVE_DIR, slot]
+		if not FileAccess.file_exists(path):
+			continue
+		var file := FileAccess.open(path, FileAccess.READ)
+		var parsed: Variant = null
+		if file != null:
+			parsed = JSON.parse_string(file.get_as_text())
+			file.close()
+		var save_name := "Unnamed campaign"
+		if parsed is Dictionary:
+			save_name = str(parsed.get("save_name", save_name))
+		save_selector.add_item("Slot %02d — %s" % [slot, save_name])
+		save_selector.set_item_metadata(save_selector.item_count - 1, slot)
+	if save_selector.item_count == 0:
+		save_selector.add_item("New campaign")
+		save_selector.set_item_metadata(0, 0)
+	save_selector.select(0)
+	host_campaign_row.add_child(save_selector)
+
+	var bind_row := VBoxContainer.new()
+	bind_row.add_theme_constant_override("separation", 4)
+	host_page.add_child(bind_row)
 	var bind_label := Label.new()
-	bind_label.text = "Host interface"
-	bind_label.custom_minimum_size.x = 130
+	bind_label.text = "Private network interface"
 	bind_row.add_child(bind_label)
 	var bind_selector := OptionButton.new()
 	bind_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1281,20 +1929,151 @@ func _show_multiplayer_dialog() -> void:
 	if bind_selector.item_count > 0:
 		bind_selector.select(0)
 	bind_row.add_child(bind_selector)
-	var address := LineEdit.new()
-	address.placeholder_text = "Host private LAN/VPN IPv4 address"
-	layout.add_child(address)
+	var port_row := HBoxContainer.new()
+	host_page.add_child(port_row)
+	var port_label := Label.new()
+	port_label.text = "Port"
+	port_label.custom_minimum_size.x = 80
+	port_row.add_child(port_label)
 	var port := SpinBox.new()
 	port.min_value = 1024
 	port.max_value = 65535
 	port.value = 24565
 	port.step = 1
-	port.tooltip_text = "UDP port"
-	layout.add_child(port)
+	port.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	port_row.add_child(port)
+
+	var host_code_row := VBoxContainer.new()
+	host_code_row.add_theme_constant_override("separation", 4)
+	host_code_row.visible = false
+	host_page.add_child(host_code_row)
+	var host_code_label := Label.new()
+	host_code_label.text = "Lobby code"
+	host_code_row.add_child(host_code_label)
+	var host_code_controls := HBoxContainer.new()
+	host_code_row.add_child(host_code_controls)
+	var host_code_field := LineEdit.new()
+	host_code_field.editable = false
+	host_code_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	host_code_controls.add_child(host_code_field)
+	network_host_code_field = host_code_field
+	var host_copy_button := Button.new()
+	host_copy_button.text = "Copy"
+	host_copy_button.pressed.connect(func():
+		if not host_code_field.text.is_empty():
+			DisplayServer.clipboard_set(host_code_field.text)
+			_set_network_status("Lobby code copied.")
+	)
+	host_code_controls.add_child(host_copy_button)
+	network_host_privacy = OptionButton.new()
+	network_host_privacy.add_item("Private lobby")
+	network_host_privacy.set_item_metadata(0, false)
+	network_host_privacy.add_item("Public lobby")
+	network_host_privacy.set_item_metadata(1, true)
+	network_host_privacy.select(0)
+	host_page.add_child(network_host_privacy)
+
+	var host_mode_selector := OptionButton.new()
+	for mode_option in MultiplayerGameModes.mode_options():
+		host_mode_selector.add_item(str(mode_option.label))
+		host_mode_selector.set_item_metadata(host_mode_selector.item_count - 1, str(mode_option.id))
+	host_mode_selector.select(0)
+	host_page.add_child(host_mode_selector)
+
+	var host_role_selector := OptionButton.new()
+	for role_option in MultiplayerGameModes.role_options():
+		host_role_selector.add_item(str(role_option.label))
+		host_role_selector.set_item_metadata(host_role_selector.item_count - 1, str(role_option.id))
+	host_role_selector.select(0)
+	host_page.add_child(host_role_selector)
+
+	var guest_role_selector := OptionButton.new()
+	for role_option in MultiplayerGameModes.role_options():
+		guest_role_selector.add_item(str(role_option.label))
+		guest_role_selector.set_item_metadata(guest_role_selector.item_count - 1, str(role_option.id))
+	guest_role_selector.select(1)
+	host_page.add_child(guest_role_selector)
+
+	var challenge_selector := OptionButton.new()
+	for challenge_option in MultiplayerGameModes.challenge_options():
+		challenge_selector.add_item(str(challenge_option.label))
+		challenge_selector.set_item_metadata(challenge_selector.item_count - 1, str(challenge_option.id))
+	challenge_selector.select(0)
+	host_page.add_child(challenge_selector)
+
+	var join_transport := OptionButton.new()
+	join_transport.add_item("EOS Internet")
+	join_transport.set_item_metadata(0, "eos")
+	join_transport.add_item("LAN / private VPN")
+	join_transport.set_item_metadata(1, "lan")
+	join_transport.select(0)
+	join_page.add_child(join_transport)
+	var join_name_button := Button.new()
+	join_name_button.text = "Set local username"
+	join_name_button.pressed.connect(func(): _show_local_player_dialog())
+	join_page.add_child(join_name_button)
+	var address := LineEdit.new()
+	address.placeholder_text = "6-character lobby code"
+	address.max_length = 6
+	address.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	address.text_changed.connect(func(text: String):
+		var upper_text := _normalize_eos_lobby_code(text)
+		if text != upper_text:
+			address.text = upper_text
+			address.caret_column = upper_text.length()
+	)
+	join_page.add_child(address)
 	network_invite_code_field = address
+	var join_port_row := HBoxContainer.new()
+	join_page.add_child(join_port_row)
+	var join_port_label := Label.new()
+	join_port_label.text = "Port"
+	join_port_label.custom_minimum_size.x = 80
+	join_port_row.add_child(join_port_label)
+	var join_port := SpinBox.new()
+	join_port.min_value = 1024
+	join_port.max_value = 65535
+	join_port.value = 24565
+	join_port.step = 1
+	join_port.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	join_port_row.add_child(join_port)
+
+	network_join_lobby_mode = OptionButton.new()
+	network_join_lobby_mode.add_item("Private lobby code")
+	network_join_lobby_mode.set_item_metadata(0, "private")
+	network_join_lobby_mode.add_item("Public lobby list")
+	network_join_lobby_mode.set_item_metadata(1, "public")
+	network_join_lobby_mode.select(0)
+	join_page.add_child(network_join_lobby_mode)
+	network_public_lobby_row = VBoxContainer.new()
+	network_public_lobby_row.visible = false
+	join_page.add_child(network_public_lobby_row)
+	network_public_lobby_selector = OptionButton.new()
+	network_public_lobby_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	network_public_lobby_row.add_child(network_public_lobby_selector)
+	var refresh_public_button := Button.new()
+	refresh_public_button.text = "Refresh public lobbies"
+	network_public_lobby_row.add_child(refresh_public_button)
+	var host_update_fields := func(selected: int) -> void:
+		var eos_selected := str(host_transport.get_item_metadata(selected)) == "eos"
+		network_eos_account_button.visible = eos_selected
+		_refresh_eos_account_button()
+		bind_row.visible = not eos_selected
+		port_row.visible = not eos_selected
+	host_transport.item_selected.connect(host_update_fields)
+	host_update_fields.call(host_transport.selected)
+
+	var join_update_fields := func(selected: int) -> void:
+		var eos_selected := str(join_transport.get_item_metadata(selected)) == "eos"
+		join_name_button.visible = eos_selected
+		address.placeholder_text = "6-character lobby code" if eos_selected else "Host private IPv4 address"
+		join_port_row.visible = not eos_selected
+	join_transport.item_selected.connect(join_update_fields)
+	join_update_fields.call(join_transport.selected)
+
 	network_dialog_status = Label.new()
 	network_dialog_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	network_dialog_status.text = "Host or join a live flight. The host owns the campaign save."
+	network_dialog_status.text = "EOS Internet is recommended."
 	layout.add_child(network_dialog_status)
 	var actions := HBoxContainer.new()
 	actions.alignment = BoxContainer.ALIGNMENT_END
@@ -1321,44 +2100,54 @@ func _show_multiplayer_dialog() -> void:
 	)
 	actions.add_child(network_leave_button)
 	var join_button := Button.new()
-	join_button.text = "JOIN"
+	join_button.text = "Join"
 	join_button.pressed.connect(func():
-		if str(transport_selector.get_item_metadata(transport_selector.selected)) == "eos":
+		if str(join_transport.get_item_metadata(join_transport.selected)) == "eos":
 			_join_eos_session(address.text)
 		else:
-			_join_lan_session(address.text, int(port.value))
+			_join_lan_session(address.text, int(join_port.value))
 	)
 	actions.add_child(join_button)
 	var host_button := Button.new()
-	host_button.text = "HOST"
-	host_button.disabled = bind_selector.item_count == 0
+	host_button.text = "Host"
+	host_button.disabled = false
 	host_button.pressed.connect(func():
-		if str(transport_selector.get_item_metadata(transport_selector.selected)) == "eos":
+		var host_slot := int(save_selector.get_item_metadata(save_selector.selected))
+		network_host_save_slot = host_slot
+		if host_slot == 0:
+			var host_mode := str(host_transport.get_item_metadata(host_transport.selected))
+			var host_port := int(port.value)
+			var host_address := str(bind_selector.get_item_metadata(bind_selector.selected)) if bind_selector.item_count > 0 else "127.0.0.1"
+			_begin_new_game_for_network(host_mode, host_port, host_address)
+			window.queue_free()
+			return
+		if str(host_transport.get_item_metadata(host_transport.selected)) == "eos":
 			_host_eos_session()
 		else:
 			var bind_address := str(bind_selector.get_item_metadata(bind_selector.selected))
+			if host_slot > 0:
+				save_slot = host_slot
+				_start_flight(false)
+				_load_game()
 			if _start_lan_host(int(port.value), bind_address):
 				window.queue_free()
 	)
 	actions.add_child(host_button)
-	var update_transport_fields := func(selected: int) -> void:
-		var eos_selected := str(transport_selector.get_item_metadata(selected)) == "eos"
-		network_eos_account_button.visible = eos_selected
-		_refresh_eos_account_button()
-		bind_row.visible = not eos_selected
-		port.visible = not eos_selected
-		bind_selector.disabled = eos_selected
-		address.placeholder_text = "EOS lobby code (ask the host)" if eos_selected else "Host private LAN/VPN IPv4 address"
-		note.text = (
-			"Sign in or create an Epic account in Epic's account portal; GRAVITY never asks for or stores your password. Configure EOSG under Project Settings > Eosg > Credentials. Account sign-in can be tested, but EOS lobby host/join still needs its game adapter."
-			if eos_selected
-			else "Host-authoritative shared flight over a LAN or private VPN overlay. Both players need private network addresses. Public IPs are rejected; do not forward the UDP port."
+	var refresh_availability := func() -> void:
+		var eos_host := str(host_transport.get_item_metadata(host_transport.selected)) == "eos"
+		var eos_join := str(join_transport.get_item_metadata(join_transport.selected)) == "eos"
+		host_button.disabled = (
+			not network_role.is_empty()
+			or (eos_host and _eos_multiplayer_service() == null)
+			or (not eos_host and bind_selector.item_count == 0)
 		)
-		var eos_multiplayer_unavailable := eos_selected and _eos_multiplayer_service() == null
-		host_button.disabled = eos_multiplayer_unavailable or (not eos_selected and bind_selector.item_count == 0) or not network_role.is_empty()
-		join_button.disabled = eos_multiplayer_unavailable or not network_role.is_empty()
-	transport_selector.item_selected.connect(update_transport_fields)
-	update_transport_fields.call(transport_selector.selected)
+		join_button.disabled = (
+			not network_role.is_empty()
+			or (eos_join and _eos_multiplayer_service() == null)
+		)
+	host_transport.item_selected.connect(func(_index: int): refresh_availability.call())
+	join_transport.item_selected.connect(func(_index: int): refresh_availability.call())
+	refresh_availability.call()
 	if network_role == "host" and network_transport == "eos":
 		var eos_multiplayer := _eos_multiplayer_service()
 		var lobby: Variant = eos_multiplayer.get("lobby") if eos_multiplayer != null else null
@@ -1367,6 +2156,386 @@ func _show_multiplayer_dialog() -> void:
 			address.select_all()
 			_set_network_status("EOS LOBBY CODE. SHARE IT ONLY WITH YOUR FRIEND.")
 	window.popup_centered()
+
+func _show_multiplayer_dialog() -> void:
+	for child in get_children():
+		if str(child.name) == "MultiplayerOverlay":
+			child.queue_free()
+
+	var overlay := ColorRect.new()
+	overlay.name = "MultiplayerOverlay"
+	overlay.color = Color(0.0, 0.0, 0.0, 0.72)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.z_index = 100
+	add_child(overlay)
+
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(620, 440)
+	panel.size = Vector2(620, 440)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	panel.offset_left = -310
+	panel.offset_right = 310
+	panel.offset_top = -220
+	panel.offset_bottom = 220
+	panel.z_index = 101
+	overlay.add_child(panel)
+
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 18)
+	margin.add_theme_constant_override("margin_right", 18)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	panel.add_child(margin)
+	var layout := VBoxContainer.new()
+	layout.add_theme_constant_override("separation", 8)
+	margin.add_child(layout)
+
+	var heading_row := HBoxContainer.new()
+	layout.add_child(heading_row)
+	var heading := Label.new()
+	heading.text = "Multiplayer"
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.add_theme_font_size_override("font_size", 24)
+	heading_row.add_child(heading)
+	var close_button := Button.new()
+	close_button.text = "Close"
+	close_button.pressed.connect(overlay.queue_free)
+	heading_row.add_child(close_button)
+
+	var description := Label.new()
+	description.text = "Host a shared campaign or join a friend. The host controls saves and the guest assists with flight controls."
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	description.add_theme_color_override("font_color", Color(0.62, 0.74, 0.86))
+	layout.add_child(description)
+
+	var tabs := TabContainer.new()
+	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	layout.add_child(tabs)
+
+	var host_page := VBoxContainer.new()
+	host_page.name = "Host"
+	host_page.add_theme_constant_override("separation", 8)
+	tabs.add_child(host_page)
+	var join_page := VBoxContainer.new()
+	join_page.name = "Join"
+	join_page.add_theme_constant_override("separation", 8)
+	tabs.add_child(join_page)
+
+	var host_transport := OptionButton.new()
+	host_transport.add_item("EOS Internet")
+	host_transport.set_item_metadata(0, "eos")
+	host_transport.add_item("LAN / private VPN")
+	host_transport.set_item_metadata(1, "lan")
+	host_transport.select(0)
+	host_page.add_child(host_transport)
+
+	network_eos_account_button = Button.new()
+	network_eos_account_button.text = "Set local username"
+	network_eos_account_button.pressed.connect(func(): _show_local_player_dialog())
+	host_page.add_child(network_eos_account_button)
+
+	var campaign_label := Label.new()
+	campaign_label.text = "Campaign"
+	host_page.add_child(campaign_label)
+	var save_selector := OptionButton.new()
+	save_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for slot in range(1, 9):
+		var path := "%s/slot_%02d.json" % [SAVE_DIR, slot]
+		if not FileAccess.file_exists(path):
+			continue
+		var file := FileAccess.open(path, FileAccess.READ)
+		var parsed: Variant = null
+		if file != null:
+			parsed = JSON.parse_string(file.get_as_text())
+			file.close()
+		var save_name := "Unnamed campaign"
+		if parsed is Dictionary:
+			save_name = str(parsed.get("save_name", save_name))
+		save_selector.add_item("Slot %02d — %s" % [slot, save_name])
+		save_selector.set_item_metadata(save_selector.item_count - 1, slot)
+	if save_selector.item_count == 0:
+		save_selector.add_item("New campaign")
+		save_selector.set_item_metadata(0, 0)
+	save_selector.select(0)
+	host_page.add_child(save_selector)
+
+	var bind_row := VBoxContainer.new()
+	bind_row.add_theme_constant_override("separation", 4)
+	host_page.add_child(bind_row)
+	var bind_label := Label.new()
+	bind_label.text = "Private network interface"
+	bind_row.add_child(bind_label)
+	var bind_selector := OptionButton.new()
+	bind_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for bind_address in _private_ipv4_addresses():
+		bind_selector.add_item(bind_address)
+		bind_selector.set_item_metadata(bind_selector.item_count - 1, bind_address)
+	if bind_selector.item_count > 0:
+		bind_selector.select(0)
+	bind_row.add_child(bind_selector)
+	var port_row := HBoxContainer.new()
+	host_page.add_child(port_row)
+	var port_label := Label.new()
+	port_label.text = "Port"
+	port_label.custom_minimum_size.x = 80
+	port_row.add_child(port_label)
+	var port := SpinBox.new()
+	port.min_value = 1024
+	port.max_value = 65535
+	port.value = 24565
+	port.step = 1
+	port.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	port_row.add_child(port)
+
+	var join_transport := OptionButton.new()
+	join_transport.add_item("EOS Internet")
+	join_transport.set_item_metadata(0, "eos")
+	join_transport.add_item("LAN / private VPN")
+	join_transport.set_item_metadata(1, "lan")
+	join_transport.select(0)
+	join_page.add_child(join_transport)
+	var join_name_button := Button.new()
+	join_name_button.text = "Set local username"
+	join_name_button.pressed.connect(func(): _show_local_player_dialog())
+	join_page.add_child(join_name_button)
+	var address := LineEdit.new()
+	address.placeholder_text = "6-character lobby code"
+	address.max_length = 6
+	address.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	address.text_changed.connect(func(text: String):
+		var upper_text := _normalize_eos_lobby_code(text)
+		if text != upper_text:
+			address.text = upper_text
+			address.caret_column = upper_text.length()
+	)
+	join_page.add_child(address)
+	network_invite_code_field = address
+	var join_port_row := HBoxContainer.new()
+	join_page.add_child(join_port_row)
+	var join_port_label := Label.new()
+	join_port_label.text = "Port"
+	join_port_label.custom_minimum_size.x = 80
+	join_port_row.add_child(join_port_label)
+	var join_port := SpinBox.new()
+	join_port.min_value = 1024
+	join_port.max_value = 65535
+	join_port.value = 24565
+	join_port.step = 1
+	join_port.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	join_port_row.add_child(join_port)
+
+	var host_code_row := VBoxContainer.new()
+	host_code_row.add_theme_constant_override("separation", 4)
+	host_code_row.visible = false
+	host_page.add_child(host_code_row)
+	var host_code_label := Label.new()
+	host_code_label.text = "Lobby code"
+	host_code_row.add_child(host_code_label)
+	var host_code_controls := HBoxContainer.new()
+	host_code_row.add_child(host_code_controls)
+	var host_code_field := LineEdit.new()
+	host_code_field.editable = false
+	host_code_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	host_code_controls.add_child(host_code_field)
+	network_host_code_field = host_code_field
+	var host_copy_button := Button.new()
+	host_copy_button.text = "Copy"
+	host_copy_button.pressed.connect(func():
+		if not host_code_field.text.is_empty():
+			DisplayServer.clipboard_set(host_code_field.text)
+			_set_network_status("Lobby code copied.")
+	)
+	host_code_controls.add_child(host_copy_button)
+	network_host_privacy = OptionButton.new()
+	network_host_privacy.add_item("Private lobby")
+	network_host_privacy.set_item_metadata(0, false)
+	network_host_privacy.add_item("Public lobby")
+	network_host_privacy.set_item_metadata(1, true)
+	network_host_privacy.select(0)
+	host_page.add_child(network_host_privacy)
+
+	var host_mode_selector := OptionButton.new()
+	for mode_option in MultiplayerGameModes.mode_options():
+		host_mode_selector.add_item(str(mode_option.label))
+		host_mode_selector.set_item_metadata(host_mode_selector.item_count - 1, str(mode_option.id))
+	host_mode_selector.select(0)
+	host_page.add_child(host_mode_selector)
+
+	var host_role_selector := OptionButton.new()
+	for role_option in MultiplayerGameModes.role_options():
+		host_role_selector.add_item(str(role_option.label))
+		host_role_selector.set_item_metadata(host_role_selector.item_count - 1, str(role_option.id))
+	host_role_selector.select(0)
+	host_page.add_child(host_role_selector)
+
+	var guest_role_selector := OptionButton.new()
+	for role_option in MultiplayerGameModes.role_options():
+		guest_role_selector.add_item(str(role_option.label))
+		guest_role_selector.set_item_metadata(guest_role_selector.item_count - 1, str(role_option.id))
+	guest_role_selector.select(1)
+	host_page.add_child(guest_role_selector)
+
+	var challenge_selector := OptionButton.new()
+	for challenge_option in MultiplayerGameModes.challenge_options():
+		challenge_selector.add_item(str(challenge_option.label))
+		challenge_selector.set_item_metadata(challenge_selector.item_count - 1, str(challenge_option.id))
+	challenge_selector.select(0)
+	host_page.add_child(challenge_selector)
+
+	var join_lobby_mode := OptionButton.new()
+	join_lobby_mode.add_item("Private lobby code")
+	join_lobby_mode.set_item_metadata(0, "private")
+	join_lobby_mode.add_item("Public lobby list")
+	join_lobby_mode.set_item_metadata(1, "public")
+	join_lobby_mode.select(0)
+	join_page.add_child(join_lobby_mode)
+	var public_lobby_row := VBoxContainer.new()
+	public_lobby_row.visible = false
+	join_page.add_child(public_lobby_row)
+	var public_lobby_selector := OptionButton.new()
+	public_lobby_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	public_lobby_row.add_child(public_lobby_selector)
+	var refresh_public_button := Button.new()
+	refresh_public_button.text = "Refresh public lobbies"
+	public_lobby_row.add_child(refresh_public_button)
+
+	var host_transport_update := func(selected: int) -> void:
+		var eos_selected := str(host_transport.get_item_metadata(selected)) == "eos"
+		network_eos_account_button.visible = eos_selected
+		if is_instance_valid(network_host_privacy):
+			network_host_privacy.visible = eos_selected
+		_refresh_eos_account_button()
+		bind_row.visible = not eos_selected
+		port_row.visible = not eos_selected
+		if is_instance_valid(network_host_code_field):
+			var code_row: Node = network_host_code_field.get_parent().get_parent()
+			if is_instance_valid(code_row):
+				code_row.visible = eos_selected and not network_host_code_field.text.is_empty()
+	host_transport.item_selected.connect(host_transport_update)
+	host_transport_update.call(host_transport.selected)
+
+	var join_transport_update := func(selected: int) -> void:
+		var eos_selected := str(join_transport.get_item_metadata(selected)) == "eos"
+		join_name_button.visible = eos_selected
+		join_lobby_mode.visible = eos_selected
+		address.placeholder_text = "6-character lobby code" if eos_selected else "Host private IPv4 address"
+		join_port_row.visible = not eos_selected
+	join_transport.item_selected.connect(join_transport_update)
+	join_transport_update.call(join_transport.selected)
+
+	var join_lobby_mode_update := func(selected: int) -> void:
+		var public_mode := str(join_lobby_mode.get_item_metadata(selected)) == "public"
+		address.visible = not public_mode
+		public_lobby_row.visible = public_mode
+	join_lobby_mode.item_selected.connect(join_lobby_mode_update)
+	join_lobby_mode_update.call(join_lobby_mode.selected)
+
+	refresh_public_button.pressed.connect(func():
+		var eos_multiplayer := _eos_multiplayer_service()
+		if eos_multiplayer == null:
+			_set_network_status("EOS lobby search is unavailable.")
+			return
+		_set_network_status("Searching public lobbies...")
+		var lobbies: Array = await eos_multiplayer.call("list_public_lobbies_async", EOS_MULTIPLAYER_BUCKET_ID)
+		public_lobby_selector.clear()
+		for lobby in lobbies:
+			if lobby == null:
+				continue
+			var lobby_code := str(lobby.get("lobby_id"))
+			if lobby_code.is_empty():
+				continue
+			public_lobby_selector.add_item(lobby_code)
+			public_lobby_selector.set_item_metadata(public_lobby_selector.item_count - 1, lobby_code)
+		if public_lobby_selector.item_count == 0:
+			_set_network_status("No public lobbies available.")
+		else:
+			public_lobby_selector.select(0)
+			_set_network_status("%d public lobby/lobbies available." % public_lobby_selector.item_count)
+	)
+
+	network_dialog_status = Label.new()
+	network_dialog_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	network_dialog_status.text = "EOS Internet is recommended."
+	layout.add_child(network_dialog_status)
+
+	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_END
+	layout.add_child(actions)
+	network_leave_button = Button.new()
+	network_leave_button.text = "Leave"
+	network_leave_button.visible = not network_role.is_empty()
+	network_leave_button.pressed.connect(func():
+		_leave_network_session()
+		_set_network_status("Left multiplayer.")
+	)
+	actions.add_child(network_leave_button)
+	var join_button := Button.new()
+	join_button.text = "Join"
+	join_button.pressed.connect(func():
+		if str(join_transport.get_item_metadata(join_transport.selected)) == "eos":
+			_join_eos_session(address.text)
+		else:
+			_join_lan_session(address.text, int(join_port.value))
+	)
+	actions.add_child(join_button)
+	var host_button := Button.new()
+	host_button.text = "Host"
+	host_button.disabled = false
+	host_button.pressed.connect(func():
+		var host_slot := int(save_selector.get_item_metadata(save_selector.selected))
+		network_host_save_slot = host_slot
+		network_host_is_public = bool(network_host_privacy.get_item_metadata(network_host_privacy.selected)) if is_instance_valid(network_host_privacy) else false
+		network_game_mode = str(host_mode_selector.get_item_metadata(host_mode_selector.selected))
+		network_host_role = str(host_role_selector.get_item_metadata(host_role_selector.selected))
+		network_guest_role = str(guest_role_selector.get_item_metadata(guest_role_selector.selected))
+		network_challenge = str(challenge_selector.get_item_metadata(challenge_selector.selected))
+		if host_slot == 0:
+			var host_mode := str(host_transport.get_item_metadata(host_transport.selected))
+			_begin_new_game_for_network(host_mode, int(port.value), str(bind_selector.get_item_metadata(bind_selector.selected)) if bind_selector.item_count > 0 else "127.0.0.1")
+			overlay.queue_free()
+			return
+		if str(host_transport.get_item_metadata(host_transport.selected)) == "eos":
+			_host_eos_session()
+		else:
+			if host_slot > 0:
+				save_slot = host_slot
+				_start_flight(false)
+				_load_game()
+			if _start_lan_host(int(port.value), str(bind_selector.get_item_metadata(bind_selector.selected))):
+				overlay.queue_free()
+	)
+	actions.add_child(host_button)
+
+	var refresh_availability := func() -> void:
+		var eos_host := str(host_transport.get_item_metadata(host_transport.selected)) == "eos"
+		var eos_join := str(join_transport.get_item_metadata(join_transport.selected)) == "eos"
+		host_button.disabled = (
+			not network_role.is_empty()
+			or (eos_host and _eos_multiplayer_service() == null)
+			or (not eos_host and bind_selector.item_count == 0)
+		)
+		join_button.disabled = (
+			not network_role.is_empty()
+			or (eos_join and _eos_multiplayer_service() == null)
+		)
+	host_transport.item_selected.connect(func(_index: int): refresh_availability.call())
+	join_transport.item_selected.connect(func(_index: int): refresh_availability.call())
+	refresh_availability.call()
+
+	if network_role == "host" and network_transport == "eos":
+		var eos_multiplayer := _eos_multiplayer_service()
+		var lobby: Variant = eos_multiplayer.get("lobby") if eos_multiplayer != null else null
+		if lobby is Object and is_instance_valid(lobby):
+			var lobby_code := str(lobby.get("lobby_id"))
+			address.text = lobby_code
+			address.select_all()
+			if is_instance_valid(network_host_code_field):
+				network_host_code_field.text = lobby_code
+				var code_row: Node = network_host_code_field.get_parent().get_parent()
+				if is_instance_valid(code_row):
+					code_row.visible = true
+			_set_network_status("Lobby code ready.")
 
 func _private_ipv4_addresses() -> Array[String]:
 	var addresses: Array[String] = []
@@ -1383,14 +2552,41 @@ func _fit_windows_to_screen() -> void:
 		if not child is Window:
 			continue
 		var window := child as Window
+		if child is PopupMenu or child is Popup:
+			continue
 		window.min_size = Vector2i(mini(window.min_size.x, available.x), mini(window.min_size.y, available.y))
 		var target_size := Vector2i(mini(window.size.x, available.x), mini(window.size.y, available.y))
 		if target_size != window.size:
 			window.size = target_size
-		var target_position := Vector2i(
-			clampi(window.position.x, 0, maxi(0, screen_size.x - window.size.x)),
-			clampi(window.position.y, 0, maxi(0, screen_size.y - window.size.y))
-		)
+		if child is ConfirmationDialog or child is AcceptDialog:
+			window.borderless = true
+			window.unresizable = true
+			window.transient = true
+			window.exclusive = true
+			var dialog_position := Vector2i(
+				maxi(0, (screen_size.x - window.size.x) / 2),
+				maxi(0, (screen_size.y - window.size.y) / 2)
+			)
+			if dialog_position != window.position:
+				window.position = dialog_position
+			continue
+		var target_position: Vector2i
+		if mode != "flight":
+			window.borderless = true
+			window.unresizable = true
+			window.transient = true
+			window.exclusive = true
+			target_position = Vector2i(
+				maxi(0, (screen_size.x - window.size.x) / 2),
+				maxi(0, (screen_size.y - window.size.y) / 2)
+			)
+		else:
+			window.borderless = false
+			window.unresizable = false
+			target_position = Vector2i(
+				clampi(window.position.x, 0, maxi(0, screen_size.x - window.size.x)),
+				clampi(window.position.y, 0, maxi(0, screen_size.y - window.size.y))
+			)
 		if target_position != window.position:
 			window.position = target_position
 
@@ -2049,6 +3245,20 @@ func _show_missions_panel() -> void:
 	heading.text = "EXPLORATION CONTRACTS  •  %d / %d COMPLETE" % [mission_state.get("completed", {}).size(), MissionSystem.definitions().size()]
 	heading.add_theme_color_override("font_color", Color(0.45, 0.78, 1.0))
 	layout.add_child(heading)
+	if not network_role.is_empty():
+		var multiplayer_card := VBoxContainer.new()
+		layout.add_child(multiplayer_card)
+		var multiplayer_heading := Label.new()
+		multiplayer_heading.text = "MULTIPLAYER  •  %s" % MultiplayerGameModes.mode_label(str(network_match.mode))
+		multiplayer_card.add_child(multiplayer_heading)
+		var multiplayer_detail := Label.new()
+		multiplayer_detail.text = "%s\nHost: %s  •  Guest: %s" % [
+			str(network_match.objective),
+			MultiplayerGameModes.role_label(str(network_match.host_role)),
+			MultiplayerGameModes.role_label(str(network_match.guest_role))
+		]
+		multiplayer_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		multiplayer_card.add_child(multiplayer_detail)
 	if not career_enabled:
 		var note := Label.new()
 		note.text = "CAREER REWARDS ARE DISABLED IN THIS GAME MODE"
@@ -2483,113 +3693,46 @@ func _build_menu() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 	var screen_size := DisplayServer.screen_get_size()
-	var menu_width := minf(1040.0, maxf(300.0, screen_size.x - 48.0))
-	var menu_height := minf(680.0, maxf(300.0, screen_size.y - 48.0))
+	var menu_width := minf(480.0, maxf(300.0, screen_size.x - 48.0))
+	var menu_height := minf(500.0, maxf(300.0, screen_size.y - 48.0))
 	var menu_panel := PanelContainer.new()
 	menu_panel.custom_minimum_size = Vector2(menu_width, menu_height)
 	menu_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	menu_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	center.add_child(menu_panel)
-	var panel_margin := MarginContainer.new()
-	panel_margin.add_theme_constant_override("margin_left", 24)
-	panel_margin.add_theme_constant_override("margin_right", 24)
-	panel_margin.add_theme_constant_override("margin_top", 20)
-	panel_margin.add_theme_constant_override("margin_bottom", 20)
-	menu_panel.add_child(panel_margin)
-	var menu_scroll := ScrollContainer.new()
-	menu_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	menu_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	menu_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	menu_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	panel_margin.add_child(menu_scroll)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 24)
+	margin.add_theme_constant_override("margin_right", 24)
+	margin.add_theme_constant_override("margin_top", 18)
+	margin.add_theme_constant_override("margin_bottom", 18)
+	menu_panel.add_child(margin)
 	menu_root = VBoxContainer.new()
 	menu_root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	menu_root.add_theme_constant_override("separation", 16)
-	menu_scroll.add_child(menu_root)
+	menu_root.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	menu_root.add_theme_constant_override("separation", 8)
+	margin.add_child(menu_root)
 
-	var masthead := HBoxContainer.new()
-	masthead.alignment = BoxContainer.ALIGNMENT_CENTER
-	masthead.add_theme_constant_override("separation", 16)
-	menu_root.add_child(masthead)
 	var title := Label.new()
 	title.text = "GRAVITY"
-	title.add_theme_font_size_override("font_size", 52)
-	title.add_theme_color_override("font_color", Color(0.78, 0.9, 1.0))
-	masthead.add_child(title)
-
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 38)
+	title.add_theme_color_override("font_color", Color(0.86, 0.94, 1.0))
+	menu_root.add_child(title)
 	var subtitle := Label.new()
-	subtitle.text = "2D SPACEFLIGHT  /  DESIGN • FLY • EXPLORE"
+	subtitle.text = "Spaceflight"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	subtitle.add_theme_font_size_override("font_size", 13)
-	subtitle.add_theme_color_override("font_color", Color(0.35, 0.66, 0.82))
+	subtitle.add_theme_font_size_override("font_size", 14)
+	subtitle.add_theme_color_override("font_color", Color(0.56, 0.70, 0.82))
 	menu_root.add_child(subtitle)
-
-	var columns: Control = HBoxContainer.new() if menu_width >= 760.0 else VBoxContainer.new()
-	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	columns.add_theme_constant_override("separation", 16)
-	menu_root.add_child(columns)
-	var welcome_panel := PanelContainer.new()
-	welcome_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	welcome_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	columns.add_child(welcome_panel)
-	var welcome := VBoxContainer.new()
-	welcome.add_theme_constant_override("separation", 12)
-	welcome_panel.add_child(welcome)
-	var welcome_kicker := Label.new()
-	welcome_kicker.text = "YOUR SPACE PROGRAM STARTS HERE"
-	welcome_kicker.add_theme_font_size_override("font_size", 13)
-	welcome_kicker.add_theme_color_override("font_color", Color(0.35, 0.75, 0.95))
-	welcome.add_child(welcome_kicker)
-	var welcome_title := Label.new()
-	welcome_title.text = "Build a rocket.\nFind your orbit."
-	welcome_title.add_theme_font_size_override("font_size", 31)
-	welcome_title.add_theme_color_override("font_color", Color(0.88, 0.94, 1.0))
-	welcome.add_child(welcome_title)
-	var welcome_copy := Label.new()
-	welcome_copy.text = "A hands-on 2D spaceflight sandbox with staged vehicles, orbital navigation, and missions from Earth to the outer planets."
-	welcome_copy.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	welcome_copy.add_theme_color_override("font_color", Color(0.62, 0.74, 0.86))
-	welcome.add_child(welcome_copy)
-	var separator := HSeparator.new()
-	welcome.add_child(separator)
-	var mode_summary := Label.new()
-	mode_summary.text = "SIMULATOR  •  Start from a custom body-relative state\nSANDBOX  •  Explore with the full flight model\nCAREER  •  Build a program through contracts and funds"
-	mode_summary.add_theme_font_size_override("font_size", 12)
-	mode_summary.add_theme_color_override("font_color", Color(0.66, 0.81, 0.93))
-	welcome.add_child(mode_summary)
-	var version_note := Label.new()
-	version_note.text = "2D ORBITAL PHYSICS  •  VEHICLE DATA IN SI UNITS"
-	version_note.add_theme_font_size_override("font_size", 10)
-	version_note.add_theme_color_override("font_color", Color(0.36, 0.5, 0.64))
-	welcome.add_child(version_note)
-
-	var action_panel := PanelContainer.new()
-	action_panel.custom_minimum_size.x = 280.0
-	action_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	columns.add_child(action_panel)
-	var actions := VBoxContainer.new()
-	actions.add_theme_constant_override("separation", 7)
-	action_panel.add_child(actions)
-	var action_heading := Label.new()
-	action_heading.text = "FLIGHT DESK"
-	action_heading.add_theme_font_size_override("font_size", 16)
-	action_heading.add_theme_color_override("font_color", Color(0.55, 0.82, 1.0))
-	actions.add_child(action_heading)
+	_add_spacer(menu_root, 6)
 	if _latest_save_slot() > 0:
-		_add_menu_action(actions, "CONTINUE", "Resume the latest flight", _continue_game)
-	_add_menu_action(actions, "NEW GAME", "Choose a mode and build a vehicle", _begin_new_game)
-	_add_menu_action(actions, "MULTIPLAYER TEST", "Host or join an experimental LAN flight", _show_multiplayer_dialog)
-	_add_menu_action(actions, "GAME LOAD", "Browse your saved flights", _show_game_load)
-	_add_menu_action(actions, "SETTINGS", "Controls, display, and simulation options", _show_settings)
-	_add_spacer(actions, 6)
-	_add_menu_action(actions, "QUIT", "Close the simulator", _quit_game)
-
-	var footer := Label.new()
-	footer.text = "GRAVITY  •  A 2D SPACEFLIGHT SIMULATOR"
-	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	footer.add_theme_font_size_override("font_size", 10)
-	footer.add_theme_color_override("font_color", Color(0.28, 0.38, 0.5))
-	menu_root.add_child(footer)
+		_add_menu_action(menu_root, "Continue", "", _continue_game)
+	_add_menu_action(menu_root, "New campaign", "", _begin_new_game)
+	_add_menu_action(menu_root, "Multiplayer", "", _show_multiplayer_dialog)
+	_add_menu_action(menu_root, "Load game", "", _show_game_load)
+	_add_menu_action(menu_root, "Settings", "", _show_settings)
+	_add_spacer(menu_root, 6)
+	_add_menu_action(menu_root, "Quit", "", _quit_game)
 
 func _add_menu_action(parent: VBoxContainer, title: String, description: String, callback: Callable) -> void:
 	var action := VBoxContainer.new()
@@ -2606,6 +3749,7 @@ func _add_menu_action(parent: VBoxContainer, title: String, description: String,
 	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	detail.add_theme_font_size_override("font_size", 11)
 	detail.add_theme_color_override("font_color", Color(0.54, 0.67, 0.8))
+	detail.visible = not description.is_empty()
 	action.add_child(detail)
 
 func _show_vehicle_editor() -> void:
@@ -2655,6 +3799,26 @@ func _show_vehicle_component_editor(stage_index: int) -> void:
 	)
 	builder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(builder)
+
+func _begin_new_game_for_network(transport: String, port: int, bind_address: String) -> void:
+	_begin_new_game()
+	pending_network_host_transport = transport
+	pending_network_host_port = port
+	pending_network_host_bind_address = bind_address
+
+func _start_pending_network_host() -> void:
+	if pending_network_host_transport.is_empty():
+		return
+	var host_transport := pending_network_host_transport
+	var host_port := pending_network_host_port
+	var host_address := pending_network_host_bind_address
+	pending_network_host_transport = ""
+	pending_network_host_port = 24565
+	pending_network_host_bind_address = "127.0.0.1"
+	if host_transport == "eos":
+		_host_eos_session()
+	elif host_transport == "lan":
+		_start_lan_host(host_port, host_address)
 
 
 func _duplicate_stage(stage_index: int) -> void:
@@ -3195,8 +4359,12 @@ func _launch_designed_vehicle() -> void:
 		_update_design_stats()
 		return
 	_start_flight()
+	_start_pending_network_host()
 
 func _begin_new_game() -> void:
+	pending_network_host_transport = ""
+	pending_network_host_port = 24565
+	pending_network_host_bind_address = "127.0.0.1"
 	discovery_state = SpaceDiscovery.new_campaign_state()
 	funds = STARTING_FUNDS
 	economy_last_sim_time = 0.0
@@ -3283,6 +4451,11 @@ func _show_new_game_setup() -> void:
 	scale.select(["Compressed", "Balanced", "Realistic distances"].find(world_scale))
 	scale.item_selected.connect(func(index: int): world_scale = scale.get_item_text(index))
 	root.add_child(scale)
+	var scale_note := Label.new()
+	scale_note.text = "Compressed: 10% of real orbital distances. Balanced: 35%. Realistic: 100%. Lower scales shorten orbital paths and orbital periods."
+	scale_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	scale_note.add_theme_color_override("font_color", Color(0.58, 0.68, 0.8))
+	root.add_child(scale_note)
 	_add_setting_label(root, "GAME MODE")
 	var game_mode_selector := OptionButton.new()
 	for option in ["Simulator", "Sandbox", "Career"]:
@@ -3299,6 +4472,10 @@ func _show_new_game_setup() -> void:
 	scenario_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	scenario_note.add_theme_color_override("font_color", Color(0.58, 0.68, 0.8))
 	scenario_panel.add_child(scenario_note)
+	var orbit_preview := OrbitPreviewControl.new()
+	orbit_preview.custom_minimum_size = Vector2(setup_width - 32.0, 220.0)
+	orbit_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scenario_panel.add_child(orbit_preview)
 	var body_names := ScenarioLab.body_names()
 	var body_selector := OptionButton.new()
 	for body_name in body_names:
@@ -3333,6 +4510,12 @@ func _show_new_game_setup() -> void:
 		var classification := "BOUND ORBIT" if bool(orbit.get("bound", false)) else "UNBOUND TRAJECTORY"
 		var periapsis := float(orbit.get("periapsis", 0.0))
 		var apoapsis := float(orbit.get("apoapsis", 0.0))
+		orbit_preview.set_orbit(
+			bool(orbit.get("bound", false)),
+			float(orbit.get("eccentricity", 0.0)),
+			periapsis,
+			apoapsis
+		)
 		if periapsis <= float(body_state.radius):
 			classification = "BODY-INTERSECTING ORBIT" if bool(orbit.get("bound", false)) else "BODY-INTERSECTING ESCAPE"
 		var circularisation := float(FlightComputer.circularisation_burn(
@@ -3626,6 +4809,8 @@ func _show_settings() -> void:
 	_add_button(settings_root, "BACK", _build_menu)
 
 func _create_vehicle(design: Dictionary, name: String, saved_state: Dictionary = {}) -> SimulationView:
+	PlanetarySystem.set_world_scale(world_scale)
+	FlightComputer.set_world_scale(world_scale)
 	var vehicle := SimulationView.new()
 	vehicle.vehicle_name = name
 	vehicle.realism = realism
@@ -3723,6 +4908,8 @@ func _spawn_discarded_stage(stage_data: Dictionary) -> void:
 	_refresh_vehicle_selector()
 
 func _start_flight(apply_initial_scenario: bool = true) -> void:
+	PlanetarySystem.set_world_scale(world_scale)
+	FlightComputer.set_world_scale(world_scale)
 	var scenario_body: Dictionary = {}
 	var scenario_state: Dictionary = {}
 	if apply_initial_scenario and game_mode == "Simulator":
@@ -5375,6 +6562,34 @@ func _build_flight_hud() -> void:
 	status_label = Label.new()
 	status_label.text = "READY  •  EARTH SYSTEM"
 	info.add_child(status_label)
+	network_lobby_code_label = Label.new()
+	network_lobby_code_label.add_theme_color_override("font_color", Color(1.0, 0.78, 0.35))
+	network_lobby_code_label.visible = not network_lobby_code.is_empty()
+	if not network_lobby_code.is_empty():
+		network_lobby_code_label.text = "LOBBY CODE  %s" % network_lobby_code
+	info.add_child(network_lobby_code_label)
+	network_match_label = Label.new()
+	network_match_label.add_theme_color_override("font_color", Color(0.55, 0.85, 1.0))
+	network_match_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	network_match_label.visible = not network_role.is_empty()
+	info.add_child(network_match_label)
+	if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS:
+		var weapon_row := HBoxContainer.new()
+		info.add_child(weapon_row)
+		for weapon in [CombatSystem.LASER, CombatSystem.GUN, CombatSystem.MISSILE]:
+			var selected_weapon: String = str(weapon)
+			var weapon_button := Button.new()
+			var weapon_def: Dictionary = CombatSystem.weapon_definition(selected_weapon)
+			weapon_button.text = str(weapon_def.label)
+			weapon_button.pressed.connect(func():
+				network_selected_weapon = selected_weapon
+				if network_role == "client":
+					rpc_id(1, "_network_request_control", "fire_" + selected_weapon, true)
+				elif network_role == "host":
+					_fire_network_weapon(0, selected_weapon)
+			)
+			weapon_row.add_child(weapon_button)
+	_refresh_network_match_label()
 	funds_label = Label.new()
 	funds_label.visible = career_enabled
 	info.add_child(funds_label)
@@ -6589,6 +7804,8 @@ func _load_game_from_path(path: String) -> void:
 		return
 	var loaded_realism := str(parsed.get("realism", realism))
 	var loaded_world_scale := str(parsed.get("world_scale", world_scale))
+	PlanetarySystem.set_world_scale(loaded_world_scale)
+	FlightComputer.set_world_scale(loaded_world_scale)
 	var legacy_career := bool(parsed.get("career_enabled", career_enabled))
 	var loaded_game_mode := str(parsed.get("game_mode", "Career" if legacy_career else "Sandbox"))
 	if loaded_game_mode not in ["Simulator", "Sandbox", "Career"]:

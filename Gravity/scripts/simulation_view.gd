@@ -4451,13 +4451,7 @@ func _apsis(apo: bool) -> float:
 	return maxf(0.0, radius - float(body.radius)) if is_finite(radius) else INF
 
 func _visual_scale() -> float:
-	match world_scale:
-		"Balanced":
-			return 0.55
-		"Realistic distances":
-			return 0.22
-		_:
-			return 1.0
+	return 1.0
 
 func _format_distance(value: float) -> String:
 	if is_inf(value):

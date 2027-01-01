@@ -25,7 +25,7 @@ config/windows_native_icon="res://icon.ico"
 
 [autoload]
 
-GravityAccounts="*res://scripts/gravity_account_manager.gd"
+LocalPlayer="*res://scripts/local_player_profile.gd"
 EOSGRuntime="*uid://7saywdx0ipep"
 HPlatform="*uid://yl2muvqrdiud"
 HAuth="*uid://786t1jiowvvg"
@@ -61,7 +61,7 @@ credentials/product_id="8615010a5782469abada9e2c2e4f65f3"
 credentials/sandbox_id="44cdbfc4f8464834b237c66b819ad65b"
 credentials/deployment_id="0c598a795710426b9b0f344b17d59786"
 credentials/client_id="xyza7891wJhz3MjmDnU7q9weNz1LKsrz"
-credentials/client_secret=""
+credentials/client_secret="J+ZSoZKMa7u3un2ct6PmPyxeERb+bTdJdCWS9SqDxIg"
 credentials/encryption_key=""
 
 [rendering]
@@ -69,7 +69,3 @@ credentials/encryption_key=""
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 environment/defaults/default_clear_color=Color(0.012, 0.018, 0.035, 1)
-
-[gravity]
-
-online/api_base_url=""

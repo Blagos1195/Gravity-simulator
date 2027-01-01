@@ -769,7 +769,49 @@
             0.75
           ]
         }
-      ]
+      ],
+      "combat": {
+        "match": {
+          "mode": "last_ship_standing",
+          "respawn_seconds": 5,
+          "match_seconds": 600,
+          "forced_world_scale": "Compressed",
+          "infinite_fuel": true
+        },
+        "weapons": {
+          "laser": {
+            "label": "Pulse laser",
+            "damage": 35,
+            "cooldown": 0.35,
+            "range": 180000,
+            "speed": 0,
+            "gravity_scale": 0,
+            "drag": 0,
+            "lifetime": 0.18
+          },
+          "gun": {
+            "label": "Ballistic gun",
+            "damage": 18,
+            "cooldown": 0.16,
+            "range": 600000,
+            "speed": 900,
+            "gravity_scale": 1,
+            "drag": 0.0008,
+            "lifetime": 6
+          },
+          "missile": {
+            "label": "Guided missile",
+            "damage": 70,
+            "cooldown": 2.5,
+            "range": 1200000,
+            "speed": 260,
+            "gravity_scale": 0.35,
+            "drag": 0.0001,
+            "lifetime": 20,
+            "homing": 0.8
+          }
+        }
+      }
     }
   ],
   "rocket": {
