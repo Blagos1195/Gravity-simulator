@@ -1241,7 +1241,7 @@ func _remove_network_player_vehicle(peer_id: int) -> void:
 		network_combat_states.erase(str(peer_id))
 		return
 	var vehicle := _find_vehicle_by_name(vehicle_name)
-	if vehicle != null and vehicle != sim:
+	if vehicle != null:
 		var index := fleet_sims.find(vehicle)
 		var was_active := vehicle == sim
 		if index >= 0:
@@ -1250,8 +1250,10 @@ func _remove_network_player_vehicle(peer_id: int) -> void:
 				active_vehicle_index -= 1
 			elif was_active:
 				active_vehicle_index = maxi(0, mini(active_vehicle_index, fleet_sims.size() - 1))
+		if was_active:
+			sim = null
 		vehicle.queue_free()
-		if not fleet_sims.is_empty() and (not is_instance_valid(sim) or not fleet_sims.has(sim)):
+		if was_active and not fleet_sims.is_empty():
 			_switch_vehicle(active_vehicle_index)
 	network_peer_vehicle_names.erase(peer_id)
 	network_combat_states.erase(str(peer_id))
