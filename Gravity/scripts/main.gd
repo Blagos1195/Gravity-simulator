@@ -2237,7 +2237,11 @@ func _network_submit_vehicle_design(design: Dictionary) -> void:
 		rpc_id(sender_id, "_receive_network_design_result", false, "The host stage limit was exceeded.")
 		return
 	for incoming_stage in incoming_stages:
-		if not incoming_stage is Dictionary or incoming_stage.get("components", []).size() > 64:
+		if not incoming_stage is Dictionary:
+			rpc_id(sender_id, "_receive_network_design_result", false, "Invalid spacecraft component layout.")
+			return
+		var incoming_components: Variant = incoming_stage.get("components", [])
+		if not incoming_components is Array or incoming_components.size() > 64:
 			rpc_id(sender_id, "_receive_network_design_result", false, "Invalid spacecraft component layout.")
 			return
 	var errors := RocketDesign.multiplayer_validation_errors(design, network_build_budget, network_max_stages, network_max_mass_kg, network_max_weapons)
