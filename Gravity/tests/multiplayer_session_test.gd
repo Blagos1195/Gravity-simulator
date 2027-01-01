@@ -273,7 +273,7 @@ func _run() -> void:
 		assert(main.network_weapon_buttons.size() == 3)
 		assert(is_instance_valid(main.network_vehicle_builder_window))
 		assert(main.network_vehicle_builder != null)
-		assert(not main.network_weapon_buttons[CombatSystem.LASER].disabled)
+		assert(main.network_weapon_buttons[CombatSystem.LASER].disabled)
 		var submitted_design: Dictionary = RocketDesign.create_default()
 		var submitted_weapon_stage: Dictionary = RocketAssembly.add_component(submitted_design.stages[0], "pulse_laser_cannon")
 		submitted_design["stages"][0] = submitted_weapon_stage
@@ -285,6 +285,11 @@ func _run() -> void:
 			elapsed += 0.05
 		assert(not is_instance_valid(main.network_vehicle_builder_window))
 		assert(main.status_label.text == "Design accepted. Your spacecraft is ready.")
+		elapsed = 0.0
+		while elapsed < 5.0 and main.network_weapon_buttons[CombatSystem.LASER].disabled:
+			await create_timer(0.05).timeout
+			elapsed += 0.05
+		assert(not main.network_weapon_buttons[CombatSystem.LASER].disabled)
 		main.rpc_id(1, "_network_request_control", "engine_toggle", true)
 		elapsed = 0.0
 		while elapsed < 3.0 and not main.sim.thrust_key_down:
