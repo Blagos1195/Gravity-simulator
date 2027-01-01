@@ -1389,7 +1389,8 @@ func _damage_network_component(vehicle: SimulationView, hit: Dictionary, damage:
 			"lifetime": 90.0,
 			"length": maxf(0.5, float(component.get("length_m", 1.0))),
 			"radius": maxf(0.2, float(component.get("collision_radius_m", 0.5))),
-			"kind": str(component.get("kind", "structure"))
+			"kind": str(component.get("kind", "structure")),
+			"source_peer_id": _network_peer_id_for_vehicle(vehicle)
 		})
 		if network_combat_debris.size() > 256:
 			network_combat_debris.pop_front()
@@ -1420,7 +1421,8 @@ func _spawn_network_hull_wreckage(vehicle: SimulationView) -> void:
 		"lifetime": 120.0,
 		"length": maxf(2.0, radius * 1.4),
 		"radius": maxf(0.5, radius * 0.35),
-		"kind": "hull"
+		"kind": "hull",
+		"source_peer_id": _network_peer_id_for_vehicle(vehicle)
 	})
 	if network_combat_debris.size() > 256:
 		network_combat_debris.pop_front()
@@ -1752,10 +1754,49 @@ func _update_network_combat(delta: float) -> void:
 		if float(debris.age) >= float(debris.get("lifetime", 90.0)):
 			network_combat_debris.remove_at(debris_index)
 			continue
+		var previous_debris_position: Vector2 = Vector2(debris.position)
 		var debris_velocity: Vector2 = debris.get("velocity", Vector2.ZERO)
-		debris_velocity += PlanetarySystem.gravity_acceleration(Vector2(debris.position), sim.sim_time) * delta
+		debris_velocity += PlanetarySystem.gravity_acceleration(previous_debris_position, sim.sim_time) * delta
+		var next_debris_position := previous_debris_position + debris_velocity * delta
 		debris["velocity"] = debris_velocity
-		debris["position"] = Vector2(debris.position) + debris_velocity * delta
+		debris["position"] = next_debris_position
+		var debris_hit_vehicle: SimulationView = null
+		var debris_hit_component: Dictionary = {}
+		var debris_hit_peer_id := -1
+		var source_peer_id := int(debris.get("source_peer_id", -1))
+		for vehicle in fleet_sims:
+			if not is_instance_valid(vehicle):
+				continue
+			var target_peer_id := _network_peer_id_for_vehicle(vehicle)
+			if target_peer_id < 0 or target_peer_id == source_peer_id:
+				continue
+			var target_state: Dictionary = network_combat_states.get(str(target_peer_id), {})
+			if bool(target_state.get("crashed", false)):
+				continue
+			var candidate_hit := CombatSystem.segment_component_hit(vehicle.rocket_stages, vehicle.stage_index, vehicle.rocket_position, vehicle.rotation_angle, previous_debris_position, next_debris_position)
+			if not candidate_hit.is_empty():
+				debris_hit_vehicle = vehicle
+				debris_hit_component = candidate_hit
+				debris_hit_peer_id = target_peer_id
+				break
+		if debris_hit_vehicle != null:
+			var target_key := str(debris_hit_peer_id)
+			var target_state: Dictionary = network_combat_states.get(target_key, CombatSystem.new_match_state())
+			var was_crashed := bool(target_state.get("crashed", false))
+			var debris_damage := CombatSystem.debris_impact_damage(debris_velocity.length(), float(debris.get("radius", 0.5)))
+			target_state = CombatSystem.apply_damage(target_state, debris_damage)
+			_damage_network_component(debris_hit_vehicle, debris_hit_component, debris_damage, debris_velocity)
+			network_combat_states[target_key] = target_state
+			debris_hit_vehicle.crashed = bool(target_state.crashed)
+			if not was_crashed and bool(target_state.crashed):
+				_spawn_network_hull_wreckage(debris_hit_vehicle)
+				var owner_key := str(source_peer_id)
+				if source_peer_id >= 0 and source_peer_id != debris_hit_peer_id:
+					var owner_state: Dictionary = network_combat_states.get(owner_key, CombatSystem.new_match_state())
+					owner_state.kills = int(owner_state.kills) + 1
+					network_combat_states[owner_key] = owner_state
+			network_combat_debris.remove_at(debris_index)
+			continue
 		var debris_impacted := false
 		for body in body_states.get("surface_bodies", []):
 			if Vector2(debris.position).distance_to(Vector2(body.get("position", Vector2.ZERO))) <= float(body.get("radius", 0.0)):
