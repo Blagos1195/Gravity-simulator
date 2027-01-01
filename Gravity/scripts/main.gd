@@ -108,6 +108,7 @@ var network_rotation_controls: Dictionary = {}
 var network_peer_accounts: Dictionary = {}
 var network_peer_vehicle_names: Dictionary = {}
 var network_local_vehicle_name := ""
+var network_host_vehicle_name := ""
 var network_control_windows: Dictionary = {}
 var network_control_counts: Dictionary = {}
 var network_peer_rotation_controls: Dictionary = {}
@@ -450,6 +451,8 @@ func _prepare_network_session(role: String, transport: String) -> void:
 	network_payload_receive_bytes = 0
 	network_peer_accounts.clear()
 	network_peer_vehicle_names.clear()
+	network_host_vehicle_name = str(sim.vehicle_name) if role == "host" and _network_requires_player_vehicles() and is_instance_valid(sim) else ""
+	network_local_vehicle_name = ""
 	network_control_windows.clear()
 	network_control_counts.clear()
 	network_peer_rotation_controls.clear()
@@ -926,6 +929,7 @@ func _leave_network_session() -> void:
 	network_peer_accounts.clear()
 	network_peer_vehicle_names.clear()
 	network_local_vehicle_name = ""
+	network_host_vehicle_name = ""
 	network_control_windows.clear()
 	network_control_counts.clear()
 	network_peer_rotation_controls.clear()
@@ -1220,14 +1224,20 @@ func _network_requires_player_vehicles() -> bool:
 	return network_game_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.ASYMMETRIC]
 
 func _network_vehicle_for_peer(peer_id: int) -> SimulationView:
-	if peer_id == 0 or not network_peer_vehicle_names.has(peer_id):
+	if peer_id == 0:
+		if not network_host_vehicle_name.is_empty():
+			return _find_vehicle_by_name(network_host_vehicle_name)
 		if not is_instance_valid(sim):
 			return null
 		return sim as SimulationView
+	if not network_peer_vehicle_names.has(peer_id):
+		return sim as SimulationView if is_instance_valid(sim) else null
 	return _find_vehicle_by_name(str(network_peer_vehicle_names[peer_id]))
 
 func _network_peer_id_for_vehicle(vehicle: SimulationView) -> int:
-	if vehicle == sim:
+	if not network_host_vehicle_name.is_empty() and str(vehicle.vehicle_name) == network_host_vehicle_name:
+		return 0
+	if network_host_vehicle_name.is_empty() and vehicle == sim:
 		return 0
 	for peer_id in network_peer_vehicle_names:
 		if str(network_peer_vehicle_names[peer_id]) == str(vehicle.vehicle_name):
@@ -5770,6 +5780,10 @@ func _switch_vehicle(index: int) -> void:
 	if index < 0 or index >= fleet_sims.size():
 		return
 	var requested_name: String = str(fleet_sims[index].vehicle_name)
+	if network_role == "host" and _network_requires_player_vehicles():
+		for peer_id in network_peer_vehicle_names:
+			if str(network_peer_vehicle_names[peer_id]) == requested_name:
+				return
 	for link in docking_links:
 		if str(link.get("child_name", "")) == requested_name:
 			for parent_index in range(fleet_sims.size()):
