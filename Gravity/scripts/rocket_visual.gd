@@ -229,6 +229,8 @@ static func _draw_component_stack(canvas: CanvasItem, origin: Vector2, rotation:
 		var color_data: Variant = component.get("color_rgb", [])
 		if color_data is Array and color_data.size() == 3:
 			component_color = Color(float(color_data[0]), float(color_data[1]), float(color_data[2]))
+		if bool(component.get("destroyed", false)):
+			component_color = Color(0.25, 0.28, 0.32)
 		match kind:
 			"tank":
 				_polygon(canvas, origin, [Vector2(-half_width * 0.9, current_y), Vector2(half_width * 0.9, current_y), Vector2(half_width, current_y + segment_height), Vector2(-half_width, current_y + segment_height)], rotation, scale, component_color)
@@ -278,6 +280,8 @@ static func _draw_component_stack(canvas: CanvasItem, origin: Vector2, rotation:
 			var color_data: Variant = component.get("color_rgb", [])
 			if color_data is Array and color_data.size() == 3:
 				color = Color(float(color_data[0]), float(color_data[1]), float(color_data[2]))
+			if bool(component.get("destroyed", false)):
+				color = Color(0.25, 0.28, 0.32)
 			var kind := str(component.get("kind", "structure"))
 			var sides: Array = [-1.0, 1.0] if bool(component.get("mirror", true)) else [float(component.get("side", 1))]
 			for side in sides:
@@ -316,6 +320,8 @@ static func _draw_component_stack(canvas: CanvasItem, origin: Vector2, rotation:
 		var component_color_data: Variant = component.get("color_rgb", [])
 		if component_color_data is Array and component_color_data.size() == 3:
 			component_color = Color(float(component_color_data[0]), float(component_color_data[1]), float(component_color_data[2]))
+		if bool(component.get("destroyed", false)):
+			component_color = Color(0.25, 0.28, 0.32)
 		var half_width := component_half_width
 		match str(component.get("kind", "structure")):
 			"engine":
