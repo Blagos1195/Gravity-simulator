@@ -87,6 +87,7 @@ var launch_design: Dictionary = {}
 var sim_time := 0.0
 var launch_time := 0.0
 var time_warp := 1.0
+var allow_time_warp_input := true
 var simulation_time_backlog := 0.0
 var flight_recorder = FlightRecorder.new()
 var ephemeris_cache_time := -INF
@@ -3659,9 +3660,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				camera_zoom = 0.000045
 				solar_map_zoom = 1.0
 			KEY_EQUAL, KEY_KP_ADD:
-				time_warp = minf(1000000.0, time_warp * 2.0)
+				if allow_time_warp_input:
+					time_warp = minf(1000000.0, time_warp * 2.0)
 			KEY_MINUS, KEY_KP_SUBTRACT:
-				time_warp = maxf(0.25, time_warp / 2.0)
+				if allow_time_warp_input:
+					time_warp = maxf(0.25, time_warp / 2.0)
 			KEY_O:
 				show_orbit = not show_orbit
 			KEY_P:
