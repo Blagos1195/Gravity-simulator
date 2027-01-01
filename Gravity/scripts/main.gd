@@ -1362,6 +1362,7 @@ func _damage_network_component(vehicle: SimulationView, hit: Dictionary, damage:
 	component = CombatSystem.apply_component_damage(component, damage)
 	components[component_index] = component
 	stage["components"] = components
+	stage = RocketAssembly.compile_stage(stage, components)
 	vehicle.rocket_stages[stage_index] = stage
 	if bool(component.get("destroyed", false)) and not was_destroyed:
 		if str(component.get("kind", "")) == "tank":
