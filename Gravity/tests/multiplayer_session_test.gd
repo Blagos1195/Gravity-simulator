@@ -140,7 +140,7 @@ func _run() -> void:
 	var normal_earth_orbital_speed := Vector2(PlanetarySystem.gravity_body_states(0.0).earth_heliocentric_velocity).length()
 	PlanetarySystem.set_world_scale("Multiplayer 0.01x")
 	assert(is_equal_approx(PlanetarySystem.distance_scale(), 0.01))
-	assert(PlanetarySystem.MOON_ORBIT_RADIUS > PlanetarySystem.EARTH_RADIUS + PlanetarySystem.MOON_RADIUS)
+	assert(PlanetarySystem.MOON_ORBIT_RADIUS * (1.0 - PlanetarySystem.MOON_ORBIT_ECCENTRICITY) > PlanetarySystem.EARTH_RADIUS + PlanetarySystem.MOON_RADIUS)
 	var compressed_bodies: Dictionary = PlanetarySystem.gravity_body_states(0.0)
 	var compressed_earth_orbital_speed := Vector2(compressed_bodies.earth_heliocentric_velocity).length()
 	assert(absf(compressed_earth_orbital_speed / normal_earth_orbital_speed - 10.0) < 0.2)
