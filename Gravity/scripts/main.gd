@@ -1099,6 +1099,7 @@ func _send_network_match_config(peer_id: int) -> void:
 func _receive_network_match_config(config: Dictionary) -> void:
 	if network_role != "client" and network_role != "joining":
 		return
+	var previous_game_mode := network_game_mode
 	network_game_mode = str(config.get("mode", MultiplayerGameModes.COOP_CAMPAIGN))
 	network_host_role = str(config.get("host_role", "pilot"))
 	network_guest_role = str(config.get("guest_role", "engineer"))
@@ -1117,6 +1118,8 @@ func _receive_network_match_config(config: Dictionary) -> void:
 		network_challenge
 	)
 	network_match_started_msec = Time.get_ticks_msec()
+	if mode == "flight" and previous_game_mode != network_game_mode:
+		_build_flight_hud()
 	if not network_local_vehicle_name.is_empty():
 		for vehicle_index in range(fleet_sims.size()):
 			if str(fleet_sims[vehicle_index].vehicle_name) == network_local_vehicle_name:
