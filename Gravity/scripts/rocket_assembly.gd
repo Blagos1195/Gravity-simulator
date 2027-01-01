@@ -106,6 +106,8 @@ static func add_component(stage: Dictionary, component_id: String, attachment: S
 	var definition := component_definition(component_id)
 	if definition.is_empty() or not ["stack", "side", "radial", "free"].has(attachment):
 		return {}
+	if str(definition.get("kind", "")) == "weapon" and attachment == "radial":
+		return {}
 	var configured := ensure_stage_components(stage)
 	var components: Array = configured.get("components", []).duplicate(true)
 	definition["attachment"] = attachment
@@ -116,6 +118,8 @@ static func add_component(stage: Dictionary, component_id: String, attachment: S
 	if str(definition.get("kind", "")) == "tank":
 		definition["fuel_supply_enabled"] = true
 	if str(definition.get("kind", "")) == "weapon":
+		var weapon_copies := 2 if attachment == "side" and mirrored else 1
+		definition["ammo_capacity"] = int(definition.get("ammo_capacity", 0)) * weapon_copies
 		definition["ammo_remaining"] = int(definition.get("ammo_capacity", 0))
 		definition["component_health"] = float(definition.get("component_health", 100.0))
 		definition["destroyed"] = false
