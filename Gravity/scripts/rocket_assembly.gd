@@ -465,6 +465,8 @@ static func stage_mass_elements(stage: Dictionary, fuel_remaining: float, stage_
 	var component_positions: Dictionary = geometry.component_positions
 	for index in range(components.size()):
 		var component: Dictionary = components[index]
+		if bool(component.get("destroyed", false)) or float(component.get("component_health", 100.0)) <= 0.0:
+			continue
 		var positions: Array = component_positions.get(index, [])
 		var mass := maxf(0.0, float(component.get("dry_mass", 0.0))) + maxf(0.0, float(component.get("fuel_capacity", 0.0))) * fuel_fraction + maxf(0.0, float(component.get("rcs_propellant_capacity", 0.0))) * clampf(rcs_fuel_fraction, 0.0, 1.0)
 		var length := maxf(0.1, float(component.get("length_m", 1.0)))
