@@ -476,6 +476,7 @@ func _prepare_network_session(role: String, transport: String) -> void:
 		sim.world_scale = world_scale
 		sim.realism = realism
 		sim.infinite_weightless_fuel = false
+		sim.allow_time_warp_input = false
 		if not _place_network_vehicle_in_orbit(sim, 0.0):
 			_set_network_status("COULD NOT PREPARE THE MULTIPLAYER STARTING ORBIT.")
 	network_rotation_controls.clear()
@@ -995,6 +996,8 @@ func _leave_network_session() -> void:
 		realism = network_previous_realism
 		infinite_weightless_fuel = network_previous_infinite_fuel
 		PlanetarySystem.set_world_scale(world_scale)
+		for vehicle in fleet_sims:
+			vehicle.allow_time_warp_input = true
 		FlightComputer.set_world_scale(world_scale)
 
 func _process_next_network_peer_request() -> void:
@@ -1178,6 +1181,7 @@ func _receive_network_match_config(config: Dictionary) -> void:
 			vehicle.world_scale = world_scale
 			vehicle.realism = realism
 			vehicle.infinite_weightless_fuel = false
+			vehicle.allow_time_warp_input = false
 	network_match = MultiplayerGameModes.new_match(
 		network_game_mode,
 		network_host_role,
@@ -5506,6 +5510,7 @@ func _create_vehicle(design: Dictionary, name: String, saved_state: Dictionary =
 	vehicle.world_scale = world_scale
 	vehicle.career_enabled = career_enabled
 	vehicle.infinite_weightless_fuel = infinite_weightless_fuel
+	vehicle.allow_time_warp_input = not (network_role != "" and network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS)
 	vehicle.simulate_belt_collisions = simulate_belt_collisions
 	vehicle.input_enabled = false
 	vehicle.visible = false
@@ -7463,7 +7468,7 @@ func _build_flight_hud() -> void:
 	bottom.offset_top = -58
 	bottom.offset_bottom = -8
 	bottom.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	bottom.text = "W ENGINE ON/OFF     S CUTOFF     SPACE NEXT STAGE     X SEPARATE MODULE     ARROWS RCS TRANSLATION     A / D RCS ROTATION\nQ / E GIMBAL     H GUIDANCE     V VELOCITY VECTOR     M SOLAR SYSTEM     P PREDICTED PATH     +/- WARP" if versus_mode else "W ENGINE ON/OFF     S CUTOFF     SPACE NEXT STAGE     X SEPARATE MODULE     ARROWS RCS TRANSLATION     A / D RCS ROTATION\nESC PAUSE     Q / E GIMBAL     H GUIDANCE     T TELESCOPE     V VELOCITY VECTOR     M SOLAR SYSTEM     P PREDICTED PATH     +/- WARP     J FAST FORWARD     F5 SAVE     F9 LOAD"
+	bottom.text = "W ENGINE ON/OFF     S CUTOFF     SPACE NEXT STAGE     X SEPARATE MODULE     ARROWS RCS TRANSLATION     A / D RCS ROTATION\nQ / E GIMBAL     H GUIDANCE     V VELOCITY VECTOR     M SOLAR SYSTEM     P PREDICTED PATH" if versus_mode else "W ENGINE ON/OFF     S CUTOFF     SPACE NEXT STAGE     X SEPARATE MODULE     ARROWS RCS TRANSLATION     A / D RCS ROTATION\nESC PAUSE     Q / E GIMBAL     H GUIDANCE     T TELESCOPE     V VELOCITY VECTOR     M SOLAR SYSTEM     P PREDICTED PATH     +/- WARP     J FAST FORWARD     F5 SAVE     F9 LOAD"
 	bottom.add_theme_font_size_override("font_size", 12)
 	bottom.add_theme_color_override("font_color", Color(0.65, 0.77, 0.9))
 	flight_hud_bottom = bottom
