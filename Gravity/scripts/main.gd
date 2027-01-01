@@ -1719,8 +1719,9 @@ func _network_weapon_ammo_snapshot() -> Dictionary:
 		var vehicle_ammo: Dictionary = {}
 		for stage in vehicle.rocket_stages:
 			for component in stage.get("components", []):
-				if str(component.get("kind", "")) == "weapon":
+				if not str(component.get("part_uid", "")).is_empty():
 					vehicle_ammo[str(component.get("part_uid", ""))] = {
+						"kind": str(component.get("kind", "")),
 						"ammo_remaining": int(component.get("ammo_remaining", component.get("ammo_capacity", 0))),
 						"component_health": float(component.get("component_health", 100.0)),
 						"destroyed": bool(component.get("destroyed", false))
@@ -1743,7 +1744,7 @@ func _apply_network_weapon_ammo_snapshot(snapshot: Dictionary) -> void:
 			for component_index in range(components.size()):
 				var component: Dictionary = components[component_index]
 				var part_uid := str(component.get("part_uid", ""))
-				if str(component.get("kind", "")) == "weapon" and vehicle_ammo.has(part_uid):
+				if vehicle_ammo.has(part_uid):
 					var ammo_state: Variant = vehicle_ammo[part_uid]
 					if ammo_state is Dictionary:
 						component["ammo_remaining"] = maxi(0, int(ammo_state.get("ammo_remaining", 0)))
