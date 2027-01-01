@@ -477,6 +477,8 @@ func _prepare_network_session(role: String, transport: String) -> void:
 		sim.realism = realism
 		sim.infinite_weightless_fuel = false
 		sim.allow_time_warp_input = false
+		sim.time_warp = 1.0
+		sim.paused = false
 		if not _place_network_vehicle_in_orbit(sim, 0.0):
 			_set_network_status("COULD NOT PREPARE THE MULTIPLAYER STARTING ORBIT.")
 	network_rotation_controls.clear()
@@ -1182,6 +1184,8 @@ func _receive_network_match_config(config: Dictionary) -> void:
 			vehicle.realism = realism
 			vehicle.infinite_weightless_fuel = false
 			vehicle.allow_time_warp_input = false
+			vehicle.time_warp = 1.0
+			vehicle.paused = false
 	network_match = MultiplayerGameModes.new_match(
 		network_game_mode,
 		network_host_role,
