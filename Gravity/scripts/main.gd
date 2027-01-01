@@ -1110,7 +1110,7 @@ func _update_network_gameification() -> void:
 				network_match.completed = true
 				if network_match.host_score > network_match.guest_score:
 					network_match.objective = "HOST WINS  •  %d TO %d" % [int(network_match.host_score), int(network_match.guest_score)]
-			elif network_match.guest_score > network_match.host_score:
+				elif network_match.guest_score > network_match.host_score:
 					network_match.objective = "GUESTS WIN  •  %d TO %d" % [int(network_match.guest_score), int(network_match.host_score)]
 				else:
 					network_match.objective = "MATCH DRAW  •  %d EACH" % int(network_match.host_score)
