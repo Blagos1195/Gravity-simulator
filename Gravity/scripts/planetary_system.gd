@@ -122,10 +122,12 @@ static func set_world_scale(scale_name: String) -> void:
 		_:
 			WORLD_DISTANCE_SCALE = 1.0
 	ASTRONOMICAL_UNIT = ORIGINAL_ASTRONOMICAL_UNIT * WORLD_DISTANCE_SCALE
-	MOON_ORBIT_RADIUS = ORIGINAL_MOON_ORBIT_RADIUS * WORLD_DISTANCE_SCALE
-	MOON_TRANSFER_ORBIT_RADIUS = ORIGINAL_MOON_TRANSFER_ORBIT_RADIUS * WORLD_DISTANCE_SCALE
-	MOON_SOI_RADIUS = ORIGINAL_MOON_SOI_RADIUS * WORLD_DISTANCE_SCALE
-	EARTH_SOI_RADIUS = ORIGINAL_EARTH_SOI_RADIUS * WORLD_DISTANCE_SCALE
+	var minimum_moon_orbit := EARTH_RADIUS + MOON_RADIUS + 250000.0
+	MOON_ORBIT_RADIUS = maxf(ORIGINAL_MOON_ORBIT_RADIUS * WORLD_DISTANCE_SCALE, minimum_moon_orbit)
+	MOON_TRANSFER_ORBIT_RADIUS = maxf(ORIGINAL_MOON_TRANSFER_ORBIT_RADIUS * WORLD_DISTANCE_SCALE, minimum_moon_orbit)
+	MOON_SOI_RADIUS = maxf(ORIGINAL_MOON_SOI_RADIUS * WORLD_DISTANCE_SCALE, MOON_RADIUS * 1.5)
+	EARTH_SOI_RADIUS = maxf(ORIGINAL_EARTH_SOI_RADIUS * WORLD_DISTANCE_SCALE, MOON_ORBIT_RADIUS + MOON_SOI_RADIUS)
+	MOON_ROTATION_RATE = MOON_MEAN_MOTION * pow(ORIGINAL_MOON_ORBIT_RADIUS / MOON_ORBIT_RADIUS, 1.5)
 
 static func distance_scale() -> float:
 	return WORLD_DISTANCE_SCALE
@@ -234,6 +236,7 @@ static func _solve_kepler(mean_anomaly: float, eccentricity: float) -> float:
 static func _planet_position_components_at_century(planet: Dictionary, centuries: float) -> PackedFloat64Array:
 	var a := (float(planet.a) + float(planet.adot) * centuries) * ASTRONOMICAL_UNIT
 	var eccentricity := float(planet.e) + float(planet.edot) * centuries
+	a = maxf(a, (SUN_RADIUS + float(planet.get("radius", 0.0)) + 500000.0) / maxf(0.1, 1.0 - eccentricity))
 	var inclination := deg_to_rad(float(planet.i) + float(planet.idot) * centuries)
 	var mean_longitude := deg_to_rad(float(planet.L) + float(planet.Ldot) * centuries)
 	var perihelion := deg_to_rad(float(planet.peri) + float(planet.peridot) * centuries)
@@ -253,7 +256,11 @@ static func _planet_position_at_century(planet: Dictionary, centuries: float) ->
 
 static func _planet_heliocentric_state(planet: Dictionary, time_seconds: float) -> Dictionary:
 	var centuries := _ephemeris_centuries(time_seconds)
-	var scaled_centuries := centuries / pow(WORLD_DISTANCE_SCALE, 1.5)
+	var eccentricity := float(planet.get("e", 0.0))
+	var original_axis := float(planet.get("a", 1.0)) * ORIGINAL_ASTRONOMICAL_UNIT
+	var minimum_axis := (SUN_RADIUS + float(planet.get("radius", 0.0)) + 500000.0) / maxf(0.1, 1.0 - eccentricity)
+	var effective_scale := maxf(WORLD_DISTANCE_SCALE, minimum_axis / maxf(1.0, original_axis))
+	var scaled_centuries := centuries / pow(effective_scale, 1.5)
 	var step_seconds := minf(float(planet.orbital_period) * 86400.0 * 0.001, 86400.0)
 	var step_centuries := step_seconds / (86400.0 * J2000_CENTURY_DAYS)
 	var position_components := _planet_position_components_at_century(planet, scaled_centuries)
@@ -270,22 +277,25 @@ static func _planet_heliocentric_state(planet: Dictionary, time_seconds: float) 
 		"velocity_components": velocity_components
 	}
 
-static func _satellite_orbit_state(satellite: Dictionary, time_seconds: float) -> Dictionary:
-	var radius := float(satellite.get("semi_major_axis_m", 0.0))
+static func _satellite_orbit_state(satellite: Dictionary, time_seconds: float, parent_mass: float, parent_radius: float) -> Dictionary:
+	var original_radius := float(satellite.get("semi_major_axis_m", 0.0))
 	var period := float(satellite.get("orbital_period_s", 0.0))
-	if radius <= 0.0 or period <= 0.0:
-		return {"position": Vector2.ZERO, "velocity": Vector2.ZERO}
-	radius *= WORLD_DISTANCE_SCALE
+	if original_radius <= 0.0 or period <= 0.0:
+		return {"position": Vector2.ZERO, "velocity": Vector2.ZERO, "radius": 0.0}
+	var satellite_radius := float(satellite.get("radius_m", 0.0))
+	var minimum_radius := parent_radius + satellite_radius + maxf(100000.0, parent_radius * 0.05)
+	var radius := maxf(original_radius * WORLD_DISTANCE_SCALE, minimum_radius)
 	var direction := -1.0 if float(satellite.get("orbital_direction", 1.0)) < 0.0 else 1.0
-	var angular_rate := TAU / period / pow(WORLD_DISTANCE_SCALE, 1.5) * direction
+	var angular_rate := sqrt(G * parent_mass / pow(radius, 3.0)) * direction if parent_mass > 0.0 else TAU / period / pow(WORLD_DISTANCE_SCALE, 1.5) * direction
 	var angle := wrapf(float(satellite.get("phase_rad", 0.0)) + angular_rate * time_seconds, -PI, PI)
 	var position := Vector2(cos(angle), sin(angle)) * radius
 	var velocity := Vector2(-sin(angle), cos(angle)) * radius * angular_rate
-	return {"position": position, "velocity": velocity}
+	return {"position": position, "velocity": velocity, "radius": radius}
 
 static func moon_state(time_seconds: float) -> Dictionary:
 	var days_since_j2000 := EPHEMERIS_EPOCH_JD - J2000_JD + time_seconds / 86400.0
-	var effective_moon_motion := MOON_MEAN_MOTION / pow(WORLD_DISTANCE_SCALE, 1.5)
+	var moon_orbit_scale := MOON_ORBIT_RADIUS / ORIGINAL_MOON_ORBIT_RADIUS
+	var effective_moon_motion := MOON_MEAN_MOTION / pow(moon_orbit_scale, 1.5)
 	var mean_anomaly := MOON_MEAN_ANOMALY_J2000 + effective_moon_motion * days_since_j2000 * 86400.0
 	var perihelion := MOON_PERIHELION_J2000 + MOON_PERIHELION_RATE * days_since_j2000 * 86400.0
 	var eccentric_anomaly := _solve_kepler(mean_anomaly, MOON_ORBIT_ECCENTRICITY)
@@ -379,7 +389,7 @@ static func gravity_body_states(time_seconds: float) -> Dictionary:
 		})
 		for satellite_variant in planet.get("satellites", []):
 			var satellite: Dictionary = satellite_variant
-			var satellite_orbit := _satellite_orbit_state(satellite, time_seconds)
+			var satellite_orbit := _satellite_orbit_state(satellite, time_seconds, float(planet.mass), float(planet.radius))
 			var satellite_position: Vector2 = relative_position + satellite_orbit.position
 			var satellite_velocity: Vector2 = relative_velocity + satellite_orbit.velocity
 			var satellite_heliocentric_position: Vector2 = planet_heliocentric_position + satellite_orbit.position
@@ -395,7 +405,7 @@ static func gravity_body_states(time_seconds: float) -> Dictionary:
 			var satellite_name := "%s %s" % [planet_name, str(satellite.get("name", "Moon"))]
 			var satellite_mass := float(satellite.get("mass_kg", 0.0))
 			var satellite_radius := float(satellite.get("radius_m", 0.0))
-			var satellite_soi := maxf(satellite_radius * 1.1, float(satellite.get("semi_major_axis_m", 0.0)) * pow(satellite_mass / (3.0 * planet_mass), 1.0 / 3.0))
+			var satellite_soi := maxf(satellite_radius * 1.1, float(satellite_orbit.radius) * pow(satellite_mass / (3.0 * planet_mass), 1.0 / 3.0))
 			var satellite_heliocentric_position_components := PackedFloat64Array([
 				planet_state.position_components[0] + satellite_orbit.position.x,
 				planet_state.position_components[1] + satellite_orbit.position.y
@@ -444,7 +454,7 @@ static func gravity_body_states(time_seconds: float) -> Dictionary:
 			"radius": planet_radius,
 			"rotation_rate": planetary_rotation_rate(planet_name),
 			"solid": bool(planet.get("solid", false)),
-			"soi": float(planet.a) * ASTRONOMICAL_UNIT * pow(planet_mass / (3.0 * SUN_MASS), 1.0 / 3.0)
+			"soi": planet_soi_radius(planet_name)
 		})
 	return {
 		"bodies": bodies,
@@ -562,7 +572,10 @@ static func planet_soi_radius(planet_name: String) -> float:
 	var planet := _planet_data(planet_name)
 	if planet.is_empty():
 		return 0.0
-	return float(planet.a) * ASTRONOMICAL_UNIT * pow(float(planet.mass) / (3.0 * SUN_MASS), 1.0 / 3.0)
+	var eccentricity := float(planet.get("e", 0.0))
+	var minimum_axis := (SUN_RADIUS + float(planet.get("radius", 0.0)) + 500000.0) / maxf(0.1, 1.0 - eccentricity)
+	var semi_major_axis := maxf(float(planet.a) * ASTRONOMICAL_UNIT, minimum_axis)
+	return semi_major_axis * pow(float(planet.mass) / (3.0 * SUN_MASS), 1.0 / 3.0)
 
 static func _planet_relative_position_components(planet: Dictionary, time_seconds: float) -> PackedFloat64Array:
 	var earth_state := _earth_heliocentric_state(time_seconds)
