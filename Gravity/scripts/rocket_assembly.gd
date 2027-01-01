@@ -607,7 +607,7 @@ static func stage_docking_ports(stage: Dictionary, stage_center_y: float = 0.0) 
 	var ports: Array[Dictionary] = []
 	for index in range(components.size()):
 		var component: Dictionary = components[index]
-		if str(component.get("kind", "")) != "docking_port":
+		if str(component.get("kind", "")) != "docking_port" or bool(component.get("destroyed", false)) or float(component.get("component_health", 100.0)) <= 0.0:
 			continue
 		for position_variant in positions.get(index, []):
 			var component_position: Vector2 = position_variant + Vector2(0.0, stage_center_y)
