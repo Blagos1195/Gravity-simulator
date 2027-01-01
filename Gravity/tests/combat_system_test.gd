@@ -10,6 +10,8 @@ func _initialize() -> void:
 	assert(CombatSystem.weapon_definition(CombatSystem.MISSILE).homing > 0.0)
 	assert(CombatSystem.segment_circle_fraction(Vector2.ZERO, Vector2(100.0, 0.0), Vector2(50.0, 0.0), 5.0) >= 0.0)
 	assert(CombatSystem.segment_circle_fraction(Vector2.ZERO, Vector2(100.0, 0.0), Vector2(50.0, 20.0), 5.0) < 0.0)
+	assert(CombatSystem.debris_impact_damage(100.0, 1.0) == 17.0)
+	assert(CombatSystem.debris_impact_damage(1000.0, 1.0) == 60.0)
 	var component := CombatSystem.apply_component_damage({"kind": "engine", "component_health": 100.0}, 45.0)
 	assert(component.component_health == 55.0)
 	assert(not component.destroyed)
