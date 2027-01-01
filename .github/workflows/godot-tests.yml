@@ -35,13 +35,16 @@ jobs:
           include-templates: false
       - name: Import and parse project
         run: |
+          output="$(godot --headless --path Gravity --editor --quit 2>&1)" || { echo "$output"; exit 1; }
+          echo "$output"
+          if echo "$output" | grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script|ERROR:|WARNING:'; then
+            exit 1
+          fi
           output="$(godot --headless --path Gravity --script res://tests/compile_simulation_view.gd 2>&1)" || { echo "$output"; exit 1; }
           echo "$output"
           if echo "$output" | grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script|ERROR:|WARNING:'; then
             exit 1
           fi
-          output="$(godot --headless --path Gravity --editor --quit 2>&1)" || { echo "$output"; exit 1; }
-          echo "$output"
           warning_count="$(printf '%s\\n' "$output" | grep -c 'WARNING:' || true)"
           error_count="$(printf '%s\\n' "$output" | grep -c 'ERROR:' || true)"
           echo "Editor import diagnostics: warnings=$warning_count errors=$error_count"
