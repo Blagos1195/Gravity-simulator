@@ -1393,6 +1393,9 @@ func _fire_network_weapon(sender_id: int, weapon: String) -> void:
 		var target_peer_id := _network_peer_id_for_vehicle(vehicle)
 		if target_peer_id < 0 or target_peer_id == sender_id:
 			continue
+		var target_state: Dictionary = network_combat_states.get(str(target_peer_id), {})
+		if bool(target_state.get("crashed", false)):
+			continue
 		var distance: float = shooter.rocket_position.distance_to(vehicle.rocket_position)
 		if distance < nearest_distance:
 			nearest = vehicle
@@ -1468,6 +1471,9 @@ func _update_network_combat(delta: float) -> void:
 			if position.distance_to(vehicle.rocket_position) < 5000.0:
 				var target_key := str(target_peer_id)
 				var target_state: Dictionary = network_combat_states.get(target_key, CombatSystem.new_match_state())
+				if bool(target_state.get("crashed", false)):
+					hit = true
+					break
 				var was_crashed := bool(target_state.crashed)
 				target_state = CombatSystem.apply_damage(target_state, float(projectile.damage))
 				network_combat_states[target_key] = target_state
