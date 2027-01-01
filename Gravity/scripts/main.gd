@@ -1607,9 +1607,9 @@ func _fire_network_weapon(sender_id: int, weapon: String) -> void:
 				if body_fraction >= 0.0:
 					obstruction_fraction = minf(obstruction_fraction, body_fraction)
 			for body in body_states.get("surface_bodies", []):
-				var body_fraction := CombatSystem.segment_circle_fraction(muzzle_position, laser_end, Vector2(body.get("position", Vector2.ZERO)), float(body.get("radius", 0.0)))
-				if body_fraction >= 0.0:
-					obstruction_fraction = minf(obstruction_fraction, body_fraction)
+				var surface_fraction := CombatSystem.segment_circle_fraction(muzzle_position, laser_end, Vector2(body.get("position", Vector2.ZERO)), float(body.get("radius", 0.0)))
+				if surface_fraction >= 0.0:
+					obstruction_fraction = minf(obstruction_fraction, surface_fraction)
 			if obstruction_fraction < laser_fraction:
 				return
 			var target_key := str(laser_hit_peer_id)
