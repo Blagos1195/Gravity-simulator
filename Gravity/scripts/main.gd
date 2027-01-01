@@ -1973,11 +1973,20 @@ func _show_multiplayer_dialog_window() -> void:
 	network_host_privacy.select(0)
 	host_page.add_child(network_host_privacy)
 
+	var mode_label := Label.new()
+	mode_label.text = "Game mode"
+	host_page.add_child(mode_label)
 	var host_mode_selector := OptionButton.new()
+	host_mode_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for mode_option in MultiplayerGameModes.mode_options():
 		host_mode_selector.add_item(str(mode_option.label))
 		host_mode_selector.set_item_metadata(host_mode_selector.item_count - 1, str(mode_option.id))
-	host_mode_selector.select(0)
+	var selected_mode_index := 0
+	for mode_index in range(host_mode_selector.item_count):
+		if str(host_mode_selector.get_item_metadata(mode_index)) == network_game_mode:
+			selected_mode_index = mode_index
+			break
+	host_mode_selector.select(selected_mode_index)
 	host_page.add_child(host_mode_selector)
 
 	var host_role_selector := OptionButton.new()
@@ -2170,14 +2179,16 @@ func _show_multiplayer_dialog() -> void:
 	overlay.z_index = 100
 	add_child(overlay)
 
+	var dialog_width := minf(760.0, maxf(320.0, get_viewport_rect().size.x - 32.0))
+	var dialog_height := minf(680.0, maxf(360.0, get_viewport_rect().size.y - 32.0))
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(620, 440)
-	panel.size = Vector2(620, 440)
+	panel.custom_minimum_size = Vector2(dialog_width, dialog_height)
+	panel.size = Vector2(dialog_width, dialog_height)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	panel.offset_left = -310
-	panel.offset_right = 310
-	panel.offset_top = -220
-	panel.offset_bottom = 220
+	panel.offset_left = -dialog_width * 0.5
+	panel.offset_right = dialog_width * 0.5
+	panel.offset_top = -dialog_height * 0.5
+	panel.offset_bottom = dialog_height * 0.5
 	panel.z_index = 101
 	overlay.add_child(panel)
 
@@ -2213,14 +2224,26 @@ func _show_multiplayer_dialog() -> void:
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	layout.add_child(tabs)
 
+	var host_scroll := ScrollContainer.new()
+	host_scroll.name = "Host"
+	host_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	host_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	host_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	tabs.add_child(host_scroll)
 	var host_page := VBoxContainer.new()
-	host_page.name = "Host"
 	host_page.add_theme_constant_override("separation", 8)
-	tabs.add_child(host_page)
+	host_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	host_scroll.add_child(host_page)
+	var join_scroll := ScrollContainer.new()
+	join_scroll.name = "Join"
+	join_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	join_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	join_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	tabs.add_child(join_scroll)
 	var join_page := VBoxContainer.new()
-	join_page.name = "Join"
 	join_page.add_theme_constant_override("separation", 8)
-	tabs.add_child(join_page)
+	join_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	join_scroll.add_child(join_page)
 
 	var host_transport := OptionButton.new()
 	host_transport.add_item("EOS Internet")
