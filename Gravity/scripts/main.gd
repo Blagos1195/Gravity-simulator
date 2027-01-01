@@ -1009,10 +1009,11 @@ func _on_eos_peer_joined(peer_id: int) -> void:
 		if not product_user_id.is_empty():
 			break
 		await get_tree().create_timer(0.1).timeout
-		if network_pending_peer_id != peer_id or network_role != "host":
+		if (network_pending_peer_id != peer_id and not network_pending_peer_queue.has(peer_id)) or network_role != "host":
 			return
 	if product_user_id.is_empty():
-		_reject_network_peer(peer_id)
+		if peer_id == network_pending_peer_id:
+			_reject_network_peer(peer_id)
 		return
 	if is_instance_valid(status_label):
 		status_label.text = "EOS HOST  •  WAITING FOR LOCAL USERNAME ..."
@@ -1716,7 +1717,7 @@ func _network_share_local_identity(username: String, product_user_id: String) ->
 		if not observed_product_user_id.is_empty():
 			break
 		await get_tree().create_timer(0.1).timeout
-		if sender_id != network_pending_peer_id:
+		if sender_id != network_pending_peer_id and not network_pending_peer_queue.has(sender_id):
 			return
 	if observed_product_user_id.is_empty() or observed_product_user_id != product_user_id:
 		_reject_network_peer(sender_id)
