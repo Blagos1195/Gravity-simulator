@@ -266,9 +266,10 @@ static func _planet_heliocentric_state(planet: Dictionary, time_seconds: float) 
 	var position_components := _planet_position_components_at_century(planet, scaled_centuries)
 	var previous_components := _planet_position_components_at_century(planet, scaled_centuries - step_centuries)
 	var next_components := _planet_position_components_at_century(planet, scaled_centuries + step_centuries)
+	var simulation_time_scale := pow(effective_scale, 1.5)
 	var velocity_components := PackedFloat64Array([
-		(next_components[0] - previous_components[0]) / (2.0 * step_seconds),
-		(next_components[1] - previous_components[1]) / (2.0 * step_seconds)
+		(next_components[0] - previous_components[0]) / (2.0 * step_seconds * simulation_time_scale),
+		(next_components[1] - previous_components[1]) / (2.0 * step_seconds * simulation_time_scale)
 	])
 	return {
 		"position": Vector2(position_components[0], position_components[1]),
