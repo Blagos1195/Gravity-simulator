@@ -242,10 +242,14 @@ func _run() -> void:
 		var remote_vehicle = main._network_vehicle_for_peer(remote_peer_id)
 		assert(remote_vehicle != null and remote_vehicle != main.sim)
 		elapsed = 0.0
-		while elapsed < 8.0 and not remote_vehicle.thrust_key_down:
+		while elapsed < 8.0:
+			remote_vehicle = main._network_vehicle_for_peer(remote_peer_id)
+			if remote_vehicle != null and remote_vehicle.thrust_key_down:
+				break
 			await create_timer(0.05).timeout
 			elapsed += 0.05
-		assert(remote_vehicle.thrust_key_down)
+		assert(remote_vehicle != null and remote_vehicle.thrust_key_down)
+		assert(not main._network_weapon_component(remote_vehicle, CombatSystem.LASER).is_empty())
 		assert(not main.sim.thrust_key_down)
 		print("LAN host approved the guest and routed controls to the guest's independent spacecraft.")
 		await create_timer(2.0).timeout
@@ -270,6 +274,17 @@ func _run() -> void:
 		assert(is_instance_valid(main.network_vehicle_builder_window))
 		assert(main.network_vehicle_builder != null)
 		assert(not main.network_weapon_buttons[CombatSystem.LASER].disabled)
+		var submitted_design: Dictionary = RocketDesign.create_default()
+		var submitted_weapon_stage: Dictionary = RocketAssembly.add_component(submitted_design.stages[0], "pulse_laser_cannon")
+		submitted_design["stages"][0] = submitted_weapon_stage
+		main.rocket_design = submitted_design.duplicate(true)
+		main.rpc_id(1, "_network_submit_vehicle_design", submitted_design)
+		elapsed = 0.0
+		while elapsed < 5.0 and is_instance_valid(main.network_vehicle_builder_window):
+			await create_timer(0.05).timeout
+			elapsed += 0.05
+		assert(not is_instance_valid(main.network_vehicle_builder_window))
+		assert(main.status_label.text == "Design accepted. Your spacecraft is ready.")
 		main.rpc_id(1, "_network_request_control", "engine_toggle", true)
 		elapsed = 0.0
 		while elapsed < 3.0 and not main.sim.thrust_key_down:
