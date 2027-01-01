@@ -1097,6 +1097,30 @@ func _update_network_gameification() -> void:
 	if network_role == "host":
 		var was_completed := bool(network_match.completed)
 		network_match = MultiplayerGameModes.update_objective(network_match, sim, elapsed_seconds)
+		if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS:
+			var host_combat: Dictionary = network_combat_states.get("0", {})
+			var guest_kills := 0
+			for state_key in network_combat_states:
+				if str(state_key) != "0":
+					guest_kills += int(network_combat_states[state_key].get("kills", 0))
+			network_match.host_score = float(host_combat.get("kills", 0))
+			network_match.guest_score = float(guest_kills)
+			var score_limit := int(network_match.get("score_limit", 5))
+			if not bool(network_match.completed) and (maxf(float(network_match.host_score), float(network_match.guest_score)) >= float(score_limit) or elapsed_seconds >= 600.0):
+				network_match.completed = true
+				if network_match.host_score > network_match.guest_score:
+					network_match.objective = "HOST WINS  •  %d TO %d" % [int(network_match.host_score), int(network_match.guest_score)]
+			elif network_match.guest_score > network_match.host_score:
+					network_match.objective = "GUESTS WIN  •  %d TO %d" % [int(network_match.guest_score), int(network_match.host_score)]
+				else:
+					network_match.objective = "MATCH DRAW  •  %d EACH" % int(network_match.host_score)
+		elif network_game_mode == MultiplayerGameModes.ASYMMETRIC:
+			var host_combat: Dictionary = network_combat_states.get("0", {})
+			network_match.guest_score = float(host_combat.get("deaths", 0))
+			if not bool(network_match.completed) and int(host_combat.get("deaths", 0)) >= 3:
+				network_match.completed = true
+				network_match.host_score = 0.0
+				network_match.objective = "DEFENDERS WIN  •  HOST CRAFT ELIMINATED THREE TIMES"
 		if not was_completed and bool(network_match.completed):
 			_save_network_match_result()
 		if network_match_elapsed_sync_due():
@@ -1130,7 +1154,10 @@ func _refresh_network_match_label() -> void:
 	var role_label := MultiplayerGameModes.role_label(str(network_guest_role if network_role == "client" else network_host_role))
 	var elapsed_minutes := float(network_match.get("elapsed_seconds", 0.0)) / 60.0
 	var objective := str(network_match.get("objective", ""))
-	network_match_label.text = "%s  •  %s  •  %.1f MIN\n%s" % [mode_label, role_label, elapsed_minutes, objective]
+	var score_text := ""
+	if network_game_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.ASYMMETRIC]:
+		score_text = "\nHOST %.0f  •  GUESTS %.0f" % [float(network_match.get("host_score", 0.0)), float(network_match.get("guest_score", 0.0))]
+	network_match_label.text = "%s  •  %s  •  %.1f MIN\n%s%s" % [mode_label, role_label, elapsed_minutes, objective, score_text]
 	network_match_label.visible = not network_role.is_empty()
 
 func _save_network_match_result() -> void:
@@ -2028,7 +2055,6 @@ func _network_request_control(action: String, pressed: bool) -> void:
 	var controlled_vehicle := _network_vehicle_for_peer(sender_id)
 	if controlled_vehicle == null or not is_instance_valid(controlled_vehicle):
 		return
-	network_match.guest_score = float(network_match.get("guest_score", 0.0)) + 1.0
 	if action in ["rotate_left", "rotate_right"]:
 		var peer_controls: Dictionary = network_peer_rotation_controls.get(sender_id, {"rotate_left": false, "rotate_right": false})
 		peer_controls[action] = pressed
