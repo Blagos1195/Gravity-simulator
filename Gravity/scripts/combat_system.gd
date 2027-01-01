@@ -75,6 +75,52 @@ static func vehicle_collision_radius(stages: Array, stage_index: int) -> float:
 			core_radius = maxf(core_radius, float(component.get("collision_radius_m", 0.5)))
 	return maxf(core_radius, total_length * 0.18)
 
+
+static func segment_component_hit(stages: Array, stage_index: int, vehicle_position: Vector2, vehicle_rotation: float, segment_start: Vector2, segment_finish: Vector2) -> Dictionary:
+	var geometries: Array[Dictionary] = []
+	var total_length := 0.0
+	for index in range(maxi(0, stage_index), stages.size()):
+		var geometry := RocketAssembly.stage_geometry(stages[index])
+		geometries.append(geometry)
+		total_length += float(geometry.get("length", 1.0))
+	var cursor := -total_length * 0.5
+	var best_fraction := INF
+	var best_hit: Dictionary = {}
+	for geometry in geometries:
+		var stage_center_y := cursor + float(geometry.get("length", 1.0)) * 0.5
+		var stage: Dictionary = geometry.get("stage", {})
+		var components: Array = stage.get("components", [])
+		var positions: Dictionary = geometry.get("component_positions", {})
+		for component_index in range(components.size()):
+			var component: Dictionary = components[component_index]
+			if bool(component.get("destroyed", false)) or float(component.get("component_health", 100.0)) <= 0.0:
+				continue
+			var radius := maxf(0.25, float(component.get("collision_radius_m", 0.5)))
+			var half_length := maxf(0.25, float(component.get("length_m", 1.0)) * 0.5)
+			var hit_radius := sqrt(radius * radius + half_length * half_length)
+			for local_position in positions.get(component_index, []):
+				var world_position: Vector2 = vehicle_position + (Vector2(local_position) + Vector2(0.0, stage_center_y)).rotated(vehicle_rotation)
+				var fraction := segment_circle_fraction(segment_start, segment_finish, world_position, hit_radius)
+				if fraction >= 0.0 and fraction < best_fraction:
+					best_fraction = fraction
+					best_hit = {
+						"fraction": fraction,
+						"stage_index": maxi(0, stage_index) + geometries.find(geometry),
+						"component_index": component_index,
+						"component": component.duplicate(true),
+						"world_position": world_position,
+						"hit_position": segment_start.lerp(segment_finish, fraction)
+					}
+		cursor += float(geometry.get("length", 1.0))
+	return best_hit
+
+static func apply_component_damage(component: Dictionary, damage: float) -> Dictionary:
+	var result := component.duplicate(true)
+	var health := clampf(float(result.get("component_health", 100.0)) - maxf(0.0, damage), 0.0, 100.0)
+	result["component_health"] = health
+	result["destroyed"] = health <= 0.0
+	return result
+
 static func new_match_state() -> Dictionary:
 	return {
 		"hull": 100.0,
