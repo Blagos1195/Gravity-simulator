@@ -86,7 +86,8 @@ static func segment_component_hit(stages: Array, stage_index: int, vehicle_posit
 	var cursor := -total_length * 0.5
 	var best_fraction := INF
 	var best_hit: Dictionary = {}
-	for geometry in geometries:
+	for geometry_index in range(geometries.size()):
+		var geometry: Dictionary = geometries[geometry_index]
 		var stage_center_y := cursor + float(geometry.get("length", 1.0)) * 0.5
 		var stage: Dictionary = geometry.get("stage", {})
 		var components: Array = stage.get("components", [])
@@ -105,7 +106,7 @@ static func segment_component_hit(stages: Array, stage_index: int, vehicle_posit
 					best_fraction = fraction
 					best_hit = {
 						"fraction": fraction,
-						"stage_index": maxi(0, stage_index) + geometries.find(geometry),
+						"stage_index": maxi(0, stage_index) + geometry_index,
 						"component_index": component_index,
 						"component": component.duplicate(true),
 						"world_position": world_position,
