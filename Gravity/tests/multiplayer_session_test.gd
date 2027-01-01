@@ -157,6 +157,17 @@ func _run() -> void:
 		main._start_flight(false)
 		main.network_game_mode = MultiplayerGameModes.PHYSICS_VERSUS
 		main._prepare_network_session("host", "lan")
+		assert(main.network_world_scale == "Multiplayer 0.01x")
+		var versus_hud_buttons := main.hud_root.find_children("*", "Button", true, false)
+		var has_pause_control := false
+		var has_autopilot_control := false
+		var has_flight_computer_control := false
+		for button in versus_hud_buttons:
+			has_pause_control = has_pause_control or str(button.text).begins_with("PAUSE")
+			has_autopilot_control = has_autopilot_control or str(button.text) == "AUTOPILOT"
+			has_flight_computer_control = has_flight_computer_control or str(button.text) == "FLIGHT COMPUTER"
+		assert(not has_pause_control)
+		assert(has_autopilot_control and has_flight_computer_control)
 		var host_vehicle = main.sim
 		assert(main._spawn_network_player_vehicle(7))
 		var player_vehicle = main._network_vehicle_for_peer(7)
