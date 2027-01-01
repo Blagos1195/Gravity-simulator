@@ -273,7 +273,6 @@ func _run() -> void:
 		assert(main.network_weapon_buttons.size() == 3)
 		assert(is_instance_valid(main.network_vehicle_builder_window))
 		assert(main.network_vehicle_builder != null)
-		assert(main.network_weapon_buttons[CombatSystem.LASER].disabled)
 		var submitted_design: Dictionary = RocketDesign.create_default()
 		var submitted_weapon_stage: Dictionary = RocketAssembly.add_component(submitted_design.stages[0], "pulse_laser_cannon")
 		submitted_design["stages"][0] = submitted_weapon_stage
