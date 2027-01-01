@@ -2464,6 +2464,9 @@ func _show_multiplayer_dialog_window() -> void:
 	host_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	host_page.add_theme_constant_override("separation", 10)
 	host_scroll.add_child(host_page)
+	var host_heading := Label.new()
+	host_heading.text = "HOST GAME"
+	host_page.add_child(host_heading)
 	var join_scroll := ScrollContainer.new()
 	join_scroll.custom_minimum_size.x = 360
 	join_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2475,6 +2478,9 @@ func _show_multiplayer_dialog_window() -> void:
 	join_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	join_page.add_theme_constant_override("separation", 10)
 	join_scroll.add_child(join_page)
+	var join_heading := Label.new()
+	join_heading.text = "JOIN GAME"
+	join_page.add_child(join_heading)
 
 	var host_transport := OptionButton.new()
 	host_transport.add_item("EOS Internet")
