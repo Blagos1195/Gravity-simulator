@@ -1631,6 +1631,7 @@ func _reject_network_peer(peer_id: int) -> void:
 	if network_role != "host":
 		return
 	network_authorized_peer_ids.erase(peer_id)
+	network_pending_peer_queue.erase(peer_id)
 	_remove_network_player_vehicle(peer_id)
 	if peer_id == network_pending_peer_id:
 		network_pending_peer_id = 0
