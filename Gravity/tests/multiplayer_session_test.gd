@@ -184,6 +184,7 @@ func _run() -> void:
 		assert(not has_pause_control)
 		assert(has_autopilot_control and has_flight_computer_control)
 		var host_vehicle = main.sim
+		assert(main._place_network_vehicle_in_orbit(host_vehicle, 0.0))
 		assert(main._spawn_network_player_vehicle(7))
 		var player_vehicle = main._network_vehicle_for_peer(7)
 		assert(player_vehicle != null and player_vehicle != host_vehicle)
@@ -197,9 +198,10 @@ func _run() -> void:
 		main._fire_network_weapon(7, CombatSystem.LASER)
 		assert(float(main.network_combat_states["0"].shields) < 50.0)
 		var host_component_damaged := false
-		for component in host_vehicle.rocket_stages[0].get("components", []):
-			if float(component.get("component_health", 100.0)) < 100.0:
-				host_component_damaged = true
+		for stage in host_vehicle.rocket_stages:
+			for component in stage.get("components", []):
+				if float(component.get("component_health", 100.0)) < 100.0:
+					host_component_damaged = true
 		assert(host_component_damaged)
 		main._damage_network_weapon_component(host_vehicle, 200.0)
 		assert(bool(main._network_weapon_component(host_vehicle, CombatSystem.LASER).destroyed))
