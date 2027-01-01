@@ -197,6 +197,11 @@ var network_max_weapons := 4
 var network_world_scale := "Multiplayer 0.01x"
 var network_vehicle_builder: RocketBuilder
 var network_vehicle_builder_window: Window
+var network_host_scale_selector: OptionButton
+var network_host_budget_input: SpinBox
+var network_host_stages_input: SpinBox
+var network_host_mass_input: SpinBox
+var network_host_weapons_input: SpinBox
 var network_match: Dictionary = MultiplayerGameModes.new_match()
 var network_match_started_msec := 0
 var network_match_last_sync_msec := 0
@@ -2533,65 +2538,65 @@ func _show_multiplayer_dialog_window() -> void:
 	var versus_heading := Label.new()
 	versus_heading.text = "PHYSICS VERSUS SETTINGS"
 	versus_settings.add_child(versus_heading)
-	var scale_selector := OptionButton.new()
-	scale_selector.add_item("Compact system  •  0.01×")
-	scale_selector.set_item_metadata(0, "Multiplayer 0.01x")
+	network_host_scale_selector = OptionButton.new()
+	network_host_scale_selector.add_item("Compact system  •  0.01×")
+	network_host_scale_selector.set_item_metadata(0, "Multiplayer 0.01x")
 	scale_selector.add_item("Wider system  •  0.05×")
 	scale_selector.set_item_metadata(1, "Multiplayer 0.05x")
-	scale_selector.select(0)
-	versus_settings.add_child(scale_selector)
+	network_host_scale_selector.select(0)
+	versus_settings.add_child(network_host_scale_selector)
 	var budget_row := HBoxContainer.new()
 	versus_settings.add_child(budget_row)
 	var budget_label := Label.new()
 	budget_label.text = "Build budget"
 	budget_label.custom_minimum_size.x = 120
 	budget_row.add_child(budget_label)
-	var budget_input := SpinBox.new()
-	budget_input.min_value = 1000000
-	budget_input.max_value = 2000000000
-	budget_input.step = 1000000
-	budget_input.value = network_build_budget
-	budget_input.suffix = " credits"
-	budget_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	budget_row.add_child(budget_input)
+	network_host_budget_input = SpinBox.new()
+	network_host_budget_input.min_value = 1000000
+	network_host_budget_input.max_value = 2000000000
+	network_host_budget_input.step = 1000000
+	network_host_budget_input.value = network_build_budget
+	network_host_budget_input.suffix = " credits"
+	network_host_budget_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	budget_row.add_child(network_host_budget_input)
 	var restriction_row := HBoxContainer.new()
 	versus_settings.add_child(restriction_row)
 	var stages_label := Label.new()
 	stages_label.text = "Max stages"
 	stages_label.custom_minimum_size.x = 120
 	restriction_row.add_child(stages_label)
-	var stages_input := SpinBox.new()
-	stages_input.min_value = 1
-	stages_input.max_value = 12
-	stages_input.value = network_max_stages
-	stages_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	restriction_row.add_child(stages_input)
+	network_host_stages_input = SpinBox.new()
+	network_host_stages_input.min_value = 1
+	network_host_stages_input.max_value = 12
+	network_host_stages_input.value = network_max_stages
+	network_host_stages_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	restriction_row.add_child(network_host_stages_input)
 	var mass_row := HBoxContainer.new()
 	versus_settings.add_child(mass_row)
 	var mass_label := Label.new()
 	mass_label.text = "Max mass"
 	mass_label.custom_minimum_size.x = 120
 	mass_row.add_child(mass_label)
-	var mass_input := SpinBox.new()
-	mass_input.min_value = 1000
-	mass_input.max_value = 10000000
-	mass_input.step = 1000
-	mass_input.value = network_max_mass_kg
-	mass_input.suffix = " kg"
-	mass_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mass_row.add_child(mass_input)
+	network_host_mass_input = SpinBox.new()
+	network_host_mass_input.min_value = 1000
+	network_host_mass_input.max_value = 10000000
+	network_host_mass_input.step = 1000
+	network_host_mass_input.value = network_max_mass_kg
+	network_host_mass_input.suffix = " kg"
+	network_host_mass_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mass_row.add_child(network_host_mass_input)
 	var weapons_row := HBoxContainer.new()
 	versus_settings.add_child(weapons_row)
 	var weapons_label := Label.new()
 	weapons_label.text = "Max weapons"
 	weapons_label.custom_minimum_size.x = 120
 	weapons_row.add_child(weapons_label)
-	var weapons_input := SpinBox.new()
-	weapons_input.min_value = 0
-	weapons_input.max_value = 16
-	weapons_input.value = network_max_weapons
-	weapons_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	weapons_row.add_child(weapons_input)
+	network_host_weapons_input = SpinBox.new()
+	network_host_weapons_input.min_value = 0
+	network_host_weapons_input.max_value = 16
+	network_host_weapons_input.value = network_max_weapons
+	network_host_weapons_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	weapons_row.add_child(network_host_weapons_input)
 
 	var join_transport := OptionButton.new()
 	join_transport.add_item("EOS Internet")
@@ -3096,11 +3101,11 @@ func _show_multiplayer_dialog() -> void:
 		network_host_role = str(host_role_selector.get_item_metadata(host_role_selector.selected))
 		network_guest_role = str(guest_role_selector.get_item_metadata(guest_role_selector.selected))
 		network_challenge = str(challenge_selector.get_item_metadata(challenge_selector.selected))
-		network_world_scale = str(scale_selector.get_item_metadata(scale_selector.selected))
-		network_build_budget = budget_input.value
-		network_max_stages = int(stages_input.value)
-		network_max_mass_kg = mass_input.value
-		network_max_weapons = int(weapons_input.value)
+		network_world_scale = str(network_host_scale_selector.get_item_metadata(network_host_scale_selector.selected))
+		network_build_budget = network_host_budget_input.value
+		network_max_stages = int(network_host_stages_input.value)
+		network_max_mass_kg = network_host_mass_input.value
+		network_max_weapons = int(network_host_weapons_input.value)
 		if host_slot == 0:
 			var host_mode := str(host_transport.get_item_metadata(host_transport.selected))
 			_begin_new_game_for_network(host_mode, int(port.value), str(bind_selector.get_item_metadata(bind_selector.selected)) if bind_selector.item_count > 0 else "127.0.0.1")
