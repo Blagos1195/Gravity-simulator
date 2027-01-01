@@ -1,5 +1,6 @@
 extends RefCounted
 const ContentCatalog = preload("res://scripts/content_catalog.gd")
+const RocketAssembly = preload("res://scripts/rocket_assembly.gd")
 
 const LASER := "laser"
 const GUN := "gun"
