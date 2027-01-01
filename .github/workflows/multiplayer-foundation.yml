@@ -51,3 +51,19 @@ jobs:
           run_check multiplayer_session_test
           run_check network_interpolation_test
           run_check main_runtime_smoke_test
+      - name: Run two-client LAN integration test
+        run: |
+          host_log="$RUNNER_TEMP/gravity-host.log"
+          godot --headless --path Gravity --user-data-dir "$RUNNER_TEMP/gravity-host" --script res://tests/multiplayer_session_test.gd --quit-after 3600 -- host >"$host_log" 2>&1 &
+          host_pid=$!
+          sleep 1
+          set +e
+          godot --headless --path Gravity --user-data-dir "$RUNNER_TEMP/gravity-client" --script res://tests/multiplayer_session_test.gd --quit-after 3600 -- client
+          client_status=$?
+          wait "$host_pid"
+          host_status=$?
+          set -e
+          cat "$host_log"
+          if [ "$client_status" -ne 0 ] || [ "$host_status" -ne 0 ]; then
+            exit 1
+          fi
