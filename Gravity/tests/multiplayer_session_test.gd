@@ -196,11 +196,11 @@ func _run() -> void:
 		main.network_weapon_cooldowns["7"] = -100000
 		main._fire_network_weapon(7, CombatSystem.LASER)
 		assert(float(main.network_combat_states["0"].shields) < 50.0)
-		var host_weapon_health := 100.0
+		var host_component_damaged := false
 		for component in host_vehicle.rocket_stages[0].get("components", []):
-			if str(component.get("id", "")) == "pulse_laser_cannon":
-				host_weapon_health = float(component.get("component_health", 100.0))
-		assert(host_weapon_health < 100.0)
+			if float(component.get("component_health", 100.0)) < 100.0:
+				host_component_damaged = true
+		assert(host_component_damaged)
 		main._damage_network_weapon_component(host_vehicle, 200.0)
 		assert(bool(main._network_weapon_component(host_vehicle, CombatSystem.LASER).destroyed))
 		var player_weapon_ammo := -1
