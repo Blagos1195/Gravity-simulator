@@ -1368,6 +1368,18 @@ func _damage_network_component(vehicle: SimulationView, hit: Dictionary, damage:
 		launch_stages[stage_index] = stage.duplicate(true)
 		vehicle.launch_design["stages"] = launch_stages
 	if bool(component.get("destroyed", false)) and not was_destroyed:
+		if str(component.get("kind", "")) == "tank":
+			for tank_index in range(vehicle.resource_tanks.size()):
+				var tank: Dictionary = vehicle.resource_tanks[tank_index]
+				if str(tank.get("part_uid", "")) != str(component.get("part_uid", "")):
+					continue
+				tank["fuel_supply_enabled"] = false
+				var resources: Dictionary = tank.get("resources", {}).duplicate(true)
+				for resource_name in resources:
+					resources[resource_name] = 0.0
+				tank["resources"] = resources
+				vehicle.resource_tanks[tank_index] = tank
+			vehicle._sync_legacy_fuel_from_tanks()
 		var debris_direction := impact_velocity.normalized()
 		if debris_direction.length_squared() < 0.0001:
 			debris_direction = Vector2.RIGHT.rotated(vehicle.rotation_angle + float(component_index) * 0.73)
@@ -1588,6 +1600,18 @@ func _fire_network_weapon(sender_id: int, weapon: String) -> void:
 				laser_hit = candidate_hit
 				laser_hit_peer_id = target_peer_id
 		if laser_hit_vehicle != null:
+			var body_states := PlanetarySystem.gravity_body_states(sim.sim_time)
+			var obstruction_fraction := INF
+			for body in body_states.get("bodies", []):
+				var body_fraction := CombatSystem.segment_circle_fraction(muzzle_position, laser_end, Vector2(body.get("position", Vector2.ZERO)), float(body.get("radius", 0.0)))
+				if body_fraction >= 0.0:
+					obstruction_fraction = minf(obstruction_fraction, body_fraction)
+			for body in body_states.get("surface_bodies", []):
+				var body_fraction := CombatSystem.segment_circle_fraction(muzzle_position, laser_end, Vector2(body.get("position", Vector2.ZERO)), float(body.get("radius", 0.0)))
+				if body_fraction >= 0.0:
+					obstruction_fraction = minf(obstruction_fraction, body_fraction)
+			if obstruction_fraction < laser_fraction:
+				return
 			var target_key := str(laser_hit_peer_id)
 			var target_state: Dictionary = network_combat_states.get(target_key, CombatSystem.new_match_state())
 			var was_crashed := bool(target_state.crashed)
