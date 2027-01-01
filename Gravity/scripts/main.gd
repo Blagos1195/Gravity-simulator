@@ -946,7 +946,7 @@ func _process_next_network_peer_request() -> void:
 	if network_role != "host" or network_pending_peer_id != 0:
 		return
 	while not network_pending_peer_queue.is_empty():
-		var peer_id := network_pending_peer_queue.pop_front()
+		var peer_id: int = int(network_pending_peer_queue.pop_front())
 		if not multiplayer.get_peers().has(peer_id):
 			continue
 		network_pending_peer_id = peer_id
