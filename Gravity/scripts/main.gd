@@ -197,6 +197,7 @@ var network_combat_states: Dictionary = {}
 var network_combat_projectiles: Array[Dictionary] = []
 var network_weapon_cooldowns: Dictionary = {}
 var network_selected_weapon := CombatSystem.LASER
+var network_weapon_buttons: Dictionary = {}
 var network_host_privacy: OptionButton
 var network_join_lobby_mode: OptionButton
 var network_public_lobby_row: VBoxContainer
@@ -1467,13 +1468,50 @@ func _update_network_combat(delta: float) -> void:
 				respawn_vehicle.crashed = false
 	_broadcast_network_combat_state()
 
+func _network_weapon_ammo_snapshot() -> Dictionary:
+	var snapshot: Dictionary = {}
+	for vehicle in fleet_sims:
+		if not is_instance_valid(vehicle):
+			continue
+		var vehicle_ammo: Dictionary = {}
+		for stage in vehicle.rocket_stages:
+			for component in stage.get("components", []):
+				if str(component.get("kind", "")) == "weapon":
+					vehicle_ammo[str(component.get("part_uid", ""))] = int(component.get("ammo_remaining", component.get("ammo_capacity", 0)))
+		snapshot[str(vehicle.vehicle_name)] = vehicle_ammo
+	return snapshot
+
+func _apply_network_weapon_ammo_snapshot(snapshot: Dictionary) -> void:
+	for vehicle_name in snapshot:
+		var vehicle := _find_vehicle_by_name(str(vehicle_name))
+		if vehicle == null:
+			continue
+		var vehicle_ammo: Variant = snapshot[vehicle_name]
+		if not vehicle_ammo is Dictionary:
+			continue
+		for stage_index in range(vehicle.rocket_stages.size()):
+			var stage: Dictionary = vehicle.rocket_stages[stage_index].duplicate(true)
+			var components: Array = stage.get("components", []).duplicate(true)
+			var changed := false
+			for component_index in range(components.size()):
+				var component: Dictionary = components[component_index]
+				var part_uid := str(component.get("part_uid", ""))
+				if str(component.get("kind", "")) == "weapon" and vehicle_ammo.has(part_uid):
+					component["ammo_remaining"] = maxi(0, int(vehicle_ammo[part_uid]))
+					components[component_index] = component
+					changed = true
+			if changed:
+				stage["components"] = components
+				vehicle.rocket_stages[stage_index] = stage
+	_refresh_network_weapon_hud()
+
 func _broadcast_network_combat_state() -> void:
 	if network_role != "host":
 		return
 	var projectiles: Array[Dictionary] = []
 	for projectile in network_combat_projectiles:
 		projectiles.append(projectile)
-	var payload := {"states": network_combat_states, "projectiles": projectiles}
+	var payload := {"states": network_combat_states, "projectiles": projectiles, "weapon_ammo": _network_weapon_ammo_snapshot()}
 	for peer_id in multiplayer.get_peers():
 		rpc_id(peer_id, "_receive_network_combat_state", payload)
 
@@ -1487,6 +1525,9 @@ func _receive_network_combat_state(payload: Dictionary) -> void:
 	var projectiles: Variant = payload.get("projectiles", null)
 	if projectiles is Array:
 		network_combat_projectiles = projectiles
+	var weapon_ammo: Variant = payload.get("weapon_ammo", null)
+	if weapon_ammo is Dictionary:
+		_apply_network_weapon_ammo_snapshot(weapon_ammo)
 
 func _reject_network_peer(peer_id: int) -> void:
 	if network_role != "host":
@@ -5655,6 +5696,7 @@ func _switch_vehicle(index: int) -> void:
 	_refresh_vehicle_selector()
 	_refresh_telescope_control()
 	_refresh_stage_manager()
+	_refresh_network_weapon_hud()
 	if status_label:
 		if _is_docked_child(sim.vehicle_name):
 			for link in docking_links:
@@ -5662,6 +5704,22 @@ func _switch_vehicle(index: int) -> void:
 					status_label.text = "%s  •  DOCKED TO %s" % [sim.vehicle_name.to_upper(), str(link.get("parent_name", "")).to_upper()]
 					return
 		status_label.text = "%s  •  %s" % [sim.vehicle_name.to_upper(), sim.status_message]
+
+func _refresh_network_weapon_hud() -> void:
+	if network_weapon_buttons.is_empty():
+		return
+	for weapon_key in network_weapon_buttons:
+		var button: Button = network_weapon_buttons[weapon_key]
+		if not is_instance_valid(button):
+			continue
+		var weapon_def: Dictionary = CombatSystem.weapon_definition(str(weapon_key))
+		var weapon_location := _network_weapon_component(sim, str(weapon_key)) if is_instance_valid(sim) else {}
+		if weapon_location.is_empty():
+			button.disabled = true
+			button.text = "%s  •  NOT INSTALLED" % str(weapon_def.get("label", weapon_key))
+		else:
+			button.disabled = false
+			button.text = "%s  •  %d" % [str(weapon_def.get("label", weapon_key)), int(weapon_location.get("ammo_remaining", 0))]
 
 func _refresh_telescope_control() -> void:
 	if not is_instance_valid(telescope_button) or not is_instance_valid(sim):
@@ -6839,11 +6897,13 @@ func _build_flight_hud() -> void:
 	if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS:
 		var weapon_row := HBoxContainer.new()
 		info.add_child(weapon_row)
+		network_weapon_buttons.clear()
 		for weapon in [CombatSystem.LASER, CombatSystem.GUN, CombatSystem.MISSILE]:
 			var selected_weapon: String = str(weapon)
 			var weapon_button := Button.new()
 			var weapon_def: Dictionary = CombatSystem.weapon_definition(selected_weapon)
 			weapon_button.text = str(weapon_def.label)
+			network_weapon_buttons[selected_weapon] = weapon_button
 			weapon_button.pressed.connect(func():
 				network_selected_weapon = selected_weapon
 				if network_role == "client":
