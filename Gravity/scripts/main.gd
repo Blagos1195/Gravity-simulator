@@ -104,6 +104,10 @@ var network_control_window_start_msec := 0
 var network_control_request_count := 0
 var network_rotation_controls: Dictionary = {}
 var network_peer_accounts: Dictionary = {}
+var network_peer_vehicle_names: Dictionary = {}
+var network_control_windows: Dictionary = {}
+var network_control_counts: Dictionary = {}
+var network_peer_rotation_controls: Dictionary = {}
 var realism := "Realistic"
 var world_scale := "Compressed"
 var game_mode := "Sandbox"
@@ -382,7 +386,7 @@ func _start_lan_host(port: int, bind_address: String = "127.0.0.1") -> bool:
 		_start_flight(false)
 	var peer := ENetMultiplayerPeer.new()
 	peer.set_bind_ip(bind_address)
-	var error := peer.create_server(port, 1)
+	var error := peer.create_server(port, EOS_MULTIPLAYER_MAX_PLAYERS - 1)
 	if error != OK:
 		_set_network_status("COULD NOT HOST ON PORT %d  •  %s" % [port, error_string(error)])
 		return false
@@ -436,6 +440,10 @@ func _prepare_network_session(role: String, transport: String) -> void:
 	network_payload_receivers.clear()
 	network_payload_receive_bytes = 0
 	network_peer_accounts.clear()
+	network_peer_vehicle_names.clear()
+	network_control_windows.clear()
+	network_control_counts.clear()
+	network_peer_rotation_controls.clear()
 	network_payload_receivers.clear()
 	network_payload_receive_bytes = 0
 	network_state_sequence = 0
@@ -932,7 +940,7 @@ func _on_network_peer_connected(peer_id: int) -> void:
 		if network_pending_peer_id != 0:
 			_reject_network_peer(peer_id)
 			return
-		if network_authorized_peer_ids.size() >= EOS_MULTIPLAYER_MAX_PLAYERS:
+		if network_authorized_peer_ids.size() >= EOS_MULTIPLAYER_MAX_PLAYERS - 1:
 			_reject_network_peer(peer_id)
 			return
 		network_pending_peer_id = peer_id
@@ -982,7 +990,7 @@ func _network_peer_has_private_source(peer_id: int) -> bool:
 	return packet_peer != null and _is_private_multiplayer_address(packet_peer.get_remote_address())
 
 func _prompt_network_peer_approval(peer_id: int) -> void:
-	if network_role != "host" or network_authorized_peer_ids.size() >= EOS_MULTIPLAYER_MAX_PLAYERS:
+	if network_role != "host" or network_authorized_peer_ids.size() >= EOS_MULTIPLAYER_MAX_PLAYERS - 1:
 		_reject_network_peer(peer_id)
 		return
 	_clear_network_approval_timer()
@@ -1278,6 +1286,7 @@ func _reject_network_peer(peer_id: int) -> void:
 	if network_role != "host":
 		return
 	network_authorized_peer_ids.erase(peer_id)
+	_remove_network_player_vehicle(peer_id)
 	if peer_id == network_pending_peer_id:
 		network_pending_peer_id = 0
 		network_peer_accounts.erase(peer_id)
@@ -1306,6 +1315,10 @@ func _clear_network_approval_dialog() -> void:
 func _on_network_peer_disconnected(peer_id: int) -> void:
 	network_peer_accounts.erase(peer_id)
 	network_authorized_peer_ids.erase(peer_id)
+	_remove_network_player_vehicle(peer_id)
+	network_control_windows.erase(peer_id)
+	network_control_counts.erase(peer_id)
+	network_peer_rotation_controls.erase(peer_id)
 	if peer_id == network_pending_peer_id:
 		network_pending_peer_id = 0
 		_clear_network_approval_timer()
