@@ -2269,6 +2269,10 @@ func _network_submit_vehicle_design(design: Dictionary) -> void:
 		if not incoming_components is Array or incoming_components.size() > 64:
 			rpc_id(sender_id, "_receive_network_design_result", false, "Invalid spacecraft component layout.")
 			return
+		for incoming_component in incoming_components:
+			if not incoming_component is Dictionary:
+				rpc_id(sender_id, "_receive_network_design_result", false, "Invalid spacecraft component data.")
+				return
 	var errors := RocketDesign.multiplayer_validation_errors(design, network_build_budget, network_max_stages, network_max_mass_kg, network_max_weapons)
 	if not errors.is_empty():
 		rpc_id(sender_id, "_receive_network_design_result", false, str(errors[0]))
