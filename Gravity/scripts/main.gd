@@ -1137,6 +1137,120 @@ func _initialize_network_combat() -> void:
 	network_combat_projectiles.clear()
 	network_combat_states["0"] = CombatSystem.new_match_state()
 
+func _network_requires_player_vehicles() -> bool:
+	return network_game_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.ASYMMETRIC]
+
+func _network_vehicle_for_peer(peer_id: int) -> SimulationView:
+	if peer_id == 0:
+		return sim as SimulationView if is_instance_valid(sim) else null
+	if network_peer_vehicle_names.has(peer_id):
+		return _find_vehicle_by_name(str(network_peer_vehicle_names[peer_id]))
+	return sim as SimulationView if is_instance_valid(sim) else null
+
+func _network_peer_id_for_vehicle(vehicle: SimulationView) -> int:
+	if vehicle == sim:
+		return 0
+	for peer_id in network_peer_vehicle_names:
+		if str(network_peer_vehicle_names[peer_id]) == str(vehicle.vehicle_name):
+			return int(peer_id)
+	return -1
+
+func _place_network_vehicle_in_orbit(vehicle: SimulationView, phase_rad: float) -> bool:
+	if vehicle == null or not is_instance_valid(vehicle):
+		return false
+	var body_name := str(vehicle.landed_body_name) if not str(vehicle.landed_body_name).is_empty() else "Earth"
+	var body := ScenarioLab.body_state(body_name, vehicle.sim_time)
+	if body.is_empty():
+		body = ScenarioLab.body_state("Earth", vehicle.sim_time)
+	if body.is_empty():
+		return false
+	var orbit_radius := float(body.get("radius", 0.0)) + 200000.0
+	var body_mass := float(body.get("mass", 0.0))
+	if orbit_radius <= 0.0 or body_mass <= 0.0:
+		return false
+	var radial := Vector2.RIGHT.rotated(phase_rad)
+	var tangential := Vector2(-radial.y, radial.x)
+	var speed := FlightComputer.circular_orbit_speed(orbit_radius, FlightComputer.G * body_mass)
+	vehicle._set_rocket_position_relative_to_body(body, radial * orbit_radius)
+	vehicle.velocity = Vector2(body.get("velocity", Vector2.ZERO)) + tangential * speed
+	vehicle.rotation_angle = (tangential * speed).angle() - Vector2.UP.angle()
+	vehicle.angular_velocity = 0.0
+	vehicle.landed = false
+	vehicle.crashed = false
+	vehicle.thrust_key_down = false
+	vehicle.throttle = 0.0
+	vehicle.autopilot_enabled = false
+	vehicle.guidance_enabled = false
+	vehicle.status_message = "MULTIPLAYER ORBIT  •  200 KM"
+	return true
+
+func _spawn_network_player_vehicle(peer_id: int) -> bool:
+	if not _network_requires_player_vehicles():
+		return true
+	if not is_instance_valid(sim) or network_peer_vehicle_names.has(peer_id):
+		return network_peer_vehicle_names.has(peer_id)
+	var player_index := network_peer_vehicle_names.size() + 1
+	var account: Dictionary = network_peer_accounts.get(peer_id, {})
+	var player_name := str(account.get("username", "Player %d" % player_index)).strip_edges()
+	if player_name.is_empty():
+		player_name = "Player %d" % player_index
+	var vehicle_name := player_name
+	var suffix := 2
+	while _find_vehicle_by_name(vehicle_name) != null:
+		vehicle_name = "%s %d" % [player_name, suffix]
+		suffix += 1
+	var vehicle := _create_vehicle(RocketDesign.create_default(), vehicle_name)
+	if vehicle == null:
+		return false
+	vehicle.sim_time = sim.sim_time
+	vehicle.launch_time = sim.launch_time
+	vehicle.time_warp = sim.time_warp
+	if not _place_network_vehicle_in_orbit(vehicle, float(player_index) * 0.02):
+		vehicle.queue_free()
+		return false
+	fleet_sims.append(vehicle)
+	network_peer_vehicle_names[peer_id] = vehicle_name
+	network_combat_states[str(peer_id)] = CombatSystem.new_match_state()
+	_refresh_vehicle_selector()
+	_refresh_network_fleet_visuals()
+	network_roster_signature = _network_roster_signature()
+	return true
+
+func _remove_network_player_vehicle(peer_id: int) -> void:
+	var vehicle_name := str(network_peer_vehicle_names.get(peer_id, ""))
+	if vehicle_name.is_empty():
+		network_combat_states.erase(str(peer_id))
+		return
+	var vehicle := _find_vehicle_by_name(vehicle_name)
+	if vehicle != null and vehicle != sim:
+		var index := fleet_sims.find(vehicle)
+		if index >= 0:
+			fleet_sims.remove_at(index)
+		vehicle.queue_free()
+		if active_vehicle_index >= fleet_sims.size():
+			active_vehicle_index = maxi(0, fleet_sims.size() - 1)
+		if not fleet_sims.is_empty() and (not is_instance_valid(sim) or not fleet_sims.has(sim)):
+			_switch_vehicle(active_vehicle_index)
+	network_peer_vehicle_names.erase(peer_id)
+	network_combat_states.erase(str(peer_id))
+	_refresh_vehicle_selector()
+	_refresh_network_fleet_visuals()
+	network_roster_signature = _network_roster_signature()
+
+func _execute_network_vehicle_staging_stage(vehicle: SimulationView) -> void:
+	if vehicle == null or not is_instance_valid(vehicle):
+		return
+	var stage_index_value := int(vehicle.action_stage_index)
+	if stage_index_value < 0 or stage_index_value >= vehicle.staging_plan.size():
+		return
+	var stage: Dictionary = vehicle.staging_plan[stage_index_value]
+	var actions: Array = stage.get("actions", []).duplicate(true)
+	vehicle.execute_staging_actions(actions)
+	vehicle.staging_plan = StagingSystem.mark_stage_completed(vehicle.staging_plan, stage_index_value)
+	if stage_index_value + 1 < vehicle.staging_plan.size():
+		vehicle.action_stage_index += 1
+	vehicle.staging_changed.emit()
+
 func _fire_network_weapon(sender_id: int, weapon: String) -> void:
 	if network_role != "host" or not is_instance_valid(sim):
 		return
