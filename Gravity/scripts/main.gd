@@ -1160,11 +1160,11 @@ func _network_requires_player_vehicles() -> bool:
 	return network_game_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.ASYMMETRIC]
 
 func _network_vehicle_for_peer(peer_id: int) -> SimulationView:
-	if peer_id == 0:
-		return sim as SimulationView if is_instance_valid(sim) else null
-	if network_peer_vehicle_names.has(peer_id):
-		return _find_vehicle_by_name(str(network_peer_vehicle_names[peer_id]))
-	return sim as SimulationView if is_instance_valid(sim) else null
+	if peer_id == 0 or not network_peer_vehicle_names.has(peer_id):
+		if not is_instance_valid(sim):
+			return null
+		return sim as SimulationView
+	return _find_vehicle_by_name(str(network_peer_vehicle_names[peer_id]))
 
 func _network_peer_id_for_vehicle(vehicle: SimulationView) -> int:
 	if vehicle == sim:
@@ -1243,11 +1243,14 @@ func _remove_network_player_vehicle(peer_id: int) -> void:
 	var vehicle := _find_vehicle_by_name(vehicle_name)
 	if vehicle != null and vehicle != sim:
 		var index := fleet_sims.find(vehicle)
+		var was_active := vehicle == sim
 		if index >= 0:
 			fleet_sims.remove_at(index)
+			if index < active_vehicle_index:
+				active_vehicle_index -= 1
+			elif was_active:
+				active_vehicle_index = maxi(0, mini(active_vehicle_index, fleet_sims.size() - 1))
 		vehicle.queue_free()
-		if active_vehicle_index >= fleet_sims.size():
-			active_vehicle_index = maxi(0, fleet_sims.size() - 1)
 		if not fleet_sims.is_empty() and (not is_instance_valid(sim) or not fleet_sims.has(sim)):
 			_switch_vehicle(active_vehicle_index)
 	network_peer_vehicle_names.erase(peer_id)
