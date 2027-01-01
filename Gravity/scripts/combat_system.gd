@@ -53,6 +53,27 @@ static func weapon_definition(weapon: String) -> Dictionary:
 	var definitions := weapon_definitions()
 	return definitions.get(weapon, definitions[LASER])
 
+
+static func segment_circle_fraction(start: Vector2, finish: Vector2, center: Vector2, radius: float) -> float:
+	var segment := finish - start
+	var radius_squared := maxf(0.0, radius) * maxf(0.0, radius)
+	var length_squared := segment.length_squared()
+	if length_squared <= 0.000001:
+		return 0.0 if start.distance_squared_to(center) <= radius_squared else -1.0
+	var fraction := clampf((center - start).dot(segment) / length_squared, 0.0, 1.0)
+	var closest := start + segment * fraction
+	return fraction if closest.distance_squared_to(center) <= radius_squared else -1.0
+
+static func vehicle_collision_radius(stages: Array, stage_index: int) -> float:
+	var total_length := 0.0
+	var core_radius := 0.0
+	for index in range(maxi(0, stage_index), stages.size()):
+		var geometry := RocketAssembly.stage_geometry(stages[index])
+		total_length += float(geometry.get("length", 1.0))
+		for component in geometry.get("stage", {}).get("components", []):
+			core_radius = maxf(core_radius, float(component.get("collision_radius_m", 0.5)))
+	return maxf(core_radius, total_length * 0.18)
+
 static func new_match_state() -> Dictionary:
 	return {
 		"hull": 100.0,
