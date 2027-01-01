@@ -5,6 +5,7 @@ const MultiplayerGameModes = preload("res://scripts/multiplayer_game_modes.gd")
 const CombatSystem = preload("res://scripts/combat_system.gd")
 const RocketAssembly = preload("res://scripts/rocket_assembly.gd")
 const RocketDesign = preload("res://scripts/rocket_design.gd")
+const PlanetarySystem = preload("res://scripts/planetary_system.gd")
 const TEST_PORT := 24567
 
 class MockEOSPlatform extends Node:
