@@ -2026,8 +2026,9 @@ func _receive_network_state(states: Array, host_active_vehicle: String, sequence
 		vehicle.status_message = str(state.get("status_message", vehicle.status_message))
 		vehicle.queue_redraw()
 	var active_index := -1
+	var preferred_vehicle_name := network_local_vehicle_name if not network_local_vehicle_name.is_empty() else host_active_vehicle
 	for index in range(fleet_sims.size()):
-		if str(fleet_sims[index].vehicle_name) == host_active_vehicle:
+		if str(fleet_sims[index].vehicle_name) == preferred_vehicle_name:
 			active_index = index
 			break
 	if active_index >= 0 and active_index != active_vehicle_index:
