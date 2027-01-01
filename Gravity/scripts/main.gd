@@ -105,6 +105,7 @@ var network_control_request_count := 0
 var network_rotation_controls: Dictionary = {}
 var network_peer_accounts: Dictionary = {}
 var network_peer_vehicle_names: Dictionary = {}
+var network_local_vehicle_name := ""
 var network_control_windows: Dictionary = {}
 var network_control_counts: Dictionary = {}
 var network_peer_rotation_controls: Dictionary = {}
@@ -1050,7 +1051,8 @@ func _send_network_match_config(peer_id: int) -> void:
 		"mode": network_game_mode,
 		"host_role": network_host_role,
 		"guest_role": network_guest_role,
-		"challenge": network_challenge
+		"challenge": network_challenge,
+		"vehicle_name": str(network_peer_vehicle_names.get(peer_id, ""))
 	})
 
 @rpc("authority", "call_remote", "reliable")
@@ -1061,6 +1063,7 @@ func _receive_network_match_config(config: Dictionary) -> void:
 	network_host_role = str(config.get("host_role", "pilot"))
 	network_guest_role = str(config.get("guest_role", "engineer"))
 	network_challenge = str(config.get("challenge", "earth_orbit"))
+	network_local_vehicle_name = str(config.get("vehicle_name", ""))
 	if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS:
 		world_scale = "Compressed"
 		infinite_weightless_fuel = true
@@ -1074,6 +1077,11 @@ func _receive_network_match_config(config: Dictionary) -> void:
 		network_challenge
 	)
 	network_match_started_msec = Time.get_ticks_msec()
+	if not network_local_vehicle_name.is_empty():
+		for vehicle_index in range(fleet_sims.size()):
+			if str(fleet_sims[vehicle_index].vehicle_name) == network_local_vehicle_name:
+				_switch_vehicle(vehicle_index)
+				break
 	_refresh_network_match_label()
 
 func _update_network_gameification() -> void:
@@ -1888,12 +1896,15 @@ func _network_request_control(action: String, pressed: bool) -> void:
 	if not multiplayer.get_peers().has(sender_id):
 		return
 	var now_msec := Time.get_ticks_msec()
-	if now_msec - network_control_window_start_msec >= 1000:
-		network_control_window_start_msec = now_msec
-		network_control_request_count = 0
-	if network_control_request_count >= NETWORK_MAX_CONTROL_REQUESTS_PER_SECOND:
+	var window_start := int(network_control_windows.get(sender_id, 0))
+	var request_count := int(network_control_counts.get(sender_id, 0))
+	if now_msec - window_start >= 1000:
+		window_start = now_msec
+		request_count = 0
+	if request_count >= NETWORK_MAX_CONTROL_REQUESTS_PER_SECOND:
 		return
-	network_control_request_count += 1
+	network_control_windows[sender_id] = window_start
+	network_control_counts[sender_id] = request_count + 1
 	if not ["engine_toggle", "engine_cutoff", "stage_next", "stage_separation", "guidance_toggle", "rotate_left", "rotate_right", "fire_laser", "fire_gun", "fire_missile"].has(action):
 		return
 	match network_guest_role:
@@ -1909,13 +1920,17 @@ func _network_request_control(action: String, pressed: bool) -> void:
 		"mission_control":
 			if action not in ["guidance_toggle", "stage_next", "engine_cutoff"]:
 				return
-	network_match.guest_score = float(network_match.get("guest_score", 0.0)) + 1.0
-	if not is_instance_valid(sim):
+	var controlled_vehicle := _network_vehicle_for_peer(sender_id)
+	if controlled_vehicle == null or not is_instance_valid(controlled_vehicle):
 		return
+	network_match.guest_score = float(network_match.get("guest_score", 0.0)) + 1.0
 	if action in ["rotate_left", "rotate_right"]:
-		network_rotation_controls[action] = pressed
-		sim.remote_rotation_input = float(bool(network_rotation_controls.get("rotate_right", false))) - float(bool(network_rotation_controls.get("rotate_left", false)))
-	elif not pressed:
+		var peer_controls: Dictionary = network_peer_rotation_controls.get(sender_id, {"rotate_left": false, "rotate_right": false})
+		peer_controls[action] = pressed
+		network_peer_rotation_controls[sender_id] = peer_controls
+		_update_network_rotation_inputs()
+		return
+	if not pressed:
 		return
 	match action:
 		"fire_laser":
@@ -1925,23 +1940,41 @@ func _network_request_control(action: String, pressed: bool) -> void:
 		"fire_missile":
 			_fire_network_weapon(sender_id, CombatSystem.MISSILE)
 		"engine_toggle":
-			if sim.autopilot_enabled:
-				sim.autopilot_enabled = false
-				sim.guidance_enabled = false
-			sim.thrust_key_down = true if sim.landed else not sim.thrust_key_down
+			if controlled_vehicle.autopilot_enabled:
+				controlled_vehicle.autopilot_enabled = false
+				controlled_vehicle.guidance_enabled = false
+			controlled_vehicle.thrust_key_down = true if controlled_vehicle.landed else not controlled_vehicle.thrust_key_down
 		"engine_cutoff":
-			sim.autopilot_enabled = false
-			sim.guidance_enabled = false
-			sim.thrust_key_down = false
+			controlled_vehicle.autopilot_enabled = false
+			controlled_vehicle.guidance_enabled = false
+			controlled_vehicle.thrust_key_down = false
 		"stage_next":
-			_execute_fleet_staging_stage()
+			if _network_requires_player_vehicles():
+				_execute_network_vehicle_staging_stage(controlled_vehicle)
+			else:
+				_execute_fleet_staging_stage()
 		"stage_separation":
-			sim._separate_stage()
+			controlled_vehicle._separate_stage()
 		"guidance_toggle":
-			sim.guidance_enabled = not sim.guidance_enabled
-			if not sim.guidance_enabled:
-				sim.autopilot_enabled = false
-				sim.thrust_key_down = false
+			controlled_vehicle.guidance_enabled = not controlled_vehicle.guidance_enabled
+			if not controlled_vehicle.guidance_enabled:
+				controlled_vehicle.autopilot_enabled = false
+				controlled_vehicle.thrust_key_down = false
+
+func _update_network_rotation_inputs() -> void:
+	var shared_rotation := 0.0
+	for peer_id in network_peer_rotation_controls:
+		var controls: Dictionary = network_peer_rotation_controls[peer_id]
+		var rotation_input := float(bool(controls.get("rotate_right", false))) - float(bool(controls.get("rotate_left", false)))
+		var vehicle := _network_vehicle_for_peer(int(peer_id))
+		if vehicle == null:
+			continue
+		if vehicle == sim:
+			shared_rotation += rotation_input
+		else:
+			vehicle.remote_rotation_input = rotation_input
+	if is_instance_valid(sim):
+		sim.remote_rotation_input = clampf(shared_rotation, -1.0, 1.0)
 
 func _broadcast_network_state() -> void:
 	if network_role != "host" or network_authorized_peer_ids.is_empty() or fleet_sims.is_empty():
