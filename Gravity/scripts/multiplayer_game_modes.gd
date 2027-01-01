@@ -9,8 +9,8 @@ static func mode_options() -> Array[Dictionary]:
 	return [
 		{"id": COOP_CAMPAIGN, "label": "Co-op campaign", "description": "Shared campaign, shared progress, crew roles."},
 		{"id": CHALLENGE_COOP, "label": "Co-op challenge", "description": "Complete one timed orbital or docking objective together."},
-		{"id": PHYSICS_VERSUS, "label": "Physics versus", "description": "Compare fuel, time and landing accuracy on one valid physics flight."},
-		{"id": ASYMMETRIC, "label": "Asymmetric", "description": "Host pursues the mission while the guest defends or disrupts."}
+		{"id": PHYSICS_VERSUS, "label": "Physics versus", "description": "Independent spacecraft compete with mounted weapons and real flight physics."},
+		{"id": ASYMMETRIC, "label": "Asymmetric", "description": "The host completes a mission while guests defend their own spacecraft and try to stop them."}
 	]
 
 static func role_options() -> Array[Dictionary]:
@@ -40,6 +40,7 @@ static func new_match(mode: String = COOP_CAMPAIGN, host_role: String = "pilot",
 		"completed": false,
 		"host_score": 0.0,
 		"guest_score": 0.0,
+		"score_limit": 5,
 		"host_fuel_used": 0.0,
 		"objective": "Share the campaign and complete its contracts.",
 		"medals": []
@@ -69,10 +70,12 @@ static func update_objective(match_state: Dictionary, sim: Variant, seconds_elap
 	var challenge := challenge_by_id(str(match_state.challenge))
 	match_state.objective = str(challenge.description) if mode != COOP_CAMPAIGN else "Complete contracts and keep the shared campaign flying."
 	if mode == ASYMMETRIC:
-		match_state.objective = "Host completes the mission. Guest coordinates, assists, and adds mission-control pressure."
+		match_state.objective = "Host must establish the target orbit. Guests get three host-craft eliminations to stop them."
 	elif mode == PHYSICS_VERSUS:
-		match_state.objective = "Physics versus: fastest stable orbit or lowest propellant use wins."
+		match_state.objective = "Independent spacecraft: first to five eliminations wins, or highest score after ten minutes."
 
+	if mode == PHYSICS_VERSUS:
+		return match_state
 	if sim == null:
 		return match_state
 	var stable_orbit := false
