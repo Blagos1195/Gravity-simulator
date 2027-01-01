@@ -1371,7 +1371,6 @@ func _spawn_network_player_vehicle(peer_id: int) -> bool:
 	network_combat_states[str(peer_id)] = CombatSystem.new_match_state()
 	_refresh_vehicle_selector()
 	_refresh_network_fleet_visuals()
-	network_roster_signature = _network_roster_signature()
 	return true
 
 func _remove_network_player_vehicle(peer_id: int) -> void:
@@ -1398,7 +1397,6 @@ func _remove_network_player_vehicle(peer_id: int) -> void:
 	network_combat_states.erase(str(peer_id))
 	_refresh_vehicle_selector()
 	_refresh_network_fleet_visuals()
-	network_roster_signature = _network_roster_signature()
 
 func _execute_network_vehicle_staging_stage(vehicle: SimulationView) -> void:
 	if vehicle == null or not is_instance_valid(vehicle):
