@@ -111,6 +111,10 @@ static func set_world_scale(scale_name: String) -> void:
 	match scale_name:
 		"Compressed":
 			WORLD_DISTANCE_SCALE = 0.10
+		"Multiplayer 0.01x":
+			WORLD_DISTANCE_SCALE = 0.01
+		"Multiplayer 0.05x":
+			WORLD_DISTANCE_SCALE = 0.05
 		"Balanced":
 			WORLD_DISTANCE_SCALE = 0.35
 		"Realistic distances":
