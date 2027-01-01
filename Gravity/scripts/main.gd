@@ -190,6 +190,13 @@ var network_game_mode := MultiplayerGameModes.COOP_CAMPAIGN
 var network_host_role := "pilot"
 var network_guest_role := "pilot"
 var network_challenge := "earth_orbit"
+var network_build_budget := 250000000.0
+var network_max_stages := 6
+var network_max_mass_kg := 250000.0
+var network_max_weapons := 4
+var network_world_scale := "Multiplayer 0.01x"
+var network_vehicle_builder: RocketBuilder
+var network_vehicle_builder_window: Window
 var network_match: Dictionary = MultiplayerGameModes.new_match()
 var network_match_started_msec := 0
 var network_match_last_sync_msec := 0
@@ -263,11 +270,17 @@ func _input(event: InputEvent) -> void:
 	if network_role == "client" and mode == "flight" and event is InputEventKey and not event.echo:
 		if is_instance_valid(sim) and sim._flight_input_blocked_by_gui():
 			return
+		if event.is_action_pressed("pause_game"):
+			get_viewport().set_input_as_handled()
+			return
 		var network_action := _network_action_for_key(event)
 		if not network_action.is_empty():
 			rpc_id(1, "_network_request_control", network_action, event.pressed)
 			get_viewport().set_input_as_handled()
 			return
+	if network_role == "host" and network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS and mode == "flight" and event is InputEventKey and event.pressed and event.is_action_pressed("pause_game"):
+		get_viewport().set_input_as_handled()
+		return
 	if network_role == "host" and mode == "flight" and event is InputEventKey and event.pressed:
 		match event.keycode:
 			KEY_F1:
@@ -437,11 +450,11 @@ func _prepare_network_session(role: String, transport: String) -> void:
 	)
 	network_match_started_msec = Time.get_ticks_msec()
 	if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS:
-		world_scale = "Compressed"
-		infinite_weightless_fuel = true
-		realism = "Arcade"
-		PlanetarySystem.set_world_scale("Compressed")
-		FlightComputer.set_world_scale("Compressed")
+		world_scale = network_world_scale
+		infinite_weightless_fuel = false
+		realism = "Realistic"
+		PlanetarySystem.set_world_scale(network_world_scale)
+		FlightComputer.set_world_scale(network_world_scale)
 	if role == "host" and network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS and is_instance_valid(sim):
 		if not _place_network_vehicle_in_orbit(sim, 0.0):
 			_set_network_status("COULD NOT PREPARE THE MULTIPLAYER STARTING ORBIT.")
@@ -1092,7 +1105,12 @@ func _send_network_match_config(peer_id: int) -> void:
 		"host_role": network_host_role,
 		"guest_role": network_guest_role,
 		"challenge": network_challenge,
-		"vehicle_name": str(network_peer_vehicle_names.get(peer_id, ""))
+		"vehicle_name": str(network_peer_vehicle_names.get(peer_id, "")),
+		"world_scale": network_world_scale,
+		"build_budget": network_build_budget,
+		"max_stages": network_max_stages,
+		"max_mass_kg": network_max_mass_kg,
+		"max_weapons": network_max_weapons
 	})
 
 @rpc("authority", "call_remote", "reliable")
@@ -1106,11 +1124,18 @@ func _receive_network_match_config(config: Dictionary) -> void:
 	network_challenge = str(config.get("challenge", "earth_orbit"))
 	network_local_vehicle_name = str(config.get("vehicle_name", ""))
 	if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS:
-		world_scale = "Compressed"
-		infinite_weightless_fuel = true
-		realism = "Arcade"
-		PlanetarySystem.set_world_scale("Compressed")
-		FlightComputer.set_world_scale("Compressed")
+		network_world_scale = str(config.get("world_scale", "Multiplayer 0.01x"))
+		if not ["Multiplayer 0.01x", "Multiplayer 0.05x"].has(network_world_scale):
+			network_world_scale = "Multiplayer 0.01x"
+		network_build_budget = clampf(float(config.get("build_budget", 250000000.0)), 1000000.0, 2000000000.0)
+		network_max_stages = clampi(int(config.get("max_stages", 6)), 1, 12)
+		network_max_mass_kg = clampf(float(config.get("max_mass_kg", 250000.0)), 1000.0, 10000000.0)
+		network_max_weapons = clampi(int(config.get("max_weapons", 4)), 0, 16)
+		world_scale = network_world_scale
+		infinite_weightless_fuel = false
+		realism = "Realistic"
+		PlanetarySystem.set_world_scale(network_world_scale)
+		FlightComputer.set_world_scale(network_world_scale)
 	network_match = MultiplayerGameModes.new_match(
 		network_game_mode,
 		network_host_role,
@@ -1126,6 +1151,8 @@ func _receive_network_match_config(config: Dictionary) -> void:
 				_switch_vehicle(vehicle_index)
 				break
 	_refresh_network_match_label()
+	if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS and network_role == "client":
+		_show_network_vehicle_builder()
 
 func _update_network_gameification() -> void:
 	if not is_instance_valid(sim) or network_role.is_empty():
@@ -1366,9 +1393,7 @@ func _spawn_network_player_vehicle(peer_id: int) -> bool:
 	while _find_vehicle_by_name(vehicle_name) != null:
 		vehicle_name = "%s %d" % [player_name, suffix]
 		suffix += 1
-	var player_design: Dictionary = sim.launch_design.duplicate(true)
-	if player_design.is_empty():
-		player_design = RocketDesign.create_default()
+	var player_design: Dictionary = RocketDesign.create_default()
 	player_design["name"] = vehicle_name
 	var vehicle := _create_vehicle(player_design, vehicle_name)
 	if vehicle == null:
@@ -2190,6 +2215,94 @@ func _network_request_control(action: String, pressed: bool) -> void:
 				controlled_vehicle.autopilot_enabled = false
 				controlled_vehicle.thrust_key_down = false
 
+@rpc("any_peer", "call_remote", "reliable")
+func _network_submit_vehicle_design(design: Dictionary) -> void:
+	var sender_id := multiplayer.get_remote_sender_id()
+	if network_role != "host" or sender_id == 0 or not network_authorized_peer_ids.has(sender_id):
+		return
+	if not _network_requires_player_vehicles() or not network_peer_vehicle_names.has(sender_id):
+		return
+	var errors := RocketDesign.multiplayer_validation_errors(design, network_build_budget, network_max_stages, network_max_mass_kg, network_max_weapons)
+	if not errors.is_empty():
+		rpc_id(sender_id, "_receive_network_design_result", false, str(errors[0]))
+		return
+	var old_vehicle := _network_vehicle_for_peer(sender_id)
+	if old_vehicle == null:
+		rpc_id(sender_id, "_receive_network_design_result", false, "Your spacecraft is no longer available.")
+		return
+	var vehicle_name := str(old_vehicle.vehicle_name)
+	var replacement_design := design.duplicate(true)
+	replacement_design["name"] = vehicle_name
+	var replacement := _create_vehicle(replacement_design, vehicle_name)
+	if replacement == null:
+		rpc_id(sender_id, "_receive_network_design_result", false, "The host could not construct that spacecraft.")
+		return
+	var position_components: PackedFloat64Array = old_vehicle._get_rocket_position_components()
+	replacement._set_rocket_position_components(float(position_components[0]), float(position_components[1]))
+	replacement.velocity = old_vehicle.velocity
+	replacement.rotation_angle = old_vehicle.rotation_angle
+	replacement.angular_velocity = 0.0
+	replacement.sim_time = old_vehicle.sim_time
+	replacement.launch_time = old_vehicle.launch_time
+	replacement.time_warp = old_vehicle.time_warp
+	var old_index := fleet_sims.find(old_vehicle)
+	if old_index >= 0:
+		fleet_sims[old_index] = replacement
+	old_vehicle.queue_free()
+	network_combat_states[str(sender_id)] = CombatSystem.new_match_state()
+	_refresh_vehicle_selector()
+	_refresh_network_fleet_visuals()
+	_broadcast_network_snapshot()
+	rpc_id(sender_id, "_receive_network_design_result", true, "Design accepted. Your spacecraft is ready.")
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_network_design_result(accepted: bool, message: String) -> void:
+	if network_role != "client":
+		return
+	if is_instance_valid(status_label):
+		status_label.text = message
+	if accepted and is_instance_valid(network_vehicle_builder_window):
+		network_vehicle_builder_window.queue_free()
+		network_vehicle_builder_window = null
+		network_vehicle_builder = null
+
+func _network_build_constraints() -> Dictionary:
+	return {"budget": network_build_budget, "max_stages": network_max_stages, "max_mass_kg": network_max_mass_kg, "max_weapons": network_max_weapons}
+
+func _show_network_vehicle_builder() -> void:
+	if network_role != "client" or network_game_mode != MultiplayerGameModes.PHYSICS_VERSUS or is_instance_valid(network_vehicle_builder_window):
+		return
+	var window := Window.new()
+	window.title = "DESIGN YOUR VERSUS SPACECRAFT"
+	window.size = Vector2i(1440, 900)
+	window.min_size = Vector2i(900, 620)
+	window.transient = true
+	window.exclusive = true
+	window.close_requested.connect(func():
+		if is_instance_valid(status_label):
+			status_label.text = "Finish and submit a spacecraft design to enter the match."
+	)
+	add_child(window)
+	var builder := RocketBuilder.new()
+	builder.configure(RocketDesign.create_blank(), 0, _network_build_constraints())
+	network_vehicle_builder = builder
+	network_vehicle_builder_window = window
+	builder.design_changed.connect(func(updated_design: Dictionary): rocket_design = updated_design.duplicate(true))
+	builder.launch_requested.connect(func():
+		var errors := RocketDesign.multiplayer_validation_errors(rocket_design, network_build_budget, network_max_stages, network_max_mass_kg, network_max_weapons)
+		if errors.is_empty():
+			rpc_id(1, "_network_submit_vehicle_design", rocket_design.duplicate(true))
+		elif is_instance_valid(status_label):
+			status_label.text = str(errors[0])
+	)
+	builder.back_requested.connect(func():
+		if is_instance_valid(status_label):
+			status_label.text = "A spacecraft design is required to enter Versus."
+	)
+	builder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	window.add_child(builder)
+	window.popup_centered()
+
 func _update_network_rotation_inputs() -> void:
 	var shared_rotation := 0.0
 	for peer_id in network_peer_rotation_controls:
@@ -2414,6 +2527,71 @@ func _show_multiplayer_dialog_window() -> void:
 		challenge_selector.set_item_metadata(challenge_selector.item_count - 1, str(challenge_option.id))
 	challenge_selector.select(0)
 	host_page.add_child(challenge_selector)
+	var versus_settings := VBoxContainer.new()
+	versus_settings.add_theme_constant_override("separation", 5)
+	host_page.add_child(versus_settings)
+	var versus_heading := Label.new()
+	versus_heading.text = "PHYSICS VERSUS SETTINGS"
+	versus_settings.add_child(versus_heading)
+	var scale_selector := OptionButton.new()
+	scale_selector.add_item("Compact system  •  0.01×")
+	scale_selector.set_item_metadata(0, "Multiplayer 0.01x")
+	scale_selector.add_item("Wider system  •  0.05×")
+	scale_selector.set_item_metadata(1, "Multiplayer 0.05x")
+	scale_selector.select(0)
+	versus_settings.add_child(scale_selector)
+	var budget_row := HBoxContainer.new()
+	versus_settings.add_child(budget_row)
+	var budget_label := Label.new()
+	budget_label.text = "Build budget"
+	budget_label.custom_minimum_size.x = 120
+	budget_row.add_child(budget_label)
+	var budget_input := SpinBox.new()
+	budget_input.min_value = 1000000
+	budget_input.max_value = 2000000000
+	budget_input.step = 1000000
+	budget_input.value = network_build_budget
+	budget_input.suffix = " credits"
+	budget_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	budget_row.add_child(budget_input)
+	var restriction_row := HBoxContainer.new()
+	versus_settings.add_child(restriction_row)
+	var stages_label := Label.new()
+	stages_label.text = "Max stages"
+	stages_label.custom_minimum_size.x = 120
+	restriction_row.add_child(stages_label)
+	var stages_input := SpinBox.new()
+	stages_input.min_value = 1
+	stages_input.max_value = 12
+	stages_input.value = network_max_stages
+	stages_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	restriction_row.add_child(stages_input)
+	var mass_row := HBoxContainer.new()
+	versus_settings.add_child(mass_row)
+	var mass_label := Label.new()
+	mass_label.text = "Max mass"
+	mass_label.custom_minimum_size.x = 120
+	mass_row.add_child(mass_label)
+	var mass_input := SpinBox.new()
+	mass_input.min_value = 1000
+	mass_input.max_value = 10000000
+	mass_input.step = 1000
+	mass_input.value = network_max_mass_kg
+	mass_input.suffix = " kg"
+	mass_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mass_row.add_child(mass_input)
+	var weapons_row := HBoxContainer.new()
+	versus_settings.add_child(weapons_row)
+	var weapons_label := Label.new()
+	weapons_label.text = "Max weapons"
+	weapons_label.custom_minimum_size.x = 120
+	weapons_row.add_child(weapons_label)
+	var weapons_input := SpinBox.new()
+	weapons_input.min_value = 0
+	weapons_input.max_value = 16
+	weapons_input.value = network_max_weapons
+	weapons_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	weapons_row.add_child(weapons_input)
 
 	var join_transport := OptionButton.new()
 	join_transport.add_item("EOS Internet")
@@ -2918,6 +3096,11 @@ func _show_multiplayer_dialog() -> void:
 		network_host_role = str(host_role_selector.get_item_metadata(host_role_selector.selected))
 		network_guest_role = str(guest_role_selector.get_item_metadata(guest_role_selector.selected))
 		network_challenge = str(challenge_selector.get_item_metadata(challenge_selector.selected))
+		network_world_scale = str(scale_selector.get_item_metadata(scale_selector.selected))
+		network_build_budget = budget_input.value
+		network_max_stages = int(stages_input.value)
+		network_max_mass_kg = mass_input.value
+		network_max_weapons = int(weapons_input.value)
 		if host_slot == 0:
 			var host_mode := str(host_transport.get_item_metadata(host_transport.selected))
 			_begin_new_game_for_network(host_mode, int(port.value), str(bind_selector.get_item_metadata(bind_selector.selected)) if bind_selector.item_count > 0 else "127.0.0.1")
@@ -4089,7 +4272,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	elif event.keycode == KEY_F9:
 		_load_game()
 	elif event.is_action_pressed("pause_game"):
-		_pause_simulation()
+		if network_role.is_empty() or network_game_mode != MultiplayerGameModes.PHYSICS_VERSUS:
+			_pause_simulation()
 	elif event.keycode == KEY_J:
 		_show_time_skip_dialog()
 
@@ -7070,8 +7254,10 @@ func _build_flight_hud() -> void:
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_scroll.add_child(right)
 
+	var versus_mode := network_role != "" and network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS
 	var slot_label := Label.new()
 	slot_label.text = "SAVE SLOT"
+	slot_label.visible = not versus_mode
 	slot_label.add_theme_color_override("font_color", Color(0.45, 0.78, 1))
 	right.add_child(slot_label)
 	var slot_picker := OptionButton.new()
@@ -7079,17 +7265,20 @@ func _build_flight_hud() -> void:
 		slot_picker.add_item("SLOT %02d" % slot)
 	slot_picker.select(save_slot - 1)
 	slot_picker.item_selected.connect(func(index: int): save_slot = index + 1)
+	slot_picker.visible = not versus_mode
 	right.add_child(slot_picker)
 
 	var vehicle_label := Label.new()
 	vehicle_label.text = "ACTIVE SPACECRAFT"
 	vehicle_label.add_theme_color_override("font_color", Color(0.45, 0.78, 1))
+	vehicle_label.visible = not versus_mode
 	right.add_child(vehicle_label)
 	vehicle_selector = OptionButton.new()
 	vehicle_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vehicle_selector.item_selected.connect(_switch_vehicle)
 	right.add_child(vehicle_selector)
 	_refresh_vehicle_selector()
+	vehicle_selector.visible = not versus_mode
 	var stage_manager_heading := Label.new()
 	stage_manager_heading.text = "STAGE MANAGER"
 	stage_manager_heading.add_theme_color_override("font_color", Color(0.45, 0.78, 1))
@@ -7107,11 +7296,14 @@ func _build_flight_hud() -> void:
 					module.action_stage_index = index
 			_refresh_stage_manager()
 	)
+	stage_manager_picker.visible = not versus_mode
 	right.add_child(stage_manager_picker)
 	stage_manager_status = Label.new()
 	stage_manager_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	stage_manager_status.visible = not versus_mode
 	right.add_child(stage_manager_status)
 	var stage_manager_actions := HBoxContainer.new()
+	stage_manager_actions.visible = not versus_mode
 	right.add_child(stage_manager_actions)
 	var execute_stage_button := Button.new()
 	execute_stage_button.text = "EXECUTE"
@@ -7144,15 +7336,16 @@ func _build_flight_hud() -> void:
 	)
 	stage_manager_actions.add_child(rearm_stage_button)
 	_refresh_stage_manager()
-	_add_button(right, "TOGGLE FULL SIMULATION", _set_selected_vehicle_full_simulation)
-	_add_button(right, "BUILD / LAUNCH VEHICLE", _show_new_vehicle_dialog)
-	_add_button(right, "FLEET MANAGER", _show_fleet_management_panel)
-	_add_button(right, "DOCKING & FUEL", _show_docking_panel)
-	_add_button(right, "RENDEZVOUS / ASSEMBLY", _open_active_rendezvous_panel)
-	_add_button(right, "INDIVIDUAL TANK TRANSFER", _show_tank_transfer_panel)
+	_add_button(right, "TOGGLE FULL SIMULATION", _set_selected_vehicle_full_simulation).visible = not versus_mode
+	_add_button(right, "BUILD / LAUNCH VEHICLE", _show_new_vehicle_dialog).visible = not versus_mode
+	_add_button(right, "FLEET MANAGER", _show_fleet_management_panel).visible = not versus_mode
+	_add_button(right, "DOCKING & FUEL", _show_docking_panel).visible = not versus_mode
+	_add_button(right, "RENDEZVOUS / ASSEMBLY", _open_active_rendezvous_panel).visible = not versus_mode
+	_add_button(right, "INDIVIDUAL TANK TRANSFER", _show_tank_transfer_panel).visible = not versus_mode
 	telescope_button = Button.new()
 	telescope_button.text = "ACTIVATE TELESCOPE  [T]"
 	telescope_button.disabled = true
+	telescope_button.visible = not versus_mode
 	telescope_button.pressed.connect(func():
 		if not is_instance_valid(sim):
 			return
@@ -7169,7 +7362,7 @@ func _build_flight_hud() -> void:
 	missions_button.text = "MISSIONS / CONTRACTS"
 	missions_button.custom_minimum_size = Vector2(0, 48)
 	missions_button.add_theme_font_size_override("font_size", 15)
-	missions_button.visible = game_mode != "Simulator"
+	missions_button.visible = game_mode != "Simulator" and not versus_mode
 	missions_button.pressed.connect(_show_missions_panel)
 	right.add_child(missions_button)
 	_add_button(right, "AUTOPILOT", _show_autopilot_panel)
@@ -7181,11 +7374,11 @@ func _build_flight_hud() -> void:
 		if sim.show_predicted_trajectory:
 			sim._calculate_predicted_trajectory()
 	)
-	_add_button(right, "SAVE  [F5]", func(): _save_game(false))
-	_add_button(right, "LOAD  [F9]", _load_game)
-	_add_button(right, "AUTOSAVE HISTORY", _show_autosave_history)
-	_add_button(right, "PAUSE  [ESC]", _pause_simulation)
-	_add_button(right, "RETURN TO MENU", _confirm_menu)
+	_add_button(right, "SAVE  [F5]", func(): _save_game(false)).visible = not versus_mode
+	_add_button(right, "LOAD  [F9]", _load_game).visible = not versus_mode
+	_add_button(right, "AUTOSAVE HISTORY", _show_autosave_history).visible = not versus_mode
+	_add_button(right, "PAUSE  [ESC]", _pause_simulation).visible = not versus_mode
+	_add_button(right, "LEAVE MATCH", _confirm_menu)
 
 	var bottom := Label.new()
 	bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -7194,7 +7387,7 @@ func _build_flight_hud() -> void:
 	bottom.offset_top = -58
 	bottom.offset_bottom = -8
 	bottom.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	bottom.text = "W ENGINE ON/OFF     S CUTOFF     SPACE NEXT STAGE     X SEPARATE MODULE     ARROWS RCS TRANSLATION     A / D RCS ROTATION\nESC PAUSE     Q / E GIMBAL     H GUIDANCE     T TELESCOPE     V VELOCITY VECTOR     M SOLAR SYSTEM     P PREDICTED PATH     +/- WARP     J FAST FORWARD     F5 SAVE     F9 LOAD"
+	bottom.text = "W ENGINE ON/OFF     S CUTOFF     SPACE NEXT STAGE     X SEPARATE MODULE     ARROWS RCS TRANSLATION     A / D RCS ROTATION\nQ / E GIMBAL     H GUIDANCE     V VELOCITY VECTOR     M SOLAR SYSTEM     P PREDICTED PATH     +/- WARP" if versus_mode else "W ENGINE ON/OFF     S CUTOFF     SPACE NEXT STAGE     X SEPARATE MODULE     ARROWS RCS TRANSLATION     A / D RCS ROTATION\nESC PAUSE     Q / E GIMBAL     H GUIDANCE     T TELESCOPE     V VELOCITY VECTOR     M SOLAR SYSTEM     P PREDICTED PATH     +/- WARP     J FAST FORWARD     F5 SAVE     F9 LOAD"
 	bottom.add_theme_font_size_override("font_size", 12)
 	bottom.add_theme_color_override("font_color", Color(0.65, 0.77, 0.9))
 	flight_hud_bottom = bottom
@@ -8082,6 +8275,8 @@ func _show_docking_panel(selected_port_uid: String = "", preferred_target_name: 
 	window.popup_centered()
 
 func _pause_simulation() -> void:
+	if network_role != "" and network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS:
+		return
 	if not is_instance_valid(sim):
 		return
 	var pause_state: bool = not sim.paused
