@@ -2,6 +2,7 @@ extends SceneTree
 
 const MainScene = preload("res://scenes/main.tscn")
 const MultiplayerGameModes = preload("res://scripts/multiplayer_game_modes.gd")
+const CombatSystem = preload("res://scripts/combat_system.gd")
 const TEST_PORT := 24567
 
 class MockEOSPlatform extends Node:
@@ -135,7 +136,23 @@ func _run() -> void:
 	assert(not main._join_lan_session("8.8.8.8", TEST_PORT))
 	assert(not main._start_lan_host(TEST_PORT, "0.0.0.0"))
 	if role == "ui":
-		print("Multiplayer transport selector switches between EOS lobby codes and private LAN addresses.")
+		main._start_flight(false)
+		main.network_game_mode = MultiplayerGameModes.PHYSICS_VERSUS
+		main._prepare_network_session("host", "lan")
+		var host_vehicle = main.sim
+		assert(main._spawn_network_player_vehicle(7))
+		var player_vehicle = main._network_vehicle_for_peer(7)
+		assert(player_vehicle != null and player_vehicle != host_vehicle)
+		assert(main.fleet_sims.size() == 2)
+		assert(main._network_peer_id_for_vehicle(player_vehicle) == 7)
+		player_vehicle.rotation_angle = (host_vehicle.rocket_position - player_vehicle.rocket_position).angle() - Vector2.UP.angle()
+		main.network_weapon_cooldowns["7"] = -100000
+		main._fire_network_weapon(7, CombatSystem.LASER)
+		assert(float(main.network_combat_states["0"].shields) < 50.0)
+		main._remove_network_player_vehicle(7)
+		assert(main.fleet_sims.size() == 1)
+		assert(not main.network_peer_vehicle_names.has(7))
+		print("Versus players receive separate spacecraft and combat damage is applied to the correct player.")
 	elif role == "host":
 		main._start_flight(false)
 		assert(main._start_lan_host(TEST_PORT))
