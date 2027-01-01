@@ -1672,6 +1672,7 @@ func _update_network_combat(delta: float) -> void:
 	if network_role != "host" or not is_instance_valid(sim):
 		return
 	var surviving_projectiles: Array[Dictionary] = []
+	var body_states := PlanetarySystem.gravity_body_states(sim.sim_time)
 	for projectile_variant in network_combat_projectiles:
 		var projectile: Dictionary = projectile_variant
 		var age := float(projectile.age) + delta
@@ -1696,8 +1697,17 @@ func _update_network_combat(delta: float) -> void:
 		position += velocity * delta
 		projectile.position = position
 		projectile.velocity = velocity
+		var body_collision_fraction := INF
+		for body in body_states.get("bodies", []):
+			var body_fraction := CombatSystem.segment_circle_fraction(previous_position, position, Vector2(body.get("position", Vector2.ZERO)), float(body.get("radius", 0.0)))
+			if body_fraction >= 0.0:
+				body_collision_fraction = minf(body_collision_fraction, body_fraction)
+		for body in body_states.get("surface_bodies", []):
+			var surface_fraction := CombatSystem.segment_circle_fraction(previous_position, position, Vector2(body.get("position", Vector2.ZERO)), float(body.get("radius", 0.0)))
+			if surface_fraction >= 0.0:
+				body_collision_fraction = minf(body_collision_fraction, surface_fraction)
 		var hit := false
-		var earliest_fraction := INF
+		var earliest_fraction := body_collision_fraction
 		var hit_vehicle: SimulationView = null
 		var hit_component: Dictionary = {}
 		var hit_peer_id := -1
@@ -1731,6 +1741,8 @@ func _update_network_combat(delta: float) -> void:
 				owner_state.kills = int(owner_state.kills) + 1
 				network_combat_states[owner_key] = owner_state
 			hit = true
+		elif is_finite(body_collision_fraction):
+			hit = true
 		if not hit:
 			surviving_projectiles.append(projectile)
 	network_combat_projectiles = surviving_projectiles
@@ -1744,6 +1756,14 @@ func _update_network_combat(delta: float) -> void:
 		debris_velocity += PlanetarySystem.gravity_acceleration(Vector2(debris.position), sim.sim_time) * delta
 		debris["velocity"] = debris_velocity
 		debris["position"] = Vector2(debris.position) + debris_velocity * delta
+		var debris_impacted := false
+		for body in body_states.get("surface_bodies", []):
+			if Vector2(debris.position).distance_to(Vector2(body.get("position", Vector2.ZERO))) <= float(body.get("radius", 0.0)):
+				debris_impacted = true
+				break
+		if debris_impacted:
+			network_combat_debris.remove_at(debris_index)
+			continue
 		debris["rotation"] = float(debris.get("rotation", 0.0)) + float(debris.get("angular_velocity", 0.0)) * delta
 		network_combat_debris[debris_index] = debris
 	if is_instance_valid(sim):
