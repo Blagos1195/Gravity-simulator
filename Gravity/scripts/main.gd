@@ -1222,6 +1222,28 @@ func _network_weapon_component(vehicle: SimulationView, weapon_key: String) -> D
 				unavailable = result
 	return unavailable
 
+func _damage_network_weapon_component(vehicle: SimulationView, damage: float) -> void:
+	if vehicle == null or not is_instance_valid(vehicle):
+		return
+	for stage_index in range(maxi(0, vehicle.stage_index), vehicle.rocket_stages.size()):
+		var stage: Dictionary = vehicle.rocket_stages[stage_index].duplicate(true)
+		var components: Array = stage.get("components", []).duplicate(true)
+		for component_index in range(components.size()):
+			var component: Dictionary = components[component_index]
+			if str(component.get("kind", "")) != "weapon" or bool(component.get("destroyed", false)):
+				continue
+			var health := clampf(float(component.get("component_health", 100.0)) - maxf(1.0, damage * 0.5), 0.0, 100.0)
+			component["component_health"] = health
+			component["destroyed"] = health <= 0.0
+			components[component_index] = component
+			stage["components"] = components
+			vehicle.rocket_stages[stage_index] = stage
+			var launch_stages: Array = vehicle.launch_design.get("stages", []).duplicate(true)
+			if stage_index < launch_stages.size():
+				launch_stages[stage_index] = stage.duplicate(true)
+				vehicle.launch_design["stages"] = launch_stages
+			return
+
 func _network_weapon_muzzle_position(vehicle: SimulationView, component: Dictionary) -> Vector2:
 	var local_position := Vector2.ZERO
 	match str(component.get("attachment", "stack")):
@@ -1415,6 +1437,7 @@ func _fire_network_weapon(sender_id: int, weapon: String) -> void:
 				var target_state: Dictionary = network_combat_states.get(target_key, CombatSystem.new_match_state())
 				var was_crashed := bool(target_state.crashed)
 				target_state = CombatSystem.apply_damage(target_state, float(weapon_def.damage))
+				_damage_network_weapon_component(nearest, float(weapon_def.damage))
 				network_combat_states[target_key] = target_state
 				nearest.crashed = bool(target_state.crashed)
 				if not was_crashed and bool(target_state.crashed):
@@ -1481,6 +1504,7 @@ func _update_network_combat(delta: float) -> void:
 					break
 				var was_crashed := bool(target_state.crashed)
 				target_state = CombatSystem.apply_damage(target_state, float(projectile.damage))
+				_damage_network_weapon_component(vehicle, float(projectile.damage))
 				network_combat_states[target_key] = target_state
 				vehicle.crashed = bool(target_state.crashed)
 				if not was_crashed and bool(target_state.crashed):
