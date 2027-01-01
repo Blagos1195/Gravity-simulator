@@ -489,6 +489,8 @@ func _prepare_network_session(role: String, transport: String) -> void:
 			var callback := Callable(self, "_on_eos_peer_joined")
 			if not eos_multiplayer.is_connected("peer_joined", callback):
 				eos_multiplayer.connect("peer_joined", callback)
+	if mode == "flight" and network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS:
+		_build_flight_hud()
 
 func _connect_network_client_signals() -> void:
 	if not multiplayer.connected_to_server.is_connected(_on_network_connected_to_server):
@@ -2227,6 +2229,17 @@ func _network_submit_vehicle_design(design: Dictionary) -> void:
 		return
 	if not _network_requires_player_vehicles() or not network_peer_vehicle_names.has(sender_id):
 		return
+	if design.size() > 32 or not design.get("stages", null) is Array:
+		rpc_id(sender_id, "_receive_network_design_result", false, "Invalid spacecraft design data.")
+		return
+	var incoming_stages: Array = design.get("stages", [])
+	if incoming_stages.size() > network_max_stages:
+		rpc_id(sender_id, "_receive_network_design_result", false, "The host stage limit was exceeded.")
+		return
+	for incoming_stage in incoming_stages:
+		if not incoming_stage is Dictionary or incoming_stage.get("components", []).size() > 64:
+			rpc_id(sender_id, "_receive_network_design_result", false, "Invalid spacecraft component layout.")
+			return
 	var errors := RocketDesign.multiplayer_validation_errors(design, network_build_budget, network_max_stages, network_max_mass_kg, network_max_weapons)
 	if not errors.is_empty():
 		rpc_id(sender_id, "_receive_network_design_result", false, str(errors[0]))
@@ -2360,8 +2373,8 @@ func _broadcast_network_state() -> void:
 func _show_multiplayer_dialog_window() -> void:
 	var window := Window.new()
 	window.title = "MULTIPLAYER"
-	window.size = Vector2i(640, 460)
-	window.min_size = Vector2i(520, 380)
+	window.size = Vector2i(1120, 760)
+	window.min_size = Vector2i(900, 620)
 	window.transient = true
 	window.exclusive = true
 	window.close_requested.connect(window.queue_free)
@@ -2385,17 +2398,22 @@ func _show_multiplayer_dialog_window() -> void:
 	description.add_theme_color_override("font_color", Color(0.62, 0.74, 0.86))
 	layout.add_child(description)
 
-	var tabs := TabContainer.new()
-	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	layout.add_child(tabs)
+	var pages := HBoxContainer.new()
+	pages.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pages.add_theme_constant_override("separation", 16)
+	layout.add_child(pages)
 	var host_page := VBoxContainer.new()
-	host_page.name = "Host"
+	host_page.name = "Host settings"
+	host_page.custom_minimum_size.x = 420
+	host_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	host_page.add_theme_constant_override("separation", 10)
-	tabs.add_child(host_page)
+	pages.add_child(host_page)
 	var join_page := VBoxContainer.new()
-	join_page.name = "Join"
+	join_page.name = "Join game"
+	join_page.custom_minimum_size.x = 360
+	join_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	join_page.add_theme_constant_override("separation", 10)
-	tabs.add_child(join_page)
+	pages.add_child(join_page)
 
 	var host_transport := OptionButton.new()
 	host_transport.add_item("EOS Internet")
