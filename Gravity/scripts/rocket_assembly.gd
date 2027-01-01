@@ -290,6 +290,8 @@ static func compile_stage(stage: Dictionary, components: Array) -> Dictionary:
 	for component in components:
 		if not component is Dictionary:
 			continue
+		if bool(component.get("destroyed", false)) or float(component.get("component_health", 100.0)) <= 0.0:
+			continue
 		if str(component.get("attachment", "stack")) == "radial":
 			var radial_definition: Dictionary = component.duplicate(true)
 			radial_definition["pair_count"] = 2 if bool(component.get("mirror", true)) else 1
