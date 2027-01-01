@@ -230,6 +230,7 @@ var passive_orbit_forced := false
 var passive_orbit_data: Dictionary = {}
 var fleet_visuals: Array[Dictionary] = []
 var collision_effects: Array[Dictionary] = []
+var combat_debris: Array[Dictionary] = []
 
 func spawn_collision_effect(world_position: Vector2, intensity: float = 1.0) -> void:
 	collision_effects.append({
@@ -3819,6 +3820,7 @@ func _draw() -> void:
 	draw_arc(earth_screen, radius_px * 0.76, -0.4, 2.4, 96, Color(0.18, 0.43, 0.48, 0.45), 2.0, true)
 	draw_arc(earth_screen, radius_px * 0.53, 2.2, 5.4, 96, Color(0.18, 0.43, 0.48, 0.35), 2.0, true)
 	var object_scale := RocketVisual.camera_scale(camera_zoom, world_scale_factor)
+	_draw_combat_debris(rocket_screen, world_scale_factor)
 	var pad_width := clampf(34.0 * object_scale, 0.5, 85.0)
 	var pad_height := clampf(7.0 * object_scale, 0.5, 18.0)
 	var pad_normal := _launch_pad_surface_normal()
@@ -4306,6 +4308,29 @@ func _calculate_predicted_trajectory() -> void:
 				break
 		if impacted:
 			break
+
+
+func _draw_combat_debris(rocket_screen: Vector2, world_scale_factor: float) -> void:
+	var factor := camera_zoom * world_scale_factor
+	if factor <= 0.0:
+		return
+	for debris in combat_debris:
+		var world_position: Vector2 = Vector2(debris.get("position", rocket_position))
+		var screen_position := rocket_screen + (world_position - rocket_position) * factor
+		if screen_position.x < -24.0 or screen_position.x > size.x + 24.0 or screen_position.y < -24.0 or screen_position.y > size.y + 24.0:
+			continue
+		var rotation := float(debris.get("rotation", 0.0))
+		var length := clampf(float(debris.get("length", 1.0)) * camera_zoom * world_scale_factor, 2.0, 24.0)
+		var radius := clampf(float(debris.get("radius", 0.5)) * camera_zoom * world_scale_factor, 1.0, 8.0)
+		var forward := Vector2.UP.rotated(rotation)
+		var side := Vector2.RIGHT.rotated(rotation)
+		draw_colored_polygon(PackedVector2Array([
+			screen_position - forward * length * 0.5 - side * radius,
+			screen_position - forward * length * 0.5 + side * radius,
+			screen_position + forward * length * 0.5 + side * radius * 0.65,
+			screen_position + forward * length * 0.5 - side * radius * 0.65
+		]), Color(0.27, 0.29, 0.32))
+		draw_line(screen_position - forward * length * 0.35, screen_position + forward * length * 0.35, Color(0.72, 0.39, 0.2), 1.0)
 
 func _draw_grid(center: Vector2) -> void:
 	var spacing := 80.0
