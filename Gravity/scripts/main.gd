@@ -1363,10 +1363,6 @@ func _damage_network_component(vehicle: SimulationView, hit: Dictionary, damage:
 	components[component_index] = component
 	stage["components"] = components
 	vehicle.rocket_stages[stage_index] = stage
-	var launch_stages: Array = vehicle.launch_design.get("stages", []).duplicate(true)
-	if stage_index < launch_stages.size():
-		launch_stages[stage_index] = stage.duplicate(true)
-		vehicle.launch_design["stages"] = launch_stages
 	if bool(component.get("destroyed", false)) and not was_destroyed:
 		if str(component.get("kind", "")) == "tank":
 			for tank_index in range(vehicle.resource_tanks.size()):
@@ -1436,10 +1432,6 @@ func _consume_network_weapon_ammo(vehicle: SimulationView, weapon_location: Dict
 	components[component_index] = component
 	stage["components"] = components
 	vehicle.rocket_stages[stage_index] = stage
-	var launch_stages: Array = vehicle.launch_design.get("stages", []).duplicate(true)
-	if stage_index < launch_stages.size():
-		launch_stages[stage_index] = stage.duplicate(true)
-		vehicle.launch_design["stages"] = launch_stages
 	_refresh_network_weapon_hud()
 
 func _place_network_vehicle_in_orbit(vehicle: SimulationView, phase_rad: float) -> bool:
@@ -1744,6 +1736,8 @@ func _update_network_combat(delta: float) -> void:
 			var owner_id := int(state_key)
 			var respawn_vehicle := _network_vehicle_for_peer(owner_id)
 			if respawn_vehicle != null:
+				var original_design: Dictionary = respawn_vehicle.launch_design.duplicate(true)
+				respawn_vehicle.set_rocket_design(original_design)
 				respawn_vehicle.crashed = false
 	_broadcast_network_combat_state()
 
