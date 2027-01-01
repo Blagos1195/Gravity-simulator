@@ -187,6 +187,13 @@ func _run() -> void:
 		assert(main.network_peer_vehicle_names.is_empty())
 		print("Versus players receive separate spacecraft and combat damage is applied to the correct player.")
 	elif role == "host":
+		var host_design: Dictionary = RocketDesign.create_default()
+		var host_weapon_stage: Dictionary = RocketAssembly.add_component(host_design.stages[0], "pulse_laser_cannon")
+		assert(not host_weapon_stage.is_empty())
+		host_design["stages"][0] = host_weapon_stage
+		main.rocket_design = host_design
+		main.network_game_mode = MultiplayerGameModes.PHYSICS_VERSUS
+		main.network_guest_role = "pilot"
 		main._start_flight(false)
 		assert(main._start_lan_host(TEST_PORT))
 		var elapsed := 0.0
@@ -206,12 +213,16 @@ func _run() -> void:
 				break
 		assert(approval_dialog != null)
 		approval_dialog.confirmed.emit()
+		var remote_peer_id := int(main.multiplayer.get_peers()[0])
+		var remote_vehicle = main._network_vehicle_for_peer(remote_peer_id)
+		assert(remote_vehicle != null and remote_vehicle != main.sim)
 		elapsed = 0.0
-		while elapsed < 8.0 and not main.sim.thrust_key_down:
+		while elapsed < 8.0 and not remote_vehicle.thrust_key_down:
 			await create_timer(0.05).timeout
 			elapsed += 0.05
-		assert(main.sim.thrust_key_down)
-		print("LAN host withheld control until approval, then applied the authorized guest command.")
+		assert(remote_vehicle.thrust_key_down)
+		assert(not main.sim.thrust_key_down)
+		print("LAN host approved the guest and routed controls to the guest's independent spacecraft.")
 		await create_timer(2.0).timeout
 	elif role == "client":
 		assert(main._join_lan_session("127.0.0.1", TEST_PORT))
@@ -222,12 +233,14 @@ func _run() -> void:
 		assert(main.multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED)
 		main.rpc_id(1, "_network_request_control", "engine_toggle", true)
 		elapsed = 0.0
-		while elapsed < 8.0 and (main.network_role != "client" or main.fleet_sims.is_empty()):
+		while elapsed < 8.0 and (main.network_role != "client" or main.fleet_sims.is_empty() or main.network_local_vehicle_name.is_empty() or main.sim.vehicle_name != main.network_local_vehicle_name):
 			await create_timer(0.05).timeout
 			elapsed += 0.05
 		assert(main.network_role == "client")
 		assert(not main.fleet_sims.is_empty())
 		assert(main.sim != null)
+		assert(not main.network_local_vehicle_name.is_empty())
+		assert(main.sim.vehicle_name == main.network_local_vehicle_name)
 		main.rpc_id(1, "_network_request_control", "engine_toggle", true)
 		elapsed = 0.0
 		while elapsed < 3.0 and not main.sim.thrust_key_down:
