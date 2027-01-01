@@ -918,6 +918,11 @@ func _leave_network_session() -> void:
 	_clear_network_approval_dialog()
 	network_rotation_controls.clear()
 	network_peer_accounts.clear()
+	network_peer_vehicle_names.clear()
+	network_local_vehicle_name = ""
+	network_control_windows.clear()
+	network_control_counts.clear()
+	network_peer_rotation_controls.clear()
 	network_state_sequence = 0
 	network_last_state_sequence = -1
 	network_interpolation.reset()
@@ -1463,11 +1468,7 @@ func _on_network_peer_disconnected(peer_id: int) -> void:
 		_clear_network_approval_dialog()
 	if peer_id == network_authorized_peer_id:
 		network_authorized_peer_id = 0
-		network_control_window_start_msec = 0
-		network_control_request_count = 0
-	network_rotation_controls.clear()
-	if is_instance_valid(sim):
-		sim.remote_rotation_input = 0.0
+	_update_network_rotation_inputs()
 	if network_role == "host" and is_instance_valid(status_label):
 		status_label.text = "%s HOST  •  %d GUEST(S) CONNECTED" % ["EOS" if network_transport == "eos" else "LAN", multiplayer.get_peers().size()]
 
