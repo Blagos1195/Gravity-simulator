@@ -136,11 +136,14 @@ func _run() -> void:
 	assert(MultiplayerGameModes.mode_options().size() == 4)
 	assert(MultiplayerGameModes.role_options().size() == 4)
 	assert(MultiplayerGameModes.challenge_options().size() == 4)
-	assert(is_equal_approx(PlanetarySystem.distance_scale(), 1.0) or PlanetarySystem.distance_scale() > 0.0)
+	PlanetarySystem.set_world_scale("Realistic distances")
+	var normal_earth_orbital_speed := Vector2(PlanetarySystem.gravity_body_states(0.0).earth_heliocentric_velocity).length()
 	PlanetarySystem.set_world_scale("Multiplayer 0.01x")
 	assert(is_equal_approx(PlanetarySystem.distance_scale(), 0.01))
 	assert(PlanetarySystem.MOON_ORBIT_RADIUS > PlanetarySystem.EARTH_RADIUS + PlanetarySystem.MOON_RADIUS)
 	var compressed_bodies: Dictionary = PlanetarySystem.gravity_body_states(0.0)
+	var compressed_earth_orbital_speed := Vector2(compressed_bodies.earth_heliocentric_velocity).length()
+	assert(absf(compressed_earth_orbital_speed / normal_earth_orbital_speed - 10.0) < 0.05)
 	for body in compressed_bodies.heliocentric_bodies:
 		if str(body.get("name", "")) == "Mercury":
 			assert(Vector2(body.position).length() > PlanetarySystem.SUN_RADIUS + float(body.radius))
