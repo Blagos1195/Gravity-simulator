@@ -1260,6 +1260,9 @@ func _execute_network_vehicle_staging_stage(vehicle: SimulationView) -> void:
 func _fire_network_weapon(sender_id: int, weapon: String) -> void:
 	if network_role != "host" or not is_instance_valid(sim):
 		return
+	var shooter := _network_vehicle_for_peer(sender_id)
+	if shooter == null or not is_instance_valid(shooter):
+		return
 	var weapon_key := str(weapon)
 	var weapon_def: Dictionary = CombatSystem.weapon_definition(weapon_key)
 	var now_msec := Time.get_ticks_msec()
@@ -1275,30 +1278,35 @@ func _fire_network_weapon(sender_id: int, weapon: String) -> void:
 	if bool(owner_state.crashed):
 		return
 
-	var shooter: SimulationView = sim as SimulationView
 	var nearest: SimulationView = null
+	var nearest_peer_id := -1
 	var nearest_distance: float = INF
 	for vehicle in fleet_sims:
-		if vehicle == shooter or not is_instance_valid(vehicle):
+		if not is_instance_valid(vehicle) or vehicle == shooter:
+			continue
+		var target_peer_id := _network_peer_id_for_vehicle(vehicle)
+		if target_peer_id < 0 or target_peer_id == sender_id:
 			continue
 		var distance: float = shooter.rocket_position.distance_to(vehicle.rocket_position)
 		if distance < nearest_distance:
 			nearest = vehicle
+			nearest_peer_id = target_peer_id
 			nearest_distance = distance
 
 	if weapon_key == CombatSystem.LASER:
 		if nearest != null and nearest_distance <= float(weapon_def.range):
 			var direction := Vector2.UP.rotated(shooter.rotation_angle)
 			var to_target: Vector2 = nearest.rocket_position - shooter.rocket_position
-			if to_target.normalized().dot(direction) >= 0.0:
-				var target_key := str(nearest.vehicle_name)
+			if to_target.length_squared() > 0.0 and to_target.normalized().dot(direction) >= 0.0:
+				var target_key := str(nearest_peer_id)
 				var target_state: Dictionary = network_combat_states.get(target_key, CombatSystem.new_match_state())
+				var was_crashed := bool(target_state.crashed)
 				target_state = CombatSystem.apply_damage(target_state, float(weapon_def.damage))
 				network_combat_states[target_key] = target_state
-				if bool(target_state.crashed) and is_instance_valid(nearest):
-					nearest.crashed = true
-				owner_state.kills = int(owner_state.kills) + 1 if bool(target_state.crashed) else int(owner_state.kills)
-				network_combat_states[owner_key] = owner_state
+				nearest.crashed = bool(target_state.crashed)
+				if not was_crashed and bool(target_state.crashed):
+					owner_state.kills = int(owner_state.kills) + 1
+					network_combat_states[owner_key] = owner_state
 				if is_instance_valid(status_label):
 					status_label.text = "LASER HIT  •  %s  •  HULL %.0f%%" % [nearest.vehicle_name, target_state.hull]
 		return
@@ -1320,7 +1328,7 @@ func _fire_network_weapon(sender_id: int, weapon: String) -> void:
 	})
 
 func _update_network_combat(delta: float) -> void:
-	if network_role != "host":
+	if network_role != "host" or not is_instance_valid(sim):
 		return
 	var surviving_projectiles: Array[Dictionary] = []
 	for projectile_variant in network_combat_projectiles:
@@ -1350,15 +1358,17 @@ func _update_network_combat(delta: float) -> void:
 		for vehicle in fleet_sims:
 			if not is_instance_valid(vehicle):
 				continue
-			if int(projectile.owner) == 0 and vehicle == sim:
+			var target_peer_id := _network_peer_id_for_vehicle(vehicle)
+			if target_peer_id < 0 or target_peer_id == int(projectile.owner):
 				continue
-			if position.distance_to(vehicle.rocket_position) < maxf(500.0, 5000.0):
-				var target_key := str(vehicle.vehicle_name)
+			if position.distance_to(vehicle.rocket_position) < 5000.0:
+				var target_key := str(target_peer_id)
 				var target_state: Dictionary = network_combat_states.get(target_key, CombatSystem.new_match_state())
+				var was_crashed := bool(target_state.crashed)
 				target_state = CombatSystem.apply_damage(target_state, float(projectile.damage))
 				network_combat_states[target_key] = target_state
 				vehicle.crashed = bool(target_state.crashed)
-				if bool(target_state.crashed):
+				if not was_crashed and bool(target_state.crashed):
 					var owner_key := str(projectile.owner)
 					var owner_state: Dictionary = network_combat_states.get(owner_key, CombatSystem.new_match_state())
 					owner_state.kills = int(owner_state.kills) + 1
@@ -1370,15 +1380,15 @@ func _update_network_combat(delta: float) -> void:
 	network_combat_projectiles = surviving_projectiles
 	for state_key in network_combat_states:
 		var state: Dictionary = network_combat_states[state_key]
-		if bool(state.crashed):
-			network_combat_states[state_key] = CombatSystem.respawn(state, delta)
-			if not bool(network_combat_states[state_key].crashed):
-				if state_key == "0" and is_instance_valid(sim):
-					sim.crashed = false
-				else:
-					var respawn_vehicle := _find_vehicle_by_name(state_key)
-					if respawn_vehicle != null:
-						respawn_vehicle.crashed = false
+		if not bool(state.crashed):
+			continue
+		var updated_state := CombatSystem.respawn(state, delta)
+		network_combat_states[state_key] = updated_state
+		if not bool(updated_state.crashed):
+			var owner_id := int(state_key)
+			var respawn_vehicle := _network_vehicle_for_peer(owner_id)
+			if respawn_vehicle != null:
+				respawn_vehicle.crashed = false
 	_broadcast_network_combat_state()
 
 func _broadcast_network_combat_state() -> void:
