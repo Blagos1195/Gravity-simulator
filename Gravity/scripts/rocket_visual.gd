@@ -248,6 +248,10 @@ static func _draw_component_stack(canvas: CanvasItem, origin: Vector2, rotation:
 				_line(canvas, origin, Vector2(-half_width * 0.85, current_y + segment_height * 0.5), Vector2(half_width * 0.85, current_y + segment_height * 0.5), rotation, scale, Color(0.12, 0.18, 0.24), 1.4)
 			"rcs":
 				_polygon(canvas, origin, [Vector2(-half_width * 0.8, current_y + segment_height * 0.2), Vector2(half_width * 0.8, current_y + segment_height * 0.2), Vector2(half_width, current_y + segment_height * 0.5), Vector2(half_width * 0.8, current_y + segment_height * 0.8), Vector2(-half_width * 0.8, current_y + segment_height * 0.8), Vector2(-half_width, current_y + segment_height * 0.5)], rotation, scale, component_color)
+			"weapon":
+				_polygon(canvas, origin, [Vector2(-half_width * 0.55, current_y), Vector2(half_width * 0.55, current_y), Vector2(half_width * 0.55, current_y + segment_height * 0.78), Vector2(-half_width * 0.55, current_y + segment_height * 0.78)], rotation, scale, component_color)
+				_polygon(canvas, origin, [Vector2(-half_width * 0.35, current_y + segment_height * 0.78), Vector2(0.0, current_y + segment_height), Vector2(half_width * 0.35, current_y + segment_height * 0.78)], rotation, scale, component_color.lightened(0.18))
+				_line(canvas, origin, Vector2(-half_width * 0.4, current_y + segment_height * 0.2), Vector2(half_width * 0.4, current_y + segment_height * 0.2), rotation, scale, Color(0.12, 0.18, 0.24), 1.0)
 			_:
 				_polygon(canvas, origin, [Vector2(0.0, current_y), Vector2(half_width, current_y + segment_height * 0.5), Vector2(half_width * 0.72, current_y + segment_height), Vector2(-half_width * 0.72, current_y + segment_height), Vector2(-half_width, current_y + segment_height * 0.5)], rotation, scale, component_color)
 		current_y += segment_height
@@ -288,6 +292,9 @@ static func _draw_component_stack(canvas: CanvasItem, origin: Vector2, rotation:
 						if engine_enabled and throttle > 0.0:
 							var flame_length := 7.0 + 8.0 * clampf(throttle, 0.0, 1.0)
 							_polygon(canvas, origin, [Vector2(left - component_half_width * 0.32, component_y + component_height), Vector2(left, component_y + component_height + flame_length), Vector2(left + component_half_width * 0.32, component_y + component_height)], rotation, scale, Color(1.0, 0.48, 0.12, 0.92))
+					"weapon":
+						_polygon(canvas, origin, [Vector2(left - component_half_width * 0.5, component_y), Vector2(left + component_half_width * 0.5, component_y), Vector2(left + component_half_width * 0.5, component_y + component_height * 0.78), Vector2(left - component_half_width * 0.5, component_y + component_height * 0.78)], rotation, scale, color)
+						_polygon(canvas, origin, [Vector2(left - component_half_width * 0.3, component_y + component_height * 0.78), Vector2(left, component_y + component_height), Vector2(left + component_half_width * 0.3, component_y + component_height * 0.78)], rotation, scale, color.lightened(0.18))
 					_:
 						_polygon(canvas, origin, [Vector2(left, component_y), Vector2(left + component_half_width, component_y + component_height * 0.5), Vector2(left + component_half_width * 0.72, component_y + component_height), Vector2(left - component_half_width * 0.72, component_y + component_height), Vector2(left - component_half_width, component_y + component_height * 0.5)], rotation, scale, color)
 	var stage_center_y := y + stage_height * 0.5
@@ -323,6 +330,9 @@ static func _draw_component_stack(canvas: CanvasItem, origin: Vector2, rotation:
 				_polygon(canvas, component_origin, [Vector2(-half_width, -half_height * 0.55), Vector2(half_width, -half_height * 0.55), Vector2(half_width, half_height * 0.55), Vector2(-half_width, half_height * 0.55)], component_rotation, scale, component_color)
 			"rcs":
 				_polygon(canvas, component_origin, [Vector2(-half_width * 0.75, -half_height * 0.5), Vector2(half_width * 0.75, -half_height * 0.5), Vector2(half_width, 0.0), Vector2(half_width * 0.75, half_height * 0.5), Vector2(-half_width * 0.75, half_height * 0.5), Vector2(-half_width, 0.0)], component_rotation, scale, component_color)
+			"weapon":
+				_polygon(canvas, component_origin, [Vector2(-half_width * 0.55, -half_height), Vector2(half_width * 0.55, -half_height), Vector2(half_width * 0.55, half_height * 0.65), Vector2(-half_width * 0.55, half_height * 0.65)], component_rotation, scale, component_color)
+				_polygon(canvas, component_origin, [Vector2(-half_width * 0.35, half_height * 0.65), Vector2(0.0, half_height), Vector2(half_width * 0.35, half_height * 0.65)], component_rotation, scale, component_color.lightened(0.18))
 			_:
 				_polygon(canvas, component_origin, [Vector2(-half_width, -half_height), Vector2(half_width, -half_height), Vector2(half_width, half_height), Vector2(-half_width, half_height)], component_rotation, scale, component_color)
 	for booster_index in range(boosters.size()):
