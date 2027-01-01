@@ -1397,6 +1397,18 @@ func _damage_network_component(vehicle: SimulationView, hit: Dictionary, damage:
 		if network_combat_debris.size() > 256:
 			network_combat_debris.pop_front()
 
+
+func _damage_network_weapon_component(vehicle: SimulationView, damage: float) -> void:
+	var location := _network_weapon_component(vehicle, CombatSystem.LASER)
+	if location.is_empty():
+		return
+	var hit := {
+		"stage_index": int(location.get("stage_index", -1)),
+		"component_index": int(location.get("component_index", -1)),
+		"world_position": vehicle.rocket_position
+	}
+	_damage_network_component(vehicle, hit, damage, Vector2.ZERO)
+
 func _network_weapon_muzzle_position(vehicle: SimulationView, component: Dictionary) -> Vector2:
 	var local_position := Vector2.ZERO
 	match str(component.get("attachment", "stack")):
