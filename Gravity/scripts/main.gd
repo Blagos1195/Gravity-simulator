@@ -1174,6 +1174,39 @@ func _network_peer_id_for_vehicle(vehicle: SimulationView) -> int:
 			return int(peer_id)
 	return -1
 
+func _network_weapon_component(vehicle: SimulationView, weapon_key: String) -> Dictionary:
+	if vehicle == null or not is_instance_valid(vehicle):
+		return {}
+	for stage_index in range(vehicle.stage_index, vehicle.rocket_stages.size()):
+		var stage: Dictionary = vehicle.rocket_stages[stage_index]
+		var components: Array = stage.get("components", [])
+		for component_index in range(components.size()):
+			var component: Dictionary = components[component_index]
+			if str(component.get("kind", "")) != "weapon" or str(component.get("weapon_type", "")) != weapon_key:
+				continue
+			if int(component.get("ammo_remaining", component.get("ammo_capacity", 0))) > 0:
+				return {"stage_index": stage_index, "component_index": component_index}
+	return {}
+
+func _consume_network_weapon_ammo(vehicle: SimulationView, weapon_location: Dictionary) -> void:
+	var stage_index := int(weapon_location.get("stage_index", -1))
+	var component_index := int(weapon_location.get("component_index", -1))
+	if stage_index < 0 or stage_index >= vehicle.rocket_stages.size():
+		return
+	var stage: Dictionary = vehicle.rocket_stages[stage_index]
+	var components: Array = stage.get("components", []).duplicate(true)
+	if component_index < 0 or component_index >= components.size():
+		return
+	var component: Dictionary = components[component_index]
+	component["ammo_remaining"] = maxi(0, int(component.get("ammo_remaining", component.get("ammo_capacity", 0))) - 1)
+	components[component_index] = component
+	stage["components"] = components
+	vehicle.rocket_stages[stage_index] = stage
+	var launch_stages: Array = vehicle.launch_design.get("stages", []).duplicate(true)
+	if stage_index < launch_stages.size():
+		launch_stages[stage_index] = stage.duplicate(true)
+		vehicle.launch_design["stages"] = launch_stages
+
 func _place_network_vehicle_in_orbit(vehicle: SimulationView, phase_rad: float) -> bool:
 	if vehicle == null or not is_instance_valid(vehicle):
 		return false
@@ -1218,7 +1251,11 @@ func _spawn_network_player_vehicle(peer_id: int) -> bool:
 	while _find_vehicle_by_name(vehicle_name) != null:
 		vehicle_name = "%s %d" % [player_name, suffix]
 		suffix += 1
-	var vehicle := _create_vehicle(RocketDesign.create_default(), vehicle_name)
+	var player_design: Dictionary = sim.launch_design.duplicate(true)
+	if player_design.is_empty():
+		player_design = RocketDesign.create_default()
+	player_design["name"] = vehicle_name
+	var vehicle := _create_vehicle(player_design, vehicle_name)
 	if vehicle == null:
 		return false
 	vehicle.sim_time = sim.sim_time
@@ -1282,6 +1319,9 @@ func _fire_network_weapon(sender_id: int, weapon: String) -> void:
 	if shooter == null or not is_instance_valid(shooter):
 		return
 	var weapon_key := str(weapon)
+	var weapon_location := _network_weapon_component(shooter, weapon_key)
+	if weapon_location.is_empty():
+		return
 	var weapon_def: Dictionary = CombatSystem.weapon_definition(weapon_key)
 	var now_msec := Time.get_ticks_msec()
 	var cooldown_key := str(sender_id)
@@ -1295,6 +1335,7 @@ func _fire_network_weapon(sender_id: int, weapon: String) -> void:
 	var owner_state: Dictionary = network_combat_states[owner_key]
 	if bool(owner_state.crashed):
 		return
+	_consume_network_weapon_ammo(shooter, weapon_location)
 
 	var nearest: SimulationView = null
 	var nearest_peer_id := -1
