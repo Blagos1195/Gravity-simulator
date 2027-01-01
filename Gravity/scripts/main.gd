@@ -409,6 +409,11 @@ func _start_lan_host(port: int, bind_address: String = "127.0.0.1") -> bool:
 		career_enabled = false
 		rocket_design = RocketDesign.create_default()
 		_start_flight(false)
+	if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS and is_instance_valid(sim):
+		var host_design_errors := RocketDesign.multiplayer_validation_errors(sim.launch_design, network_build_budget, network_max_stages, network_max_mass_kg, network_max_weapons)
+		if not host_design_errors.is_empty():
+			_set_network_status("HOST ROCKET DOES NOT MEET VERSUS RULES: %s" % str(host_design_errors[0]))
+			return false
 	var peer := ENetMultiplayerPeer.new()
 	peer.set_bind_ip(bind_address)
 	var error := peer.create_server(port, EOS_MULTIPLAYER_MAX_PLAYERS - 1)
@@ -464,6 +469,9 @@ func _prepare_network_session(role: String, transport: String) -> void:
 		PlanetarySystem.set_world_scale(network_world_scale)
 		FlightComputer.set_world_scale(network_world_scale)
 	if role == "host" and network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS and is_instance_valid(sim):
+		sim.world_scale = world_scale
+		sim.realism = realism
+		sim.infinite_weightless_fuel = false
 		if not _place_network_vehicle_in_orbit(sim, 0.0):
 			_set_network_status("COULD NOT PREPARE THE MULTIPLAYER STARTING ORBIT.")
 	network_rotation_controls.clear()
@@ -787,6 +795,12 @@ func _host_eos_session() -> void:
 		career_enabled = false
 		rocket_design = RocketDesign.create_default()
 		_start_flight(false)
+	if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS and is_instance_valid(sim):
+		var host_design_errors := RocketDesign.multiplayer_validation_errors(sim.launch_design, network_build_budget, network_max_stages, network_max_mass_kg, network_max_weapons)
+		if not host_design_errors.is_empty():
+			_set_network_status("HOST ROCKET DOES NOT MEET VERSUS RULES: %s" % str(host_design_errors[0]))
+			network_operation_in_progress = false
+			return
 	_prepare_network_session("host", "eos")
 	_connect_network_client_signals()
 	network_roster_signature = _network_roster_signature()
