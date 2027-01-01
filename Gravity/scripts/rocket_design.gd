@@ -357,7 +357,9 @@ static func multiplayer_validation_errors(design: Dictionary, budget: float, max
 	if stages.size() > max_stages:
 		errors.append("The host allows a maximum of %d stages." % max_stages)
 	var mass := total_initial_mass(design)
-	if mass > max_mass_kg:
+	if not is_finite(mass) or mass <= 0.0:
+		errors.append("Vehicle mass must be finite and positive.")
+	elif mass > max_mass_kg:
 		errors.append("Vehicle mass exceeds the host limit of %.0f kg." % max_mass_kg)
 	var weapons := 0
 	for stage_variant in stages:
@@ -368,7 +370,8 @@ static func multiplayer_validation_errors(design: Dictionary, budget: float, max
 				weapons += 1
 	if weapons > max_weapons:
 		errors.append("The host allows a maximum of %d weapon components." % max_weapons)
-	if multiplayer_build_cost(design) > budget:
+	var build_cost := multiplayer_build_cost(design)
+	if not is_finite(build_cost) or build_cost > budget:
 		errors.append("Vehicle exceeds the host construction budget of %.0f credits." % budget)
 	return errors
 
