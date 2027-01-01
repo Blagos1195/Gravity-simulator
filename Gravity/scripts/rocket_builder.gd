@@ -721,8 +721,11 @@ var _payload_group_input: LineEdit
 var _vehicle_name: LineEdit
 var _mirror_button: CheckButton
 var _snap_selector: OptionButton
+var _multiplayer_constraints: Dictionary = {}
+var _launch_button: Button
 
-func configure(source_design: Dictionary, stage_index: int = 0) -> void:
+func configure(source_design: Dictionary, stage_index: int = 0, multiplayer_constraints: Dictionary = {}) -> void:
+	_multiplayer_constraints = multiplayer_constraints.duplicate(true)
 	design = source_design.duplicate(true)
 	selected_stage_index = clampi(stage_index, 0, maxi(0, design.get("stages", []).size() - 1))
 	var stages: Array = design.get("stages", [])
@@ -1122,10 +1125,11 @@ func _build_interface() -> void:
 	load_button.pressed.connect(func(): load_requested.emit())
 	footer.add_child(load_button)
 	var launch_button := Button.new()
-	launch_button.text = "LAUNCH"
+	launch_button.text = "SUBMIT DESIGN" if not _multiplayer_constraints.is_empty() else "LAUNCH"
 	launch_button.custom_minimum_size.x = 130.0
 	launch_button.pressed.connect(func(): launch_requested.emit())
 	footer.add_child(launch_button)
+	_launch_button = launch_button
 	var back_button := Button.new()
 	back_button.text = "BACK"
 	back_button.pressed.connect(func(): back_requested.emit())
@@ -2174,12 +2178,21 @@ func _refresh_stats() -> void:
 	var thrust := RocketDesign.stage_total_thrust(stage, true)
 	var twr := thrust / maxf(1.0, RocketDesign.stage_ignition_mass(design, selected_stage_index) * RocketDesign.G0)
 	var errors := RocketDesign.validation_errors(design)
+	if not _multiplayer_constraints.is_empty():
+		errors = RocketDesign.multiplayer_validation_errors(design, float(_multiplayer_constraints.get("budget", 0.0)), int(_multiplayer_constraints.get("max_stages", 1)), float(_multiplayer_constraints.get("max_mass_kg", 1.0)), int(_multiplayer_constraints.get("max_weapons", 0)))
 	var status := "DESIGN VALID"
 	if not errors.is_empty():
 		status = "DESIGN NEEDS ATTENTION  •  %s" % str(errors[0])
 		if errors.size() > 1:
 			status += "\n%s" % str(errors[1])
-	_stats.text = "TOTAL MASS  %.1f t     STAGE TWR  %.2f     IDEAL ΔV  %.2f km/s     STAGES  %d\n%s" % [mass / 1000.0, twr, RocketDesign.total_delta_v(design) / 1000.0, design.get("stages", []).size(), status]
+	var budget_line := ""
+	if not _multiplayer_constraints.is_empty():
+		var budget := float(_multiplayer_constraints.get("budget", 0.0))
+		var cost := RocketDesign.multiplayer_build_cost(design)
+		budget_line = "\nBUILD COST  %.0f / %.0f credits" % [cost, budget]
+	_stats.text = "TOTAL MASS  %.1f t     STAGE TWR  %.2f     IDEAL ΔV  %.2f km/s     STAGES  %d%s\n%s" % [mass / 1000.0, twr, RocketDesign.total_delta_v(design) / 1000.0, design.get("stages", []).size(), budget_line, status]
+	if is_instance_valid(_launch_button):
+		_launch_button.disabled = not errors.is_empty()
 	_stats.add_theme_color_override("font_color", Color(0.95, 0.48, 0.38) if not errors.is_empty() else Color(0.76, 0.85, 0.94))
 
 func performance_summary_text() -> String:
