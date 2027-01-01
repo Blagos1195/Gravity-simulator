@@ -1086,9 +1086,10 @@ func _rcs_force_profile(translation_input: Vector2, rotation_input: float, cente
 		var selected_for_rotation := absf(rotation_input) > 0.001 and jet_torque * rotation_input > 0.0
 		if not selected_for_translation and not selected_for_rotation:
 			continue
-		force_total += force
-		torque_total += jet_torque
-		flow_total += float(jet.get("flow", 0.0))
+		var rotation_authority_scale := 2.5 if selected_for_rotation and translation_input.length_squared() <= 0.000001 else 1.0
+		force_total += force * rotation_authority_scale
+		torque_total += jet_torque * rotation_authority_scale
+		flow_total += float(jet.get("flow", 0.0)) * rotation_authority_scale
 		selected_jets += 1
 	return {"force": force_total, "torque": torque_total, "flow": flow_total, "jet_count": selected_jets}
 
