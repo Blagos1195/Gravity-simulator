@@ -2258,8 +2258,9 @@ func _clear_network_approval_dialog() -> void:
 	network_approval_dialog = null
 
 func _on_network_peer_disconnected(peer_id: int) -> void:
-	var product_user_id := ""
-	if network_transport == "eos":
+	var account: Dictionary = network_peer_accounts.get(peer_id, {})
+	var product_user_id := str(account.get("product_user_id", ""))
+	if product_user_id.is_empty() and network_transport == "eos":
 		var eos_multiplayer := _eos_multiplayer_service()
 		product_user_id = str(eos_multiplayer.call("get_peer_user_id", peer_id)) if eos_multiplayer != null else ""
 	if network_role == "host" and network_transport == "eos" and not product_user_id.is_empty() and network_player_roster.has(product_user_id):
@@ -2370,7 +2371,7 @@ func _network_share_local_identity(username: String, product_user_id: String) ->
 	if observed_product_user_id.is_empty() or observed_product_user_id != product_user_id:
 		_reject_network_peer(sender_id)
 		return
-	network_peer_accounts[sender_id] = {"username": cleaned_username}
+	network_peer_accounts[sender_id] = {"username": cleaned_username, "product_user_id": product_user_id}
 	if sender_id == network_pending_peer_id:
 		if network_host_is_public:
 			_authorize_network_peer(sender_id)
