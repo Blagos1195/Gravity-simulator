@@ -1151,19 +1151,21 @@ func _authorize_network_peer(peer_id: int) -> void:
 	network_pending_peer_id = 0
 	_clear_network_approval_timer()
 	_clear_network_approval_dialog()
-	var joined_after_match_start := str(network_match.get("phase", "")) == "in_progress"
-	if str(network_match.get("phase", "waiting")) == "waiting":
+	var current_phase := str(network_match.get("phase", "waiting"))
+	var joined_after_match_start := current_phase not in ["waiting", "preparing"]
+	if current_phase == "waiting":
 		network_match = MultiplayerGameModes.begin_preparation(network_match, Time.get_ticks_msec())
 		network_match_started_msec = Time.get_ticks_msec()
-	if joined_after_match_start and _network_requires_player_vehicles():
-		_send_network_snapshot(peer_id)
-		_send_network_match_config(peer_id)
-		_process_next_network_peer_request()
-		return
 	var product_user_id := ""
 	if network_transport == "eos":
 		var eos_multiplayer := _eos_multiplayer_service()
 		product_user_id = str(eos_multiplayer.call("get_peer_user_id", peer_id)) if eos_multiplayer != null else ""
+	var reconnecting_existing_slot := not product_user_id.is_empty() and network_player_roster.has(product_user_id)
+	if joined_after_match_start and _network_requires_player_vehicles() and not reconnecting_existing_slot:
+		_send_network_snapshot(peer_id)
+		_send_network_match_config(peer_id)
+		_process_next_network_peer_request()
+		return
 	if not _restore_network_player_slot(peer_id, product_user_id) and not _spawn_network_player_vehicle(peer_id):
 		_reject_network_peer(peer_id)
 		return
@@ -2421,6 +2423,8 @@ func _on_eos_peer_replaced(new_peer: MultiplayerPeer, is_new_host: bool) -> void
 		network_match_started_msec = Time.get_ticks_msec() - int(float(network_match.get("elapsed_seconds", 0.0)) * 1000.0)
 		network_state_sequence = 0
 		network_last_state_sequence = -1
+		if mode == "flight":
+			_build_flight_hud()
 		if is_instance_valid(status_label):
 			status_label.text = "NEW HOST  •  RECONNECTING PLAYERS"
 	else:
