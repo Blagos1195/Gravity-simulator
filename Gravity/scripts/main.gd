@@ -2268,12 +2268,12 @@ func _on_network_peer_disconnected(peer_id: int) -> void:
 	if network_role == "host" and network_transport == "eos" and not product_user_id.is_empty() and network_player_roster.has(product_user_id):
 		var roster_entry: Dictionary = network_player_roster[product_user_id]
 		roster_entry["peer_id"] = -1
-		roster_entry["disconnected_at_msec"] = Time.get_ticks_msec()
+		roster_entry["disconnected_at_unix_ms"] = int(Time.get_unix_time_from_system() * 1000.0)
 		roster_entry["combat_state"] = network_combat_states.get(str(peer_id), roster_entry.get("combat_state", CombatSystem.new_match_state())).duplicate(true)
 		network_player_roster[product_user_id] = roster_entry
 		network_disconnected_slots[product_user_id] = {
 			"vehicle_name": str(roster_entry.get("vehicle_name", "")),
-			"expires_at_msec": Time.get_ticks_msec() + int(NETWORK_RECONNECT_GRACE_SECONDS * 1000.0)
+			"expires_at_unix_ms": int(Time.get_unix_time_from_system() * 1000.0) + int(NETWORK_RECONNECT_GRACE_SECONDS * 1000.0)
 		}
 	else:
 		_remove_network_player_vehicle(peer_id)
@@ -2300,10 +2300,10 @@ func _on_network_peer_disconnected(peer_id: int) -> void:
 func _expire_disconnected_network_slots() -> void:
 	if network_role != "host" or network_transport != "eos":
 		return
-	var now_msec := Time.get_ticks_msec()
+	var now_unix_ms := int(Time.get_unix_time_from_system() * 1000.0)
 	for product_user_id in network_disconnected_slots.keys():
 		var slot: Dictionary = network_disconnected_slots[product_user_id]
-		if now_msec < int(slot.get("expires_at_msec", 0)):
+		if now_unix_ms < int(slot.get("expires_at_unix_ms", 0)):
 			continue
 		var vehicle_name := str(slot.get("vehicle_name", ""))
 		var vehicle := _find_vehicle_by_name(vehicle_name)
@@ -2410,6 +2410,18 @@ func _on_eos_peer_replaced(new_peer: MultiplayerPeer, is_new_host: bool) -> void
 		network_peer_vehicle_names.clear()
 		var auth := _eos_auth_service()
 		var local_product_user_id := str(auth.get("product_user_id")) if auth != null else ""
+		network_disconnected_slots.clear()
+		var now_unix_ms := int(Time.get_unix_time_from_system() * 1000.0)
+		for product_user_id in network_player_roster:
+			var roster_entry: Dictionary = network_player_roster[product_user_id]
+			var disconnected_at := int(roster_entry.get("disconnected_at_unix_ms", 0))
+			if int(roster_entry.get("peer_id", -1)) < 0 and disconnected_at > 0:
+				var expires_at := disconnected_at + int(NETWORK_RECONNECT_GRACE_SECONDS * 1000.0)
+				if expires_at > now_unix_ms:
+					network_disconnected_slots[product_user_id] = {"vehicle_name": str(roster_entry.get("vehicle_name", "")), "expires_at_unix_ms": expires_at}
+			else:
+				roster_entry.erase("disconnected_at_unix_ms")
+				network_player_roster[product_user_id] = roster_entry
 		if not local_product_user_id.is_empty() and network_player_roster.has(local_product_user_id):
 			var local_entry: Dictionary = network_player_roster[local_product_user_id]
 			var local_vehicle_name := str(local_entry.get("vehicle_name", network_local_vehicle_name))
