@@ -1340,6 +1340,7 @@ func _show_network_match_results() -> void:
 	result_window.min_size = Vector2i(420, 300)
 	result_window.transient = true
 	result_window.exclusive = true
+	result_window.close_requested.connect(result_window.queue_free)
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", 14)
 	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -3324,7 +3325,10 @@ func _show_network_vehicle_builder() -> void:
 	window.exclusive = true
 	window.close_requested.connect(func():
 		if is_instance_valid(status_label):
-			status_label.text = "Finish and submit a spacecraft design to enter the match."
+			status_label.text = "SPACECRAFT DESIGN CLOSED"
+		if is_instance_valid(network_vehicle_builder) and network_vehicle_builder == builder:
+			network_vehicle_builder = null
+		window.queue_free()
 	)
 	add_child(window)
 	var builder := RocketBuilder.new()
