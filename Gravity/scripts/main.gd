@@ -1,5 +1,27 @@
 extends Control
 
+class MenuBackdrop extends Control:
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	func _draw() -> void:
+		var viewport := size
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 194711
+		for index in range(180):
+			var star_position := Vector2(rng.randf_range(0.0, viewport.x), rng.randf_range(0.0, viewport.y))
+			var star_size := rng.randf_range(0.45, 1.35)
+			var brightness := rng.randf_range(0.25, 0.75)
+			draw_circle(star_position, star_size, Color(0.62, 0.76, 0.86, brightness))
+		var planet_center := Vector2(viewport.x * 0.79, viewport.y * 0.55)
+		var planet_radius := minf(viewport.y * 0.27, viewport.x * 0.18)
+		draw_circle(planet_center, planet_radius * 1.08, Color(0.12, 0.28, 0.36, 0.12))
+		draw_circle(planet_center, planet_radius, Color(0.055, 0.105, 0.14, 0.96))
+		draw_arc(planet_center, planet_radius, -2.55, 2.55, 96, Color(0.26, 0.56, 0.65, 0.55), 2.0, true)
+		draw_arc(planet_center, planet_radius * 1.22, -2.2, 1.85, 96, Color(0.28, 0.52, 0.61, 0.24), 1.0, true)
+		draw_line(Vector2(viewport.x * 0.53, viewport.y * 0.81), Vector2(viewport.x * 0.94, viewport.y * 0.24), Color(0.2, 0.38, 0.46, 0.12), 1.0, true)
+
 const SimulationView = preload("res://scripts/simulation_view.gd")
 const NetworkInterpolation = preload("res://scripts/network_interpolation.gd")
 const GravityTheme = preload("res://scripts/ui_theme.gd")
@@ -5445,10 +5467,8 @@ func _clear_menu_screen(next_mode: String) -> void:
 	for child in get_children():
 		child.hide()
 		child.queue_free()
-	var bg := ColorRect.new()
-	bg.color = Color(0.012, 0.018, 0.035, 1.0)
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bg := MenuBackdrop.new()
+	bg.name = "MenuBackdrop"
 	add_child(bg)
 
 func _create_menu_panel(minimum_size: Vector2) -> PanelContainer:
