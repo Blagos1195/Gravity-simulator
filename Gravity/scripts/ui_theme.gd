@@ -3,6 +3,13 @@ extends RefCounted
 static func create_theme() -> Theme:
 	var result := Theme.new()
 	result.default_font_size = 14
+	for type in ["Label", "Button", "OptionButton", "LineEdit", "SpinBox", "CheckBox", "CheckButton", "TabContainer"]:
+		result.set_font_size("font_size", type, 14)
+	result.set_constant("h_separation", "Button", 8)
+	result.set_constant("h_separation", "OptionButton", 8)
+	result.set_constant("h_separation", "CheckBox", 8)
+	result.set_constant("h_separation", "CheckButton", 8)
+	result.set_constant("minimum_character_width", "LineEdit", 14)
 	result.set_color("font_color", "Label", Color(0.82, 0.89, 0.96))
 	result.set_color("font_color", "Button", Color(0.86, 0.93, 1.0))
 	result.set_color("font_hover_color", "Button", Color(0.96, 0.99, 1.0))
