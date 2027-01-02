@@ -3461,8 +3461,8 @@ func _broadcast_network_state() -> void:
 
 func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	var viewport_size := get_viewport_rect().size
-	var window_width := maxi(640, int(minf(1120.0, viewport_size.x * 0.92)))
-	var window_height := maxi(480, int(minf(760.0, viewport_size.y * 0.9)))
+	var window_width := maxi(320, int(minf(1120.0, viewport_size.x * 0.92)))
+	var window_height := maxi(240, int(minf(760.0, viewport_size.y * 0.9)))
 	var window := Window.new()
 	window.title = "MULTIPLAYER"
 	window.size = Vector2i(window_width, window_height)
