@@ -3558,9 +3558,11 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 		challenge_selector.add_item(str(challenge_option.label))
 		challenge_selector.set_item_metadata(challenge_selector.item_count - 1, str(challenge_option.id))
 	challenge_selector.select(0)
+	challenge_selector.visible = requested_mode in [MultiplayerGameModes.CHALLENGE_COOP, MultiplayerGameModes.COOP_CAMPAIGN]
 	host_page.add_child(challenge_selector)
 	var versus_settings := VBoxContainer.new()
 	versus_settings.add_theme_constant_override("separation", 5)
+	versus_settings.visible = requested_mode == MultiplayerGameModes.PHYSICS_VERSUS
 	host_page.add_child(versus_settings)
 	var versus_heading := Label.new()
 	versus_heading.text = "PHYSICS VERSUS SETTINGS"
@@ -5248,7 +5250,9 @@ func _show_network_wait_screen() -> void:
 	copy_code_button.pressed.connect(func():
 		if not network_lobby_code.is_empty():
 			DisplayServer.clipboard_set(network_lobby_code)
-			status.text = "LOBBY CODE COPIED"
+			var copy_status := find_child("NetworkWaitingStatus", true, false) as Label
+			if is_instance_valid(copy_status):
+				copy_status.text = "LOBBY CODE COPIED"
 	)
 	code_row.add_child(copy_code_button)
 	var status := Label.new()
