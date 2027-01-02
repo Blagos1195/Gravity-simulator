@@ -3469,10 +3469,10 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	window.min_size = Vector2i(mini(900, window_width), mini(620, window_height))
 	window.transient = true
 	window.exclusive = true
-	window.theme = theme
 	window.close_requested.connect(window.queue_free)
 	add_child(window)
 	var surface := PanelContainer.new()
+	surface.theme = theme
 	surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	window.add_child(surface)
 	var margin := MarginContainer.new()
