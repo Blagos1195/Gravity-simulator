@@ -453,16 +453,6 @@ func _start_lan_host(port: int, bind_address: String = "127.0.0.1") -> bool:
 	if not _is_private_multiplayer_address(bind_address) or not IP.get_local_addresses().has(bind_address):
 		_set_network_status("HOST ONLY ON A LOCAL OR PRIVATE VPN IPv4 ADDRESS")
 		return false
-	if mode != "flight":
-		game_mode = "Sandbox"
-		career_enabled = false
-		rocket_design = RocketDesign.create_default()
-		_start_flight(false)
-	if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS and is_instance_valid(sim):
-		var host_design_errors := RocketDesign.multiplayer_validation_errors(sim.launch_design, network_build_budget, network_max_stages, network_max_mass_kg, network_max_weapons)
-		if not host_design_errors.is_empty():
-			_set_network_status("HOST ROCKET DOES NOT MEET VERSUS RULES: %s" % str(host_design_errors[0]))
-			return false
 	var peer := ENetMultiplayerPeer.new()
 	peer.set_bind_ip(bind_address)
 	var error := peer.create_server(port, EOS_MULTIPLAYER_MAX_PLAYERS - 1)
@@ -474,8 +464,7 @@ func _start_lan_host(port: int, bind_address: String = "127.0.0.1") -> bool:
 	network_roster_signature = _network_roster_signature()
 	network_snapshot_elapsed = 0.0
 	_set_network_status("PRIVATE NETWORK HOST  •  %s:%d" % [bind_address, port])
-	if is_instance_valid(status_label):
-		status_label.text = "PRIVATE NETWORK HOST  •  WAITING FOR GUESTS"
+	_show_network_wait_screen()
 	return true
 
 func _join_lan_session(address: String, port: int) -> bool:
@@ -492,6 +481,7 @@ func _join_lan_session(address: String, port: int) -> bool:
 	_prepare_network_session("joining", "lan")
 	_connect_network_client_signals()
 	_set_network_status("CONNECTING TO %s:%d ..." % [host_address, port])
+	_show_network_wait_screen()
 	return true
 
 func _prepare_network_session(role: String, transport: String) -> void:
@@ -854,21 +844,6 @@ func _host_eos_session() -> void:
 		network_operation_in_progress = false
 		return
 	eos_multiplayer.set("transport", EOS_MULTIPLAYER_TRANSPORT)
-	if network_host_save_slot > 0 and _save_exists(network_host_save_slot):
-		save_slot = network_host_save_slot
-		_start_flight(false)
-		_load_game()
-	elif mode != "flight":
-		game_mode = "Sandbox"
-		career_enabled = false
-		rocket_design = RocketDesign.create_default()
-		_start_flight(false)
-	if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS and is_instance_valid(sim):
-		var host_design_errors := RocketDesign.multiplayer_validation_errors(sim.launch_design, network_build_budget, network_max_stages, network_max_mass_kg, network_max_weapons)
-		if not host_design_errors.is_empty():
-			_set_network_status("HOST ROCKET DOES NOT MEET VERSUS RULES: %s" % str(host_design_errors[0]))
-			network_operation_in_progress = false
-			return
 	_prepare_network_session("host", "eos")
 	_connect_network_client_signals()
 	network_roster_signature = _network_roster_signature()
@@ -916,8 +891,7 @@ func _host_eos_session() -> void:
 	if is_instance_valid(network_leave_button):
 		network_leave_button.visible = true
 	_set_network_status("EOS LOBBY HOSTED. SHARE THIS CODE ONLY WITH YOUR FRIEND: %s" % lobby_id)
-	if is_instance_valid(status_label):
-		status_label.text = "EOS MULTIPLAYER HOST  •  LOBBY CODE: %s" % lobby_id
+	_show_network_wait_screen()
 	network_operation_in_progress = false
 
 func _join_eos_session(lobby_id: String) -> void:
@@ -964,6 +938,7 @@ func _join_eos_session(lobby_id: String) -> void:
 		network_lobby_code_label.text = "LOBBY CODE  %s" % code
 		network_lobby_code_label.visible = true
 	_set_network_status("CONNECTED TO EOS LOBBY. WAITING FOR THE HOST TO APPROVE YOU.")
+	_show_network_wait_screen()
 	network_operation_in_progress = false
 
 func _is_valid_eos_lobby_id(lobby_id: String) -> bool:
@@ -1047,6 +1022,9 @@ func _leave_network_session() -> void:
 	network_interpolation.reset()
 	if is_instance_valid(network_copy_code_button):
 		network_copy_code_button.visible = false
+	var waiting_roster := find_child("NetworkWaitingRoster", true, false)
+	if waiting_roster is RichTextLabel:
+		_refresh_network_wait_screen()
 	if is_instance_valid(network_host_code_field):
 		network_host_code_field.text = ""
 		var host_code_row: Node = network_host_code_field.get_parent().get_parent()
@@ -1213,6 +1191,11 @@ func _authorize_network_peer(peer_id: int) -> void:
 		_refresh_network_roster_panel()
 		_process_next_network_peer_request()
 		return
+	if not is_instance_valid(sim):
+		_send_network_match_config(peer_id)
+		_refresh_network_wait_screen()
+		_process_next_network_peer_request()
+		return
 	if not _restore_network_player_slot(peer_id, product_user_id) and not _spawn_network_player_vehicle(peer_id):
 		_reject_network_peer(peer_id)
 		return
@@ -1222,6 +1205,7 @@ func _authorize_network_peer(peer_id: int) -> void:
 	_refresh_network_roster_panel()
 	_broadcast_network_ready_state()
 	_process_next_network_peer_request()
+	_refresh_network_wait_screen()
 	if is_instance_valid(status_label):
 		status_label.text = ("EOS HOST" if network_transport == "eos" else "PRIVATE NETWORK HOST") + "  •  GUEST AUTHORIZED"
 
@@ -5264,6 +5248,119 @@ func _show_multiplayer_mode_lobby(mode_id: String) -> void:
 			lobby_list.add_child(empty_label)
 	refresh_button.pressed.connect(func(): refresh_lobbies.call())
 	refresh_lobbies.call()
+
+func _show_network_wait_screen() -> void:
+	_clear_menu_screen("network_waiting")
+	var root := VBoxContainer.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_theme_constant_override("separation", 18)
+	root.add_theme_constant_override("margin_left", 48)
+	root.add_theme_constant_override("margin_right", 48)
+	root.add_theme_constant_override("margin_top", 36)
+	root.add_theme_constant_override("margin_bottom", 36)
+	add_child(root)
+	var heading := Label.new()
+	heading.text = "MULTIPLAYER LOBBY"
+	heading.add_theme_font_size_override("font_size", 34)
+	root.add_child(heading)
+	var subtitle := Label.new()
+	subtitle.text = MultiplayerGameModes.mode_label(network_game_mode) + "  •  " + ("HOST" if network_role == "host" else "PLAYER")
+	subtitle.add_theme_font_size_override("font_size", 18)
+	root.add_child(subtitle)
+	var code_label := Label.new()
+	code_label.name = "NetworkWaitingCode"
+	code_label.text = "LOBBY CODE  " + (network_lobby_code if not network_lobby_code.is_empty() else "CONNECTING...")
+	code_label.add_theme_font_size_override("font_size", 24)
+	root.add_child(code_label)
+	var status := Label.new()
+	status.name = "NetworkWaitingStatus"
+	status.text = "Waiting for players and host approval..."
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	root.add_child(status)
+	var roster := RichTextLabel.new()
+	roster.name = "NetworkWaitingRoster"
+	roster.fit_content = false
+	roster.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	roster.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	roster.add_theme_font_size_override("normal_font_size", 19)
+	root.add_child(roster)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 12)
+	root.add_child(actions)
+	var test_button := Button.new()
+	test_button.text = "TEST ROCKET"
+	test_button.custom_minimum_size = Vector2(220, 56)
+	test_button.pressed.connect(_enter_network_flight)
+	actions.add_child(test_button)
+	var leave_button := Button.new()
+	leave_button.text = "LEAVE LOBBY"
+	leave_button.custom_minimum_size = Vector2(180, 56)
+	leave_button.pressed.connect(func():
+		_leave_network_session()
+		_build_menu()
+	)
+	actions.add_child(leave_button)
+	_refresh_network_wait_screen()
+
+func _refresh_network_wait_screen() -> void:
+	var code_label := find_child("NetworkWaitingCode", true, false) as Label
+	if is_instance_valid(code_label):
+		code_label.text = "LOBBY CODE  " + (network_lobby_code if not network_lobby_code.is_empty() else "CONNECTING...")
+	var status := find_child("NetworkWaitingStatus", true, false) as Label
+	if is_instance_valid(status):
+		status.text = "HOSTING LOBBY" if network_role == "host" else ("CONNECTED TO LOBBY" if network_role == "client" else "CONNECTING...")
+	var roster := find_child("NetworkWaitingRoster", true, false) as RichTextLabel
+	if not is_instance_valid(roster):
+		return
+	roster.clear()
+	var entries := _build_network_player_roster()
+	if entries.is_empty():
+		roster.append_text("Waiting for players to connect...")
+		return
+	for product_user_id in entries:
+		var entry: Dictionary = entries[product_user_id]
+		roster.append_text("%s    %s\n" % [str(entry.get("username", "Player")), str(entry.get("status", "CONNECTED"))])
+
+func _enter_network_flight() -> void:
+	if network_role.is_empty() or mode == "flight":
+		return
+	if network_role == "host" and network_host_save_slot > 0 and _save_exists(network_host_save_slot):
+		save_slot = network_host_save_slot
+		_start_flight(false)
+		_load_game()
+	else:
+		if network_role == "host":
+			game_mode = "Sandbox"
+			career_enabled = false
+			if rocket_design.is_empty():
+				rocket_design = RocketDesign.create_default()
+		_start_flight(false)
+	if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS and is_instance_valid(sim):
+		var design_errors := RocketDesign.multiplayer_validation_errors(sim.launch_design, network_build_budget, network_max_stages, network_max_mass_kg, network_max_weapons)
+		if not design_errors.is_empty():
+			_set_network_status("ROCKET DOES NOT MEET MULTIPLAYER RULES: %s" % str(design_errors[0]))
+			return
+	if network_role == "host":
+		for peer_key in network_authorized_peer_ids.keys():
+			var peer_id := int(peer_key)
+			var account: Dictionary = network_peer_accounts.get(peer_id, {})
+			var product_user_id := str(account.get("product_user_id", ""))
+			if not _restore_network_player_slot(peer_id, product_user_id) and not _spawn_network_player_vehicle(peer_id):
+				_reject_network_peer(peer_id)
+				continue
+			_send_network_snapshot(peer_id)
+			_send_network_match_config(peer_id)
+		_broadcast_network_match_state()
+	elif network_role == "client":
+		rpc_id(1, "_network_request_initial_state")
+
+@rpc("any_peer", "call_remote", "reliable")
+func _network_request_initial_state() -> void:
+	var sender_id := multiplayer.get_remote_sender_id()
+	if network_role != "host" or sender_id == 0 or not network_authorized_peer_ids.has(sender_id) or not is_instance_valid(sim):
+		return
+	_send_network_snapshot(sender_id)
+	_send_network_match_config(sender_id)
 
 func _clear_menu_screen(next_mode: String) -> void:
 	mode = next_mode
