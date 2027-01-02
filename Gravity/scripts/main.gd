@@ -728,13 +728,13 @@ func _show_local_player_dialog() -> void:
 	overlay.z_index = 102
 	add_child(overlay)
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(480, 230)
-	panel.size = Vector2(480, 230)
+	panel.custom_minimum_size = Vector2(520, 280)
+	panel.size = Vector2(520, 280)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	panel.offset_left = -240
-	panel.offset_right = 240
-	panel.offset_top = -115
-	panel.offset_bottom = 115
+	panel.offset_left = -260
+	panel.offset_right = 260
+	panel.offset_top = -140
+	panel.offset_bottom = 140
 	panel.z_index = 103
 	overlay.add_child(panel)
 	var margin := MarginContainer.new()
@@ -769,6 +769,18 @@ func _show_local_player_dialog() -> void:
 	close_button.text = "Close"
 	close_button.pressed.connect(overlay.queue_free)
 	actions.add_child(close_button)
+	var copy_device_id_button := Button.new()
+	copy_device_id_button.text = "Copy EOS Device ID"
+	copy_device_id_button.pressed.connect(func():
+		var auth := _eos_auth_service()
+		var product_user_id := str(auth.get("product_user_id")) if auth != null else ""
+		if product_user_id.is_empty():
+			status.text = "Connect to EOS first to load your device ID."
+		else:
+			DisplayServer.clipboard_set(product_user_id)
+			status.text = "EOS DEVICE ID COPIED."
+	)
+	layout.add_child(copy_device_id_button)
 	var clear_button := Button.new()
 	clear_button.text = "Clear"
 	clear_button.disabled = not network_role.is_empty()
