@@ -2881,12 +2881,20 @@ func _on_eos_peer_replaced(new_peer: MultiplayerPeer, is_new_host: bool) -> void
 		network_match_started_msec = Time.get_ticks_msec() - int(float(network_match.get("elapsed_seconds", 0.0)) * 1000.0)
 		network_state_sequence = 0
 		network_last_state_sequence = -1
+		network_snapshot_elapsed = 0.0
+		network_payload_receivers.clear()
+		network_payload_receive_bytes = 0
 		if mode == "flight":
 			_build_flight_hud()
 		if is_instance_valid(status_label):
 			status_label.text = "NEW HOST  •  RECONNECTING PLAYERS"
 	else:
 		network_role = "client"
+		network_state_sequence = 0
+		network_last_state_sequence = -1
+		network_interpolation.reset()
+		network_payload_receivers.clear()
+		network_payload_receive_bytes = 0
 		_connect_network_client_signals()
 		if mode == "flight":
 			_build_flight_hud()
