@@ -15,7 +15,7 @@ This Worker stores persistent EOS Device ID bans, owner/admin roles, and moderat
    - `EOS_DEPLOYMENT_ID`: Gravity's EOS Deployment ID.
 5. Deploy with `npx wrangler deploy`.
 6. Copy the deployed `workers.dev` URL into `[gravity] moderation/worker_url` in `project.godot`.
-7. Set `GRAVITY_EOS_CLIENT_SECRET` in the environment before launching the game. It is deliberately not stored in the repository.
+7. In `Project Settings > EOSG > Credentials`, set the EOS client ID and client secret for Gravity's player-facing game client. These client credentials are distributed with the P2P game build, so the associated EOS client policy must require a logged-in user and must not be a Trusted Server policy.
 
 The owner Product User ID can be copied from the local player dialog after EOS sign-in using **COPY EOS DEVICE ID**. Configure it with `npx wrangler secret put OWNER_PRODUCT_USER_ID`.
 
