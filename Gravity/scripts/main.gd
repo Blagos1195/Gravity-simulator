@@ -504,13 +504,13 @@ func _prepare_network_session(role: String, transport: String) -> void:
 		network_preparation_seconds
 	)
 	network_match_started_msec = Time.get_ticks_msec()
-	if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS:
+	if network_game_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.SCORE_DEATHMATCH, MultiplayerGameModes.LAST_SPACECRAFT_STANDING]:
 		world_scale = network_world_scale
 		infinite_weightless_fuel = false
 		realism = "Realistic"
 		PlanetarySystem.set_world_scale(network_world_scale)
 		FlightComputer.set_world_scale(network_world_scale)
-	if role == "host" and network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS and is_instance_valid(sim):
+	if role == "host" and network_game_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.SCORE_DEATHMATCH, MultiplayerGameModes.LAST_SPACECRAFT_STANDING] and is_instance_valid(sim):
 		sim.world_scale = world_scale
 		sim.realism = realism
 		sim.infinite_weightless_fuel = false
@@ -1235,7 +1235,7 @@ func _receive_network_match_config(config: Dictionary) -> void:
 	network_guest_role = str(config.get("guest_role", "engineer"))
 	network_challenge = str(config.get("challenge", "earth_orbit"))
 	network_local_vehicle_name = str(config.get("vehicle_name", ""))
-	if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS:
+	if network_game_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.SCORE_DEATHMATCH, MultiplayerGameModes.LAST_SPACECRAFT_STANDING]:
 		network_world_scale = str(config.get("world_scale", "Multiplayer 0.01x"))
 		if not ["Multiplayer 0.01x", "Multiplayer 0.05x"].has(network_world_scale):
 			network_world_scale = "Multiplayer 0.01x"
@@ -3565,10 +3565,10 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	host_page.add_child(challenge_selector)
 	var versus_settings := VBoxContainer.new()
 	versus_settings.add_theme_constant_override("separation", 5)
-	versus_settings.visible = requested_mode == MultiplayerGameModes.PHYSICS_VERSUS
+	versus_settings.visible = requested_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.SCORE_DEATHMATCH, MultiplayerGameModes.LAST_SPACECRAFT_STANDING]
 	host_page.add_child(versus_settings)
 	var versus_heading := Label.new()
-	versus_heading.text = "PHYSICS VERSUS SETTINGS"
+	versus_heading.text = "VERSUS MATCH SETTINGS"
 	versus_settings.add_child(versus_heading)
 	network_host_scale_selector = OptionButton.new()
 	network_host_scale_selector.add_item("Compact system  •  0.01×")
@@ -3741,6 +3741,14 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	host_button.text = "HOST GAME"
 	host_button.disabled = false
 	host_button.pressed.connect(func():
+		network_host_is_public = bool(network_host_privacy.get_item_metadata(network_host_privacy.selected))
+		network_challenge = str(challenge_selector.get_item_metadata(challenge_selector.selected))
+		if network_game_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.SCORE_DEATHMATCH, MultiplayerGameModes.LAST_SPACECRAFT_STANDING]:
+			network_world_scale = str(network_host_scale_selector.get_item_metadata(network_host_scale_selector.selected))
+			network_build_budget = network_host_budget_input.value
+			network_max_stages = int(network_host_stages_input.value)
+			network_max_mass_kg = network_host_mass_input.value
+			network_max_weapons = int(network_host_weapons_input.value)
 		if str(host_transport.get_item_metadata(host_transport.selected)) == "eos":
 			_host_eos_session()
 		else:
