@@ -763,14 +763,18 @@ func _ready() -> void:
 	_refresh()
 
 func _build_interface() -> void:
+	var outer_margin := MarginContainer.new()
+	outer_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	outer_margin.add_theme_constant_override("margin_left", 10)
+	outer_margin.add_theme_constant_override("margin_right", 10)
+	outer_margin.add_theme_constant_override("margin_top", 8)
+	outer_margin.add_theme_constant_override("margin_bottom", 8)
+	add_child(outer_margin)
 	var root := VBoxContainer.new()
+	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_theme_constant_override("separation", 6)
-	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	root.add_theme_constant_override("margin_left", 10)
-	root.add_theme_constant_override("margin_right", 10)
-	root.add_theme_constant_override("margin_top", 8)
-	root.add_theme_constant_override("margin_bottom", 8)
-	add_child(root)
+	outer_margin.add_child(root)
 
 	var toolbar := HBoxContainer.new()
 	toolbar.add_theme_constant_override("separation", 8)
@@ -815,7 +819,7 @@ func _build_interface() -> void:
 	root.add_child(workspace)
 
 	var parts_panel := PanelContainer.new()
-	var available_width := size.x if size.x > 0.0 else 1280.0
+	var available_width := size.x if size.x > 0.0 else get_viewport_rect().size.x
 	parts_panel.custom_minimum_size.x = clampf(available_width * 0.2, 180.0, 245.0)
 	parts_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	parts_panel.name = "PARTS"
