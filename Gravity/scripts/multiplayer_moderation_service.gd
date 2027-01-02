@@ -30,6 +30,9 @@ func set_admin(product_user_id: String, enabled: bool) -> Dictionary:
 		"product_user_id": product_user_id
 	})
 
+func get_ban_status(product_user_id: String) -> Dictionary:
+	return await _request("/v1/moderation/ban-status?product_user_id=" + product_user_id.uri_encode(), HTTPClient.METHOD_GET)
+
 func get_bans() -> Dictionary:
 	return await _request("/v1/moderation/bans", HTTPClient.METHOD_GET)
 
