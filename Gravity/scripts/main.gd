@@ -107,6 +107,8 @@ var network_control_request_count := 0
 var network_rotation_controls: Dictionary = {}
 var network_peer_accounts: Dictionary = {}
 var network_player_roster: Dictionary = {}
+var network_disconnected_slots: Dictionary = {}
+const NETWORK_RECONNECT_GRACE_SECONDS := 60.0
 var network_peer_vehicle_names: Dictionary = {}
 var network_local_vehicle_name := ""
 var network_host_vehicle_name := ""
@@ -360,6 +362,7 @@ func _add_rebind_button(parent: Node, action: String) -> void:
 func _process(delta: float) -> void:
 	_fit_windows_to_screen()
 	_expire_network_payloads()
+	_expire_disconnected_network_slots()
 	if mode == "flight":
 		if network_role == "client":
 			_update_network_interpolation()
@@ -1786,6 +1789,7 @@ func _restore_network_player_slot(peer_id: int, product_user_id: String) -> bool
 	network_peer_vehicle_names[peer_id] = vehicle_name
 	var previous_peer_id := int(entry.get("peer_id", -1))
 	var previous_state: Variant = entry.get("combat_state", network_combat_states.get(str(previous_peer_id), {}))
+	network_disconnected_slots.erase(product_user_id)
 	if previous_state is Dictionary and not previous_state.is_empty():
 		network_combat_states[str(peer_id)] = previous_state.duplicate(true)
 	else:
@@ -2254,9 +2258,26 @@ func _clear_network_approval_dialog() -> void:
 	network_approval_dialog = null
 
 func _on_network_peer_disconnected(peer_id: int) -> void:
+	var product_user_id := ""
+	if network_transport == "eos":
+		var eos_multiplayer := _eos_multiplayer_service()
+		product_user_id = str(eos_multiplayer.call("get_peer_user_id", peer_id)) if eos_multiplayer != null else ""
+	if network_role == "host" and network_transport == "eos" and not product_user_id.is_empty() and network_player_roster.has(product_user_id):
+		var roster_entry: Dictionary = network_player_roster[product_user_id]
+		roster_entry["peer_id"] = -1
+		roster_entry["disconnected_at_msec"] = Time.get_ticks_msec()
+		roster_entry["combat_state"] = network_combat_states.get(str(peer_id), roster_entry.get("combat_state", CombatSystem.new_match_state())).duplicate(true)
+		network_player_roster[product_user_id] = roster_entry
+		network_disconnected_slots[product_user_id] = {
+			"vehicle_name": str(roster_entry.get("vehicle_name", "")),
+			"expires_at_msec": Time.get_ticks_msec() + int(NETWORK_RECONNECT_GRACE_SECONDS * 1000.0)
+		}
+	else:
+		_remove_network_player_vehicle(peer_id)
 	network_peer_accounts.erase(peer_id)
 	network_authorized_peer_ids.erase(peer_id)
-	_remove_network_player_vehicle(peer_id)
+	network_peer_vehicle_names.erase(peer_id)
+	network_combat_states.erase(str(peer_id))
 	network_control_windows.erase(peer_id)
 	network_control_counts.erase(peer_id)
 	network_peer_rotation_controls.erase(peer_id)
@@ -2270,7 +2291,39 @@ func _on_network_peer_disconnected(peer_id: int) -> void:
 	_update_network_rotation_inputs()
 	if network_role == "host" and is_instance_valid(status_label):
 		status_label.text = "%s HOST  •  %d GUEST(S) CONNECTED" % ["EOS" if network_transport == "eos" else "LAN", multiplayer.get_peers().size()]
+	_refresh_network_moderation_controls()
 	_process_next_network_peer_request()
+
+func _expire_disconnected_network_slots() -> void:
+	if network_role != "host" or network_transport != "eos":
+		return
+	var now_msec := Time.get_ticks_msec()
+	for product_user_id in network_disconnected_slots.keys():
+		var slot: Dictionary = network_disconnected_slots[product_user_id]
+		if now_msec < int(slot.get("expires_at_msec", 0)):
+			continue
+		var vehicle_name := str(slot.get("vehicle_name", ""))
+		var vehicle := _find_vehicle_by_name(vehicle_name)
+		if vehicle != null:
+			var was_active := vehicle == sim
+			var index := fleet_sims.find(vehicle)
+			if index >= 0:
+				fleet_sims.remove_at(index)
+				if index < active_vehicle_index:
+					active_vehicle_index -= 1
+				elif was_active:
+					active_vehicle_index = maxi(0, mini(active_vehicle_index, fleet_sims.size() - 1))
+			vehicle.queue_free()
+			if was_active and not fleet_sims.is_empty():
+				_switch_vehicle(active_vehicle_index)
+		network_player_roster.erase(product_user_id)
+		network_disconnected_slots.erase(product_user_id)
+		for key in network_combat_states.keys():
+			if int(key) < 0:
+				network_combat_states.erase(key)
+	_refresh_vehicle_selector()
+	_refresh_network_fleet_visuals()
+	_refresh_network_moderation_controls()
 
 func _on_network_connected_to_server() -> void:
 	_set_network_status("CONNECTED  •  WAITING FOR HOST APPROVAL")
