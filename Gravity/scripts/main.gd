@@ -227,6 +227,13 @@ var network_weapon_buttons: Dictionary = {}
 var network_moderation_peer_picker: OptionButton
 var network_kick_player_button: Button
 var network_transfer_host_button: Button
+var network_ban_target_picker: OptionButton
+var network_ban_reason_input: LineEdit
+var network_permanent_ban_toggle: CheckBox
+var network_ban_button: Button
+var network_unban_button: Button
+var network_admin_button: Button
+var network_moderation_target_ids: Array[String] = []
 var network_results_window: Window
 var network_results_signature := ""
 var network_host_privacy: OptionButton
@@ -1414,23 +1421,117 @@ func _host_start_rematch() -> void:
 	_broadcast_network_match_state()
 	_refresh_network_match_label()
 
-func _refresh_network_moderation_controls() -> void:
-	if not is_instance_valid(network_moderation_peer_picker) or network_role != "host":
+func _moderation_selected_product_user_id() -> String:
+	if not is_instance_valid(network_ban_target_picker) or network_ban_target_picker.selected < 0 or network_ban_target_picker.selected >= network_moderation_target_ids.size():
+		return ""
+	return network_moderation_target_ids[network_ban_target_picker.selected]
+
+func _moderation_issue_ban() -> void:
+	var target := _moderation_selected_product_user_id()
+	if target.is_empty() or network_moderation_role not in ["owner", "admin"]:
 		return
-	var previous_peer_id := int(network_moderation_peer_picker.get_item_id(network_moderation_peer_picker.selected)) if network_moderation_peer_picker.item_count > 0 and network_moderation_peer_picker.selected >= 0 else -1
-	network_moderation_peer_picker.clear()
-	for peer_id in multiplayer.get_peers():
-		if not network_authorized_peer_ids.has(peer_id):
-			continue
-		var account: Dictionary = network_peer_accounts.get(peer_id, {})
-		var username := str(account.get("username", "Player %d" % peer_id))
-		network_moderation_peer_picker.add_item("%s  •  ID %d" % [username, peer_id], peer_id)
-		if peer_id == previous_peer_id:
-			network_moderation_peer_picker.select(network_moderation_peer_picker.item_count - 1)
-	if network_moderation_peer_picker.item_count > 0 and network_moderation_peer_picker.selected < 0:
-		network_moderation_peer_picker.select(0)
-	if is_instance_valid(network_kick_player_button):
-		network_kick_player_button.disabled = network_moderation_peer_picker.item_count == 0
+	var permanent := is_instance_valid(network_permanent_ban_toggle) and network_permanent_ban_toggle.button_pressed
+	if permanent and network_moderation_role != "owner":
+		return
+	var service := get_node_or_null("/root/GravityModeration")
+	if service == null:
+		return
+	var result: Dictionary = await service.call("issue_ban", target, str(network_ban_reason_input.text) if is_instance_valid(network_ban_reason_input) else "", permanent, 3600)
+	if bool(result.get("success", false)):
+		_set_network_status("BAN RECORDED  •  DEVICE IDENTITY BLOCKED ON FUTURE CONNECTIONS")
+		_enforce_network_ban(target)
+	else:
+		_set_network_status("BAN FAILED: %s" % str(result.get("data", {}).get("error", "Unknown error")))
+
+func _moderation_unban() -> void:
+	var target := _moderation_selected_product_user_id()
+	if target.is_empty() or network_moderation_role != "owner":
+		return
+	var service := get_node_or_null("/root/GravityModeration")
+	if service == null:
+		return
+	var result: Dictionary = await service.call("unban", target, str(network_ban_reason_input.text) if is_instance_valid(network_ban_reason_input) else "")
+	_set_network_status("PLAYER UNBANNED" if bool(result.get("success", false)) else "UNBAN FAILED")
+
+func _moderation_grant_admin() -> void:
+	var target := _moderation_selected_product_user_id()
+	if target.is_empty() or network_moderation_role != "owner":
+		return
+	var service := get_node_or_null("/root/GravityModeration")
+	if service == null:
+		return
+	var result: Dictionary = await service.call("set_admin", target, true)
+	_set_network_status("ADMIN PERMISSION GRANTED" if bool(result.get("success", false)) else "ADMIN GRANT FAILED")
+
+func _enforce_network_ban(product_user_id: String) -> void:
+	if network_role != "host":
+		rpc_id(1, "_network_request_ban_enforcement", product_user_id)
+		return
+	var service := get_node_or_null("/root/GravityModeration")
+	if service == null:
+		return
+	var result: Dictionary = await service.call("get_ban_status", product_user_id)
+	if not bool(result.get("success", false)) or not bool(result.get("data", {}).get("banned", false)):
+		return
+	for peer_id in network_peer_accounts:
+		var account: Dictionary = network_peer_accounts[peer_id]
+		if str(account.get("product_user_id", "")) == product_user_id:
+			if network_transport == "eos":
+				var eos_multiplayer := _eos_multiplayer_service()
+				if eos_multiplayer != null:
+					await eos_multiplayer.call("kick_peer_async", int(peer_id))
+			if multiplayer.get_peers().has(int(peer_id)):
+				multiplayer.multiplayer_peer.disconnect_peer(int(peer_id), true)
+			_remove_network_player_vehicle(int(peer_id))
+			network_authorized_peer_ids.erase(int(peer_id))
+			network_peer_accounts.erase(int(peer_id))
+			network_peer_vehicle_names.erase(int(peer_id))
+			network_combat_states.erase(str(peer_id))
+			break
+
+@rpc("any_peer", "call_remote", "reliable")
+func _network_request_ban_enforcement(product_user_id: String) -> void:
+	if network_role != "host" or multiplayer.get_remote_sender_id() == 0:
+		return
+	_enforce_network_ban(product_user_id)
+
+func _refresh_network_moderation_controls() -> void:
+	if is_instance_valid(network_moderation_peer_picker) and network_role == "host":
+		var previous_peer_id := int(network_moderation_peer_picker.get_item_id(network_moderation_peer_picker.selected)) if network_moderation_peer_picker.item_count > 0 and network_moderation_peer_picker.selected >= 0 else -1
+		network_moderation_peer_picker.clear()
+		for peer_id in multiplayer.get_peers():
+			if not network_authorized_peer_ids.has(peer_id):
+				continue
+			var account: Dictionary = network_peer_accounts.get(peer_id, {})
+			var username := str(account.get("username", "Player %d" % peer_id))
+			network_moderation_peer_picker.add_item("%s  •  ID %d" % [username, peer_id], peer_id)
+			if peer_id == previous_peer_id:
+				network_moderation_peer_picker.select(network_moderation_peer_picker.item_count - 1)
+		if network_moderation_peer_picker.item_count > 0 and network_moderation_peer_picker.selected < 0:
+			network_moderation_peer_picker.select(0)
+		if is_instance_valid(network_kick_player_button):
+			network_kick_player_button.disabled = network_moderation_peer_picker.item_count == 0
+	if is_instance_valid(network_ban_target_picker):
+		network_ban_target_picker.clear()
+		network_moderation_target_ids.clear()
+		var eos_multiplayer := _eos_multiplayer_service()
+		var lobby: Variant = eos_multiplayer.get("lobby") if eos_multiplayer != null else null
+		var auth := _eos_auth_service()
+		var local_id := str(auth.get("product_user_id")) if auth != null else ""
+		if lobby != null and bool(lobby.call("is_valid")):
+			for member in lobby.get("members"):
+				var product_user_id := str(member.get("product_user_id"))
+				if product_user_id.is_empty() or product_user_id == local_id:
+					continue
+				var display_name := str(member.get("display_name"))
+				network_moderation_target_ids.append(product_user_id)
+				network_ban_target_picker.add_item("%s  •  %s" % [display_name if not display_name.is_empty() else "Player", product_user_id.substr(0, 8)])
+		if is_instance_valid(network_ban_button):
+			network_ban_button.disabled = network_ban_target_picker.item_count == 0
+		if is_instance_valid(network_unban_button):
+			network_unban_button.disabled = network_ban_target_picker.item_count == 0
+		if is_instance_valid(network_admin_button):
+			network_admin_button.disabled = network_ban_target_picker.item_count == 0
 
 func _host_transfer_selected_player() -> void:
 	if network_role != "host" or network_transport != "eos" or not is_instance_valid(network_moderation_peer_picker) or network_moderation_peer_picker.selected < 0:
@@ -8042,6 +8143,38 @@ func _build_flight_hud() -> void:
 		network_transfer_host_button.visible = network_transport == "eos"
 		moderation_row.add_child(network_transfer_host_button)
 		info.add_child(moderation_row)
+		_refresh_network_moderation_controls()
+	if network_transport == "eos" and network_moderation_role in ["owner", "admin"]:
+		var ban_panel := VBoxContainer.new()
+		ban_panel.name = "NetworkGlobalModerationControls"
+		var ban_heading := Label.new()
+		ban_heading.text = "GLOBAL MODERATION"
+		ban_panel.add_child(ban_heading)
+		network_ban_target_picker = OptionButton.new()
+		ban_panel.add_child(network_ban_target_picker)
+		network_ban_reason_input = LineEdit.new()
+		network_ban_reason_input.placeholder_text = "Reason for moderation action"
+		ban_panel.add_child(network_ban_reason_input)
+		network_permanent_ban_toggle = CheckBox.new()
+		network_permanent_ban_toggle.text = "Permanent ban (owner only)"
+		network_permanent_ban_toggle.visible = network_moderation_role == "owner"
+		ban_panel.add_child(network_permanent_ban_toggle)
+		var ban_actions := HBoxContainer.new()
+		network_ban_button = Button.new()
+		network_ban_button.text = "BAN"
+		network_ban_button.pressed.connect(_moderation_issue_ban)
+		ban_actions.add_child(network_ban_button)
+		network_unban_button = Button.new()
+		network_unban_button.text = "UNBAN"
+		network_unban_button.pressed.connect(_moderation_unban)
+		ban_actions.add_child(network_unban_button)
+		if network_moderation_role == "owner":
+			network_admin_button = Button.new()
+			network_admin_button.text = "GRANT ADMIN"
+			network_admin_button.pressed.connect(_moderation_grant_admin)
+			ban_actions.add_child(network_admin_button)
+		ban_panel.add_child(ban_actions)
+		info.add_child(ban_panel)
 		_refresh_network_moderation_controls()
 	if network_game_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.ASYMMETRIC, MultiplayerGameModes.SCORE_DEATHMATCH, MultiplayerGameModes.LAST_SPACECRAFT_STANDING]:
 		var weapon_row := HBoxContainer.new()
