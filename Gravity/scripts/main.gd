@@ -6051,7 +6051,7 @@ func _show_new_game_setup() -> void:
 	setup_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	panel_root.add_child(setup_scroll)
 	var root := VBoxContainer.new()
-	root.custom_minimum_size = Vector2(setup_width, 0)
+	root.custom_minimum_size = Vector2(maxf(240.0, setup_width - 48.0), 0)
 	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	root.add_theme_constant_override("separation", 12)
 	setup_scroll.add_child(root)
@@ -6397,7 +6397,7 @@ func _show_settings() -> void:
 	settings_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	panel_root.add_child(settings_scroll)
 	settings_root = VBoxContainer.new()
-	settings_root.custom_minimum_size = Vector2(settings_width, 0)
+	settings_root.custom_minimum_size = Vector2(maxf(240.0, settings_width - 48.0), 0)
 	settings_root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	settings_root.add_theme_constant_override("separation", 14)
 	settings_scroll.add_child(settings_root)
