@@ -221,6 +221,8 @@ var network_weapon_cooldowns: Dictionary = {}
 var network_combat_last_sync_msec := 0
 var network_selected_weapon := CombatSystem.LASER
 var network_weapon_buttons: Dictionary = {}
+var network_moderation_peer_picker: OptionButton
+var network_kick_player_button: Button
 var network_host_privacy: OptionButton
 var network_join_lobby_mode: OptionButton
 var network_public_lobby_row: VBoxContainer
@@ -1280,6 +1282,45 @@ func _update_network_gameification() -> void:
 			_broadcast_network_match_state()
 	_refresh_network_match_label()
 
+func _refresh_network_moderation_controls() -> void:
+	if not is_instance_valid(network_moderation_peer_picker) or network_role != "host":
+		return
+	var previous_peer_id := int(network_moderation_peer_picker.get_item_id(network_moderation_peer_picker.selected)) if network_moderation_peer_picker.item_count > 0 and network_moderation_peer_picker.selected >= 0 else -1
+	network_moderation_peer_picker.clear()
+	for peer_id in multiplayer.get_peers():
+		if not network_authorized_peer_ids.has(peer_id):
+			continue
+		var account: Dictionary = network_peer_accounts.get(peer_id, {})
+		var username := str(account.get("username", "Player %d" % peer_id))
+		network_moderation_peer_picker.add_item("%s  •  ID %d" % [username, peer_id], peer_id)
+		if peer_id == previous_peer_id:
+			network_moderation_peer_picker.select(network_moderation_peer_picker.item_count - 1)
+	if network_moderation_peer_picker.item_count > 0 and network_moderation_peer_picker.selected < 0:
+		network_moderation_peer_picker.select(0)
+	if is_instance_valid(network_kick_player_button):
+		network_kick_player_button.disabled = network_moderation_peer_picker.item_count == 0
+
+func _host_kick_selected_player() -> void:
+	if network_role != "host" or not is_instance_valid(network_moderation_peer_picker) or network_moderation_peer_picker.selected < 0:
+		return
+	var peer_id := network_moderation_peer_picker.get_item_id(network_moderation_peer_picker.selected)
+	if peer_id <= 0 or not network_authorized_peer_ids.has(peer_id):
+		return
+	if network_transport == "eos":
+		var eos_multiplayer := _eos_multiplayer_service()
+		if eos_multiplayer == null or not bool(await eos_multiplayer.call("kick_peer_async", peer_id)):
+			_set_network_status("EOS COULD NOT KICK THAT PLAYER.")
+			return
+	if multiplayer.multiplayer_peer != null and multiplayer.get_peers().has(peer_id):
+		multiplayer.multiplayer_peer.disconnect_peer(peer_id, true)
+	_remove_network_player_vehicle(peer_id)
+	network_authorized_peer_ids.erase(peer_id)
+	network_peer_accounts.erase(peer_id)
+	network_peer_vehicle_names.erase(peer_id)
+	network_combat_states.erase(str(peer_id))
+	_refresh_network_moderation_controls()
+	_broadcast_network_match_state()
+
 func _host_set_preparation_time(seconds: float) -> void:
 	if network_role != "host" or str(network_match.get("phase", "waiting")) not in ["waiting", "preparing"]:
 		return
@@ -1361,6 +1402,7 @@ func _refresh_network_match_label() -> void:
 			score_text += "\n%d. PLAYER %d  •  %d PTS  •  %d K  •  %d D%s" % [index + 1, int(entry.get("peer_id", -1)), int(entry.get("points", 0)), int(entry.get("kills", 0)), int(entry.get("deaths", 0)), eliminated_text]
 	elif network_game_mode == MultiplayerGameModes.ASYMMETRIC:
 		score_text = "\nHOST %.0f  •  GUESTS %.0f" % [float(network_match.get("host_score", 0.0)), float(network_match.get("guest_score", 0.0))]
+	_refresh_network_moderation_controls()
 	var preparation_controls := hud_root.find_child("NetworkPreparationControls", true, false) if is_instance_valid(hud_root) else null
 	if preparation_controls != null:
 		preparation_controls.visible = network_role == "host" and str(network_match.get("phase", "waiting")) in ["waiting", "preparing"]
@@ -7756,6 +7798,18 @@ func _build_flight_hud() -> void:
 		condition_picker.item_selected.connect(func(_index: int): apply_rules.call())
 		info.add_child(competitive_controls)
 		competitive_controls.visible = str(network_match.get("phase", "waiting")) in ["waiting", "preparing"]
+	if network_role == "host":
+		var moderation_row := HBoxContainer.new()
+		moderation_row.name = "NetworkModerationControls"
+		network_moderation_peer_picker = OptionButton.new()
+		network_moderation_peer_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		moderation_row.add_child(network_moderation_peer_picker)
+		network_kick_player_button = Button.new()
+		network_kick_player_button.text = "KICK PLAYER"
+		network_kick_player_button.pressed.connect(_host_kick_selected_player)
+		moderation_row.add_child(network_kick_player_button)
+		info.add_child(moderation_row)
+		_refresh_network_moderation_controls()
 	if network_game_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.ASYMMETRIC, MultiplayerGameModes.SCORE_DEATHMATCH, MultiplayerGameModes.LAST_SPACECRAFT_STANDING]:
 		var weapon_row := HBoxContainer.new()
 		info.add_child(weapon_row)
