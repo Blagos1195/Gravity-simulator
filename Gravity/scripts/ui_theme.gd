@@ -3,6 +3,7 @@ extends RefCounted
 static func create_theme() -> Theme:
 	var result := Theme.new()
 	result.default_font_size = 14
+	result.set_font_size("font_size", "Button", 15)
 	for type in ["Label", "Button", "OptionButton", "LineEdit", "SpinBox", "CheckBox", "CheckButton", "TabContainer"]:
 		result.set_font_size("font_size", type, 14)
 	result.set_constant("h_separation", "Button", 8)
@@ -22,9 +23,9 @@ static func create_theme() -> Theme:
 	result.set_color("font_color", "CheckBox", Color(0.82, 0.89, 0.96))
 	result.set_color("font_color", "CheckButton", Color(0.82, 0.89, 0.96))
 	result.set_stylebox("panel", "PanelContainer", _surface(Color(0.025, 0.043, 0.071, 0.96), Color(0.16, 0.29, 0.42, 0.9), 9, 14))
-	result.set_stylebox("normal", "Button", _surface(Color(0.055, 0.095, 0.15), Color(0.19, 0.34, 0.48), 6, 12))
-	result.set_stylebox("hover", "Button", _surface(Color(0.085, 0.16, 0.24), Color(0.28, 0.57, 0.76), 6, 12))
-	result.set_stylebox("pressed", "Button", _surface(Color(0.08, 0.24, 0.34), Color(0.31, 0.72, 0.91), 6, 12))
+	result.set_stylebox("normal", "Button", _surface(Color(0.055, 0.095, 0.15), Color(0.19, 0.34, 0.48), 8, 14))
+	result.set_stylebox("hover", "Button", _surface(Color(0.085, 0.16, 0.24), Color(0.28, 0.57, 0.76), 8, 14))
+	result.set_stylebox("pressed", "Button", _surface(Color(0.08, 0.24, 0.34), Color(0.31, 0.72, 0.91), 8, 14))
 	result.set_stylebox("disabled", "Button", _surface(Color(0.035, 0.055, 0.08), Color(0.12, 0.18, 0.25), 6, 12))
 	result.set_stylebox("focus", "Button", _outline(Color(0.3, 0.72, 0.94), 6))
 	for type in ["OptionButton", "MenuButton"]:
@@ -72,7 +73,7 @@ static func create_theme() -> Theme:
 		result.set_stylebox("grabber_area_highlight", type, _surface(Color(0.2, 0.62, 0.82), Color(0.2, 0.62, 0.82), 4, 2))
 	for item in ["scroll", "grabber", "grabber_highlight", "grabber_pressed"]:
 		result.set_stylebox(item, "ScrollBar", _surface(Color(0.035, 0.065, 0.1), Color(0.16, 0.29, 0.42), 5, 3))
-	result.set_constant("separation", "VBoxContainer", 10)
+	result.set_constant("separation", "VBoxContainer", 12)
 	result.set_constant("separation", "HBoxContainer", 8)
 	result.set_constant("h_separation", "GridContainer", 8)
 	result.set_constant("v_separation", "GridContainer", 8)
