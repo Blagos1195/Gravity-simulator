@@ -26,6 +26,44 @@ class MenuBackdrop extends Control:
 		draw_arc(planet_center, planet_radius * 1.22, -2.2, 1.85, 96, Color(0.28, 0.52, 0.61, 0.24), 1.0, true)
 		draw_line(Vector2(viewport.x * 0.53, viewport.y * 0.81), Vector2(viewport.x * 0.94, viewport.y * 0.24), Color(0.2, 0.38, 0.46, 0.12), 1.0, true)
 
+
+class FlightInstrumentDisplay extends Control:
+	var telemetry: Dictionary = {}
+
+	func set_telemetry(values: Dictionary) -> void:
+		telemetry = values
+		queue_redraw()
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.035, 0.052, 0.068, 0.96))
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.22, 0.31, 0.36, 0.95), false, 1.0)
+		var gap := 8.0
+		var cell_width := (size.x - 24.0 - gap * 3.0) / 4.0
+		var labels := ["SPEED", "ALTITUDE", "VERTICAL SPEED", "HEADING"]
+		var values := [str(telemetry.get("speed", "0 m/s")), str(telemetry.get("altitude", "0 km")), str(telemetry.get("vertical_speed", "0 m/s")), str(telemetry.get("heading", "000°"))]
+		for index in range(4):
+			var x := 12.0 + float(index) * (cell_width + gap)
+			var rect := Rect2(Vector2(x, 10.0), Vector2(cell_width, 66.0))
+			draw_rect(rect, Color(0.055, 0.078, 0.092, 0.9))
+			draw_rect(rect, Color(0.16, 0.24, 0.28, 0.95), false, 1.0)
+			draw_string(ThemeDB.fallback_font, rect.position + Vector2(8.0, 17.0), labels[index], HORIZONTAL_ALIGNMENT_LEFT, cell_width - 16.0, 10, Color(0.52, 0.68, 0.72))
+			draw_string(ThemeDB.fallback_font, rect.position + Vector2(8.0, 48.0), values[index], HORIZONTAL_ALIGNMENT_LEFT, cell_width - 16.0, 20, Color(0.88, 0.95, 0.94))
+		var bar_width := maxf(40.0, size.x - 24.0)
+		var bar_cell_width := (bar_width - 16.0) / 3.0
+		var bars := [
+			{"label": "PROPELLANT", "fraction": clampf(float(telemetry.get("fuel_fraction", 0.0)), 0.0, 1.0), "color": Color(0.36, 0.75, 0.66)},
+			{"label": "RCS", "fraction": clampf(float(telemetry.get("rcs_fraction", 0.0)), 0.0, 1.0), "color": Color(0.42, 0.68, 0.82)},
+			{"label": "THROTTLE", "fraction": clampf(float(telemetry.get("throttle", 0.0)), 0.0, 1.0), "color": Color(0.9, 0.68, 0.32)}
+		]
+		for index in range(bars.size()):
+			var bar: Dictionary = bars[index]
+			var x := 12.0 + float(index) * (bar_cell_width + 8.0)
+			draw_string(ThemeDB.fallback_font, Vector2(x, 100.0), str(bar.label), HORIZONTAL_ALIGNMENT_LEFT, bar_cell_width, 10, Color(0.52, 0.68, 0.72))
+			var track := Rect2(Vector2(x, 108.0), Vector2(bar_cell_width, 7.0))
+			draw_rect(track, Color(0.09, 0.13, 0.15))
+			draw_rect(Rect2(track.position, Vector2(track.size.x * float(bar.fraction), track.size.y)), bar.color)
+		draw_string(ThemeDB.fallback_font, Vector2(12.0, size.y - 9.0), str(telemetry.get("warp", "TIME WARP x1")), HORIZONTAL_ALIGNMENT_LEFT, size.x - 24.0, 12, Color(0.82, 0.88, 0.86))
+
 const SimulationView = preload("res://scripts/simulation_view.gd")
 const NetworkInterpolation = preload("res://scripts/network_interpolation.gd")
 const GravityTheme = preload("res://scripts/ui_theme.gd")
@@ -215,6 +253,7 @@ var flight_hud_top: PanelContainer
 var flight_hud_right_panel: PanelContainer
 var flight_hud_right_scroll: ScrollContainer
 var flight_hud_bottom: Label
+var flight_instruments: FlightInstrumentDisplay
 var flight_hud_right: VBoxContainer
 var network_lobby_code_label: Label
 var network_lobby_code := ""
@@ -423,6 +462,8 @@ func _add_rebind_button(parent: Node, action: String) -> void:
 
 func _process(delta: float) -> void:
 	_fit_windows_to_screen()
+	if mode == "flight":
+		_refresh_flight_instruments()
 	_expire_network_payloads()
 	_expire_disconnected_network_slots()
 	if mode == "flight":
@@ -8698,19 +8739,24 @@ func _build_flight_hud() -> void:
 	_add_button(right, "LEAVE MATCH", _confirm_menu)
 
 	var bottom := Label.new()
-	bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	bottom.offset_left = 350
-	bottom.offset_right = -20
-	bottom.offset_top = -58
-	bottom.offset_bottom = -8
-	bottom.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	bottom.text = "W ENGINE ON/OFF     S CUTOFF     SPACE NEXT STAGE     X SEPARATE MODULE     ARROWS RCS TRANSLATION     A / D RCS ROTATION\nQ / E GIMBAL     H GUIDANCE     V VELOCITY VECTOR     M SOLAR SYSTEM     P PREDICTED PATH" if versus_mode else "W ENGINE ON/OFF     S CUTOFF     SPACE NEXT STAGE     X SEPARATE MODULE     ARROWS RCS TRANSLATION     A / D RCS ROTATION\nESC PAUSE     Q / E GIMBAL     H GUIDANCE     T TELESCOPE     V VELOCITY VECTOR     M SOLAR SYSTEM     P PREDICTED PATH     +/- WARP     J FAST FORWARD     F5 SAVE     F9 LOAD"
-	bottom.add_theme_font_size_override("font_size", 12)
-	bottom.add_theme_color_override("font_color", Color(0.65, 0.77, 0.9))
+	bottom.visible = false
 	flight_hud_bottom = bottom
 	hud_root.add_child(bottom)
+
+	var instrument_panel := PanelContainer.new()
+	instrument_panel.name = "FlightInstrumentPanel"
+	instrument_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	instrument_panel.position = Vector2(18.0, -174.0)
+	instrument_panel.custom_minimum_size = Vector2(570.0, 156.0)
+	var instrument_display := FlightInstrumentDisplay.new()
+	instrument_display.custom_minimum_size = Vector2(546.0, 132.0)
+	instrument_display.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	flight_instruments = instrument_display
+	instrument_panel.add_child(instrument_display)
+	hud_root.add_child(instrument_panel)
 	hud_root.resized.connect(_layout_flight_hud)
 	_layout_flight_hud()
+	_refresh_flight_instruments()
 
 func _show_flight_debrief() -> void:
 	if not is_instance_valid(sim):
@@ -8841,6 +8887,41 @@ func _export_flight_recorder() -> void:
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered_ratio(0.7)
 
+
+func _refresh_flight_instruments() -> void:
+	if not is_instance_valid(flight_instruments) or not is_instance_valid(sim):
+		return
+	var nearest_body: Dictionary = sim._nearest_body_state(sim.rocket_position, sim.rocket_position_precise)
+	var body_radius := float(nearest_body.get("radius", 0.0))
+	var altitude := maxf(0.0, float(nearest_body.get("distance", body_radius)) - body_radius)
+	var body_velocity: Vector2 = nearest_body.get("velocity", Vector2.ZERO)
+	var relative_velocity: Vector2 = sim.velocity - body_velocity
+	var relative_position: Vector2 = nearest_body.get("relative_position", Vector2.UP)
+	var vertical_speed := relative_velocity.dot(relative_position.normalized()) if relative_position.length_squared() > 0.000001 else 0.0
+	var speed := relative_velocity.length()
+	var fuel_capacity := float(sim.total_propellant_capacity()) if sim.has_method("total_propellant_capacity") else 0.0
+	var fuel_remaining := float(sim.total_propellant_remaining()) if sim.has_method("total_propellant_remaining") else 0.0
+	var rcs_capacity := float(sim._remaining_rcs_propellant_capacity()) if sim.has_method("_remaining_rcs_propellant_capacity") else 0.0
+	var rcs_remaining := float(sim.rcs_propellant_remaining)
+	var selected_warp := maxf(1.0, float(sim.time_warp))
+	var achieved_warp := maxf(0.0, float(sim.actual_time_warp))
+	var warp_text := "TIME WARP x%.0f" % selected_warp
+	if achieved_warp < selected_warp * 0.97:
+		warp_text += "  (actual x%.1f)" % achieved_warp
+	var speed_text := "%.2f km/s" % (speed / 1000.0) if speed >= 1000.0 else "%.0f m/s" % speed
+	var altitude_text := "%.1f km" % (altitude / 1000.0) if altitude >= 1000.0 else "%.0f m" % altitude
+	var heading_degrees := fposmod(rad_to_deg(float(sim.rotation_angle)), 360.0)
+	flight_instruments.set_telemetry({
+		"speed": speed_text,
+		"altitude": altitude_text,
+		"vertical_speed": "%+.0f m/s" % vertical_speed,
+		"heading": "%03.0f°" % heading_degrees,
+		"fuel_fraction": fuel_remaining / fuel_capacity if fuel_capacity > 0.0 else 0.0,
+		"rcs_fraction": rcs_remaining / rcs_capacity if rcs_capacity > 0.0 else 0.0,
+		"throttle": float(sim.throttle),
+		"warp": warp_text
+	})
+
 func _layout_flight_hud() -> void:
 	if not is_instance_valid(hud_root) or not is_instance_valid(flight_hud_top) or not is_instance_valid(flight_hud_right_panel) or not is_instance_valid(flight_hud_right_scroll) or not is_instance_valid(flight_hud_bottom) or not is_instance_valid(flight_hud_right):
 		return
@@ -8860,6 +8941,11 @@ func _layout_flight_hud() -> void:
 		flight_hud_right_panel.offset_bottom = -12
 		flight_hud_right.custom_minimum_size.x = 0
 		flight_hud_bottom.visible = false
+		var compact_instruments := hud_root.get_node_or_null("FlightInstrumentPanel")
+		if compact_instruments is Control:
+			compact_instruments.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+			compact_instruments.position = Vector2(12.0, -166.0)
+			compact_instruments.custom_minimum_size = Vector2(maxf(420.0, viewport_size.x - 24.0), 150.0)
 	else:
 		flight_hud_top.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		flight_hud_top.position = Vector2(18, 18)
@@ -8871,12 +8957,12 @@ func _layout_flight_hud() -> void:
 		flight_hud_right_panel.offset_top = 18
 		flight_hud_right_panel.offset_bottom = -78
 		flight_hud_right.custom_minimum_size.x = 235
-		flight_hud_bottom.visible = true
-		flight_hud_bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-		flight_hud_bottom.offset_left = 350
-		flight_hud_bottom.offset_right = -20
-		flight_hud_bottom.offset_top = -58
-		flight_hud_bottom.offset_bottom = -8
+		flight_hud_bottom.visible = false
+		var instrument_panel := hud_root.get_node_or_null("FlightInstrumentPanel")
+		if instrument_panel is Control:
+			instrument_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+			instrument_panel.position = Vector2(18.0, -174.0)
+			instrument_panel.custom_minimum_size = Vector2(570.0, 156.0)
 
 func _load_history_in_flight(path: String, window: Window) -> void:
 	_load_game_from_path(path)
