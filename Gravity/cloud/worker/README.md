@@ -19,7 +19,9 @@ This Worker stores persistent EOS Device ID bans, owner/admin roles, and moderat
 
 The owner Product User ID can be copied from the local player dialog after EOS sign-in using **COPY EOS DEVICE ID**. Configure it with `npx wrangler secret put OWNER_PRODUCT_USER_ID`.
 
-The EOS client secret was previously present in the tracked project configuration. Removing it from the current version does not remove it from Git history. Rotate that credential in the EOS Developer Portal, then set the replacement in the game launch environment as `GRAVITY_EOS_CLIENT_SECRET`.
+The EOS client secret belongs to the player-facing EOS client policy and is included in the distributed game build. Never use a Trusted Server client ID or secret in the game. Keep `OWNER_PRODUCT_USER_ID` and any Cloudflare API credentials in Worker secrets, not in the game.
+
+The EOS client secret was previously present in the tracked project configuration. Removing it from the current version does not remove it from Git history. Rotate that credential in the EOS Developer Portal before distributing a build, then set the replacement in `Project Settings > EOSG > Credentials`.
 
 The owner Product User ID must be configured as a Worker secret. Never put it in the game client or a public configuration file. The EOS Connect ID token is verified against Epic's published JWKS before any account, ban, or moderation request is accepted.
 
