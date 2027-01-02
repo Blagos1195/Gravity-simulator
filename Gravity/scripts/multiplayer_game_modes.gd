@@ -134,7 +134,7 @@ static func update_competitive_match(match_state: Dictionary, combat_states: Dic
 		return int(a.peer_id) < int(b.peer_id)
 	)
 	match_state["leaderboard"] = leaderboard
-	if leaderboard.is_empty():
+	if leaderboard.size() < 2:
 		return match_state
 	if mode == LAST_SPACECRAFT_STANDING:
 		var alive: Array[Dictionary] = []
