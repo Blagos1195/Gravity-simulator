@@ -257,11 +257,31 @@ var stage_manager_picker: OptionButton
 var stage_manager_status: Label
 
 func _ready() -> void:
+	get_tree().set_auto_accept_quit(false)
 	theme = GravityTheme.create_theme()
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SAVE_DIR))
 	_configure_input_actions()
 	_load_general_settings()
 	_build_menu()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_show_quit_confirmation()
+
+func _show_quit_confirmation() -> void:
+	var existing := get_node_or_null("QuitConfirmation")
+	if existing is ConfirmationDialog:
+		existing.popup_centered()
+		return
+	var dialog := ConfirmationDialog.new()
+	dialog.name = "QuitConfirmation"
+	dialog.title = "QUIT GRAVITY"
+	dialog.dialog_text = "Are you sure you want to quit?"
+	dialog.ok_button_text = "QUIT"
+	dialog.cancel_button_text = "CANCEL"
+	dialog.confirmed.connect(func(): get_tree().quit())
+	add_child(dialog)
+	dialog.popup_centered()
 
 func _configure_input_actions() -> void:
 	var config := ConfigFile.new()
@@ -3499,13 +3519,13 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	layout.add_child(description)
 
 	var stacked_pages := viewport_size.x < 920.0
-	var pages: BoxContainer = VBoxContainer.new() if stacked_pages else HBoxContainer.new()
+	var pages := VBoxContainer.new()
 	pages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pages.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	pages.add_theme_constant_override("separation", 14)
 	layout.add_child(pages)
 	var host_scroll := ScrollContainer.new()
-	host_scroll.custom_minimum_size = Vector2(0, 330) if stacked_pages else Vector2(420, 0)
+	host_scroll.custom_minimum_size = Vector2(0, 0)
 	host_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	host_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	host_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -3520,6 +3540,7 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	host_page.add_child(host_heading)
 	var join_scroll := ScrollContainer.new()
 	join_scroll.custom_minimum_size = Vector2(0, 280) if stacked_pages else Vector2(360, 0)
+	join_scroll.visible = false
 	join_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	join_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	join_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -3846,6 +3867,7 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	actions.add_child(network_leave_button)
 	var join_button := Button.new()
 	join_button.text = "Join"
+	join_button.visible = false
 	join_button.pressed.connect(func():
 		if str(join_transport.get_item_metadata(join_transport.selected)) == "eos":
 			_join_eos_session(address.text)
@@ -3854,7 +3876,7 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	)
 	actions.add_child(join_button)
 	var host_button := Button.new()
-	host_button.text = "Host"
+	host_button.text = "HOST GAME"
 	host_button.disabled = false
 	host_button.pressed.connect(func():
 		var host_slot := int(save_selector.get_item_metadata(save_selector.selected))
@@ -9899,7 +9921,7 @@ func _add_spacer(parent: Node, amount: float) -> void:
 	parent.add_child(spacer)
 
 func _quit_game() -> void:
-	get_tree().quit()
+	_show_quit_confirmation()
 
 class RocketPreview:
 	extends Control
