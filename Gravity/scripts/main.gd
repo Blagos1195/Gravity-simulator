@@ -1263,6 +1263,27 @@ func _update_network_gameification() -> void:
 			_broadcast_network_match_state()
 	_refresh_network_match_label()
 
+func _host_set_preparation_time(seconds: float) -> void:
+	if network_role != "host" or str(network_match.get("phase", "waiting")) not in ["waiting", "preparing"]:
+		return
+	if str(network_match.get("phase", "waiting")) == "preparing":
+		var elapsed := maxf(0.0, float(Time.get_ticks_msec() - int(network_match.get("preparation_started_msec", Time.get_ticks_msec()))) / 1000.0)
+		network_match["preparation_seconds"] = clampf(seconds, 0.0, 900.0)
+		network_match["preparation_started_msec"] = Time.get_ticks_msec() - int(elapsed * 1000.0)
+	else:
+		network_match = MultiplayerGameModes.set_preparation_seconds(network_match, seconds)
+	network_preparation_seconds = clampf(seconds, 0.0, 900.0)
+	_broadcast_network_match_state()
+	_refresh_network_match_label()
+
+func _host_start_match_now() -> void:
+	if network_role != "host" or str(network_match.get("phase", "waiting")) not in ["waiting", "preparing"]:
+		return
+	network_match = MultiplayerGameModes.start_match(network_match, Time.get_ticks_msec())
+	network_match_started_msec = Time.get_ticks_msec()
+	_broadcast_network_match_state()
+	_refresh_network_match_label()
+
 func network_match_elapsed_sync_due() -> bool:
 	var now_msec := Time.get_ticks_msec()
 	if now_msec - network_match_last_sync_msec < 1000:
@@ -7539,7 +7560,27 @@ func _build_flight_hud() -> void:
 	network_match_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	network_match_label.visible = not network_role.is_empty()
 	info.add_child(network_match_label)
-	if network_game_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.ASYMMETRIC]:
+	if network_role == "host":
+		var preparation_controls := HBoxContainer.new()
+		preparation_controls.name = "NetworkPreparationControls"
+		var preparation_label := Label.new()
+		preparation_label.text = "PREPARATION (SECONDS)"
+		preparation_controls.add_child(preparation_label)
+		var preparation_input := SpinBox.new()
+		preparation_input.min_value = 0
+		preparation_input.max_value = 900
+		preparation_input.step = 15
+		preparation_input.value = network_preparation_seconds
+		preparation_input.custom_minimum_size.x = 100
+		preparation_input.value_changed.connect(_host_set_preparation_time)
+		preparation_controls.add_child(preparation_input)
+		var start_match_button := Button.new()
+		start_match_button.text = "START MATCH NOW"
+		start_match_button.pressed.connect(_host_start_match_now)
+		preparation_controls.add_child(start_match_button)
+		info.add_child(preparation_controls)
+		preparation_controls.visible = str(network_match.get("phase", "waiting")) in ["waiting", "preparing"]
+	if network_game_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.ASYMMETRIC, MultiplayerGameModes.SCORE_DEATHMATCH, MultiplayerGameModes.LAST_SPACECRAFT_STANDING]:
 		var weapon_row := HBoxContainer.new()
 		info.add_child(weapon_row)
 		network_weapon_buttons.clear()
