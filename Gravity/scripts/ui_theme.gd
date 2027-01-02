@@ -22,12 +22,12 @@ static func create_theme() -> Theme:
 	result.set_color("font_color", "SpinBox", Color(0.9, 0.95, 1.0))
 	result.set_color("font_color", "CheckBox", Color(0.82, 0.89, 0.96))
 	result.set_color("font_color", "CheckButton", Color(0.82, 0.89, 0.96))
-	result.set_stylebox("panel", "PanelContainer", _surface(Color(0.025, 0.043, 0.071, 0.98), Color(0.24, 0.36, 0.46, 1.0), 2, 7))
-	result.set_stylebox("normal", "Button", _surface(Color(0.055, 0.095, 0.15), Color(0.19, 0.34, 0.48), 8, 14))
-	result.set_stylebox("hover", "Button", _surface(Color(0.085, 0.16, 0.24), Color(0.28, 0.57, 0.76), 8, 14))
-	result.set_stylebox("pressed", "Button", _surface(Color(0.08, 0.24, 0.34), Color(0.31, 0.72, 0.91), 8, 14))
+	result.set_stylebox("panel", "PanelContainer", _surface(Color(0.07, 0.09, 0.12, 0.97), Color(0.20, 0.25, 0.29, 1.0), 2, 14))
+	result.set_stylebox("normal", "Button", _surface(Color(0.085, 0.105, 0.13, 0.96), Color(0.19, 0.23, 0.27), 2, 14))
+	result.set_stylebox("hover", "Button", _surface(Color(0.13, 0.16, 0.18, 0.98), Color(0.28, 0.55, 0.65), 2, 14))
+	result.set_stylebox("pressed", "Button", _surface(Color(0.10, 0.20, 0.23, 0.98), Color(0.32, 0.72, 0.82), 2, 14))
 	result.set_stylebox("disabled", "Button", _surface(Color(0.035, 0.055, 0.08), Color(0.12, 0.18, 0.25), 6, 12))
-	result.set_stylebox("focus", "Button", _outline(Color(0.3, 0.72, 0.94), 6))
+	result.set_stylebox("focus", "Button", _outline(Color(0.35, 0.76, 0.84), 2))
 	for type in ["OptionButton", "MenuButton"]:
 		result.set_stylebox("normal", type, _surface(Color(0.035, 0.065, 0.105), Color(0.17, 0.3, 0.43), 6, 10))
 		result.set_stylebox("hover", type, _surface(Color(0.06, 0.12, 0.18), Color(0.27, 0.52, 0.7), 6, 10))
@@ -85,7 +85,7 @@ static func _surface(background: Color, border: Color, radius: int, padding: flo
 	style.bg_color = background
 	style.border_color = border
 	style.set_border_width_all(1)
-	style.set_corner_radius_all(2)
+	style.set_corner_radius_all(radius)
 	style.content_margin_left = padding * 0.55
 	style.content_margin_right = padding * 0.55
 	style.content_margin_top = padding * 0.4
