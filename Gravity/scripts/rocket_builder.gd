@@ -1840,6 +1840,36 @@ func _refresh_stages() -> void:
 		)
 		_stage_list.add_child(button)
 
+func _attach_numeric_slider(input: SpinBox) -> void:
+	var parent := input.get_parent()
+	if not is_instance_valid(parent):
+		return
+	var index := input.get_index()
+	parent.remove_child(input)
+	var controls := VBoxContainer.new()
+	controls.add_theme_constant_override("separation", 2)
+	controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(controls)
+	parent.move_child(controls, index)
+	controls.add_child(input)
+	var slider := HSlider.new()
+	slider.min_value = input.min_value
+	slider.max_value = input.max_value
+	slider.step = input.step
+	slider.value = input.value
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.custom_minimum_size.y = 18.0
+	slider.editable = input.editable
+	controls.add_child(slider)
+	slider.value_changed.connect(func(value: float):
+		if not is_equal_approx(input.value, value):
+			input.value = value
+	)
+	input.value_changed.connect(func(value: float):
+		if not is_equal_approx(slider.value, value):
+			slider.value = value
+	)
+
 func _refresh_inspector() -> void:
 	if not is_instance_valid(_inspector):
 		return
@@ -1935,6 +1965,7 @@ func _refresh_inspector() -> void:
 	rotation_input.suffix = "°"
 	rotation_input.value_changed.connect(func(value: float): _update_component_property("rotation_deg", value))
 	_inspector.add_child(rotation_input)
+	_attach_numeric_slider(rotation_input)
 	if str(component.get("kind", "")) in ["engine", "radial"]:
 		var engine_active := CheckButton.new()
 		engine_active.text = "IN ACTIVE ENGINE SET"
@@ -1957,6 +1988,7 @@ func _refresh_inspector() -> void:
 	staging_assignment.value = int(component.get("staging_stage", selected_stage_index)) + 1
 	staging_assignment.value_changed.connect(func(value: float): _update_component_property("staging_stage", int(value) - 1))
 	_inspector.add_child(staging_assignment)
+	_attach_numeric_slider(staging_assignment)
 	var action_label := Label.new()
 	action_label.text = "Staging action"
 	_inspector.add_child(action_label)
