@@ -4,6 +4,7 @@ signal time_jump_requested(target_time: float)
 
 const FlightComputer = preload("res://scripts/flight_computer.gd")
 const PlanetarySystem = preload("res://scripts/planetary_system.gd")
+const GravityTheme = preload("res://scripts/ui_theme.gd")
 
 var simulation: Control
 var rocket_design: Dictionary = {}
@@ -285,14 +286,21 @@ func configure(simulation_node: Control, design: Dictionary) -> void:
 	_refresh_state()
 
 func _build_interface() -> void:
+	var surface := PanelContainer.new()
+	surface.theme = GravityTheme.create_theme()
+	surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(surface)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	surface.add_child(margin)
 	var window_layout := VBoxContainer.new()
-	window_layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	window_layout.offset_left = 12
-	window_layout.offset_right = -12
-	window_layout.offset_top = 10
-	window_layout.offset_bottom = -10
+	window_layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	window_layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	window_layout.add_theme_constant_override("separation", 6)
-	add_child(window_layout)
+	margin.add_child(window_layout)
 
 	interface_scroll = ScrollContainer.new()
 	interface_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
