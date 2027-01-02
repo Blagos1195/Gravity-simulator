@@ -821,9 +821,9 @@ func _create_eos_credentials() -> Variant:
 		values[field] = value
 		if value.is_empty():
 			missing.append(field)
-	values.client_secret = OS.get_environment("GRAVITY_EOS_CLIENT_SECRET").strip_edges()
+	values.client_secret = str(ProjectSettings.get_setting(setting_names.client_secret, "")).strip_edges()
 	if values.client_secret.is_empty():
-		missing.append("GRAVITY_EOS_CLIENT_SECRET environment variable")
+		missing.append("EOSG client secret in Project Settings > EOSG > Credentials")
 	values.encryption_key = str(ProjectSettings.get_setting(setting_names.encryption_key, "")).strip_edges()
 	if not missing.is_empty():
 		_set_network_status("FILL THESE FIELDS IN PROJECT SETTINGS > EOSG > CREDENTIALS: %s." % ", ".join(missing).to_upper())
