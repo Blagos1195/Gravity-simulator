@@ -14,6 +14,10 @@ This Worker stores persistent EOS Device ID bans, owner/admin roles, and moderat
    - `EOS_SANDBOX_ID`: Gravity's EOS Sandbox ID.
    - `EOS_DEPLOYMENT_ID`: Gravity's EOS Deployment ID.
 5. Deploy with `npx wrangler deploy`.
+6. Copy the deployed `workers.dev` URL into `[gravity] moderation/worker_url` in `project.godot`.
+7. Set `GRAVITY_EOS_CLIENT_SECRET` in the environment before launching the game. It is deliberately not stored in the repository.
+
+The owner Product User ID is available from the EOS account identity after sign-in. Configure it with `npx wrangler secret put OWNER_PRODUCT_USER_ID`.
 
 The owner Product User ID must be configured as a Worker secret. Never put it in the game client or a public configuration file. The EOS Connect ID token is verified against Epic's published JWKS before any account, ban, or moderation request is accepted.
 
