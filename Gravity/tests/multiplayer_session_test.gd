@@ -133,9 +133,33 @@ func _run() -> void:
 	assert(not main._is_valid_eos_lobby_id("A7K9M"))
 	assert(not main._is_valid_eos_lobby_id("A7K9M20"))
 	assert(not main._is_valid_eos_lobby_id("A7K0M2"))
-	assert(MultiplayerGameModes.mode_options().size() == 4)
+	assert(MultiplayerGameModes.mode_options().size() == 6)
 	assert(MultiplayerGameModes.role_options().size() == 4)
 	assert(MultiplayerGameModes.challenge_options().size() == 4)
+	var configurable_match := MultiplayerGameModes.new_match(MultiplayerGameModes.SCORE_DEATHMATCH, "pilot", "engineer", "earth_orbit", 90.0)
+	configurable_match = MultiplayerGameModes.configure_competitive_rules(configurable_match, {"score_limit": 700, "match_duration_seconds": 900.0, "deathmatch_win_condition": "highest_at_time"})
+	assert(int(configurable_match.score_limit) == 700)
+	assert(is_equal_approx(float(configurable_match.match_duration_seconds), 900.0))
+	configurable_match = MultiplayerGameModes.begin_preparation(configurable_match, 1000)
+	configurable_match = MultiplayerGameModes.set_preparation_seconds(configurable_match, 120.0)
+	assert(is_equal_approx(float(configurable_match.preparation_seconds), 90.0))
+	configurable_match = MultiplayerGameModes.start_match(configurable_match, 2000)
+	assert(str(configurable_match.phase) == "in_progress")
+	var competitive_states := {
+		"0": {"kills": 2, "deaths": 1, "crashed": false},
+		"7": {"kills": 6, "deaths": 0, "crashed": false}
+	}
+	configurable_match = MultiplayerGameModes.update_competitive_match(configurable_match, competitive_states, 10.0)
+	assert(int(configurable_match.leaderboard[0].peer_id) == 7)
+	assert(int(configurable_match.leaderboard[0].points) == 600)
+	var last_standing := MultiplayerGameModes.new_match(MultiplayerGameModes.LAST_SPACECRAFT_STANDING)
+	last_standing = MultiplayerGameModes.configure_competitive_rules(last_standing, {"last_spacecraft_duration_seconds": 60.0})
+	last_standing = MultiplayerGameModes.update_competitive_match(last_standing, {
+		"0": {"kills": 2, "deaths": 1, "crashed": false},
+		"7": {"kills": 3, "deaths": 1, "crashed": true}
+	}, 10.0)
+	assert(not bool(last_standing.completed))
+	assert(int(last_standing.leaderboard[0].peer_id) == 7)
 	PlanetarySystem.set_world_scale("Realistic distances")
 	var normal_earth_orbital_speed := Vector2(PlanetarySystem.gravity_body_states(0.0).earth_heliocentric_velocity).length()
 	PlanetarySystem.set_world_scale("Multiplayer 0.01x")
