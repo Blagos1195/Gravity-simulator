@@ -1320,8 +1320,19 @@ func _refresh_network_match_label() -> void:
 	elif str(network_match.get("phase", "")) == "waiting":
 		objective = "WAITING FOR PLAYERS"
 	var score_text := ""
-	if network_game_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.ASYMMETRIC]:
+	if network_game_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.SCORE_DEATHMATCH, MultiplayerGameModes.LAST_SPACECRAFT_STANDING]:
+		var leaderboard: Array = network_match.get("leaderboard", [])
+		for index in range(mini(leaderboard.size(), 8)):
+			var entry: Dictionary = leaderboard[index]
+			var eliminated_text := "  •  OUT" if bool(entry.get("eliminated", false)) else ""
+			score_text += "\n%d. PLAYER %d  •  %d PTS  •  %d K  •  %d D%s" % [index + 1, int(entry.get("peer_id", -1)), int(entry.get("points", 0)), int(entry.get("kills", 0)), int(entry.get("deaths", 0)), eliminated_text]
+	elif network_game_mode == MultiplayerGameModes.ASYMMETRIC:
 		score_text = "\nHOST %.0f  •  GUESTS %.0f" % [float(network_match.get("host_score", 0.0)), float(network_match.get("guest_score", 0.0))]
+	var preparation_controls := hud_root.find_child("NetworkPreparationControls", true, false) if is_instance_valid(hud_root) else null
+	if preparation_controls != null:
+		preparation_controls.visible = network_role == "host" and str(network_match.get("phase", "waiting")) in ["waiting", "preparing"]
+	if bool(network_match.get("completed", false)):
+		objective = "MATCH COMPLETE  •  " + str(network_match.get("result_reason", network_match.get("objective", "Finished")))
 	network_match_label.text = "%s  •  %s  •  %.1f MIN\n%s%s" % [mode_label, role_label, elapsed_minutes, objective, score_text]
 	network_match_label.visible = not network_role.is_empty()
 
