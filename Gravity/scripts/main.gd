@@ -2002,6 +2002,8 @@ func _network_player_colour(product_user_id: String) -> String:
 
 func _build_network_player_roster() -> Dictionary:
 	var roster := network_player_roster.duplicate(true)
+	if network_role != "host":
+		return roster
 	var auth := _eos_auth_service()
 	if auth != null:
 		var local_id := str(auth.get("product_user_id"))
