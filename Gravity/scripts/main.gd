@@ -1343,6 +1343,9 @@ func _refresh_network_match_label() -> void:
 	var preparation_controls := hud_root.find_child("NetworkPreparationControls", true, false) if is_instance_valid(hud_root) else null
 	if preparation_controls != null:
 		preparation_controls.visible = network_role == "host" and str(network_match.get("phase", "waiting")) in ["waiting", "preparing"]
+	var competitive_controls := hud_root.find_child("NetworkCompetitiveControls", true, false) if is_instance_valid(hud_root) else null
+	if competitive_controls != null:
+		competitive_controls.visible = network_role == "host" and str(network_match.get("phase", "waiting")) in ["waiting", "preparing"]
 	if bool(network_match.get("completed", false)):
 		objective = "MATCH COMPLETE  •  " + str(network_match.get("result_reason", network_match.get("objective", "Finished")))
 	network_match_label.text = "%s  •  %s  •  %.1f MIN\n%s%s" % [mode_label, role_label, elapsed_minutes, objective, score_text]
