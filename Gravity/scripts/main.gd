@@ -818,7 +818,10 @@ func _publish_eos_lobby_metadata_async(lobby: Variant) -> bool:
 		"world_scale": network_world_scale,
 		"build_budget": int(round(network_build_budget)),
 		"max_stages": network_max_stages,
-		"max_mass_kg": int(round(network_max_mass_kg))
+		"max_mass_kg": int(round(network_max_mass_kg)),
+		"match_duration_seconds": int(round(float(network_match.get("match_duration_seconds", 600.0)))),
+		"score_limit": int(network_match.get("score_limit", 500)),
+		"win_condition": str(network_match.get("deathmatch_win_condition", "first_to_points"))
 	}
 	for key in metadata:
 		lobby.call("add_attribute", "gravity_" + str(key), str(metadata[key]))
@@ -826,6 +829,14 @@ func _publish_eos_lobby_metadata_async(lobby: Variant) -> bool:
 	if not updated:
 		_set_network_status("LOBBY CREATED, BUT ITS PUBLIC SETTINGS COULD NOT BE PUBLISHED.")
 	return updated
+
+func _refresh_eos_lobby_metadata_async() -> void:
+	if network_role != "host" or network_transport != "eos":
+		return
+	var eos_multiplayer := _eos_multiplayer_service()
+	var lobby: Variant = eos_multiplayer.get("lobby") if eos_multiplayer != null else null
+	if lobby is Object and is_instance_valid(lobby):
+		await _publish_eos_lobby_metadata_async(lobby)
 
 func _host_eos_session() -> void:
 	if network_operation_in_progress:
@@ -1666,6 +1677,7 @@ func _host_set_preparation_time(seconds: float) -> void:
 	else:
 		network_match = MultiplayerGameModes.set_preparation_seconds(network_match, seconds)
 	network_preparation_seconds = clampf(seconds, 0.0, 900.0)
+	_refresh_eos_lobby_metadata_async()
 	_broadcast_network_match_state()
 	_refresh_network_match_label()
 
@@ -1678,6 +1690,7 @@ func _host_apply_competitive_controls(target_points: float, duration_seconds: fl
 		"last_spacecraft_duration_seconds": duration_seconds,
 		"deathmatch_win_condition": win_condition
 	})
+	_refresh_eos_lobby_metadata_async()
 	_broadcast_network_match_state()
 	_refresh_network_match_label()
 
