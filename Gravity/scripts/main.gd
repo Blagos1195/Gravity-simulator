@@ -257,7 +257,9 @@ var stage_manager_status: Label
 
 func _ready() -> void:
 	get_tree().set_auto_accept_quit(false)
-	get_window().close_requested.connect(_show_quit_confirmation)
+	var main_window := get_tree().root
+	if not main_window.close_requested.is_connected(_show_quit_confirmation):
+		main_window.close_requested.connect(_show_quit_confirmation)
 	theme = GravityTheme.create_theme()
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SAVE_DIR))
 	_configure_input_actions()
@@ -271,6 +273,8 @@ func _show_quit_confirmation() -> void:
 		return
 	var dialog := ConfirmationDialog.new()
 	dialog.name = "QuitConfirmation"
+	dialog.transient = true
+	dialog.always_on_top = true
 	dialog.title = "QUIT GRAVITY"
 	dialog.dialog_text = "Are you sure you want to quit?"
 	dialog.ok_button_text = "QUIT"
