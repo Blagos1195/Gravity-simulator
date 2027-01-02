@@ -547,6 +547,10 @@ func _connect_network_client_signals() -> void:
 		var migration_callback := Callable(self, "_on_eos_peer_replaced")
 		if not eos_multiplayer.is_connected("peer_replaced", migration_callback):
 			eos_multiplayer.connect("peer_replaced", migration_callback)
+		if eos_multiplayer.has_signal("migration_failed"):
+			var failure_callback := Callable(self, "_on_eos_migration_failed")
+			if not eos_multiplayer.is_connected("migration_failed", failure_callback):
+				eos_multiplayer.connect("migration_failed", failure_callback)
 
 func _eos_platform_service() -> Node:
 	return get_node_or_null("/root/HPlatform")
@@ -2745,6 +2749,11 @@ func _on_eos_peer_replaced(new_peer: MultiplayerPeer, is_new_host: bool) -> void
 		if is_instance_valid(status_label):
 			status_label.text = "HOST MIGRATED  •  RECONNECTING"
 	_refresh_network_match_label()
+
+func _on_eos_migration_failed(message: String) -> void:
+	_set_network_status(message)
+	if is_instance_valid(status_label):
+		status_label.text = "HOST MIGRATION FAILED  •  " + message
 
 func _set_network_status(message: String) -> void:
 	if is_instance_valid(network_dialog_status):
