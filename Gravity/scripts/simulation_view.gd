@@ -1431,7 +1431,7 @@ func _advance_simulation_time(delta: float, max_steps: int = MAX_PHYSICS_STEPS_P
 	return iterations
 
 func is_catching_up() -> bool:
-	return time_warp > 0.0 and actual_time_warp + maxf(0.02, time_warp * 0.02) < time_warp
+	return not paused and not crashed and time_warp > 0.0 and actual_time_warp + maxf(0.02, time_warp * 0.02) < time_warp
 
 func next_autopilot_event_time() -> float:
 	if autopilot_enabled:
