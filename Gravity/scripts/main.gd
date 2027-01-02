@@ -227,6 +227,8 @@ var docking_assists: Dictionary = {}
 var docking_assist_modes: Dictionary = {}
 var autosave_elapsed := 0.0
 var autosave_enabled := true
+var speed_unit := "m/s"
+var altitude_unit := "km"
 var rebinding_action := ""
 var rebinding_button: Button
 var network_dialog_status: Label
@@ -374,6 +376,12 @@ func _load_general_settings() -> void:
 	var config := ConfigFile.new()
 	config.load("user://settings.cfg")
 	autosave_enabled = bool(config.get_value("general", "autosave", true))
+	speed_unit = str(config.get_value("general", "speed_unit", "m/s"))
+	altitude_unit = str(config.get_value("general", "altitude_unit", "km"))
+	if speed_unit not in ["m/s", "km/h", "km/s"]:
+		speed_unit = "m/s"
+	if altitude_unit not in ["m", "km", "ft", "mi"]:
+		altitude_unit = "km"
 	simulate_belt_collisions = bool(config.get_value("general", "simulate_belt_collisions", false))
 	var fullscreen := bool(config.get_value("general", "fullscreen", false))
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
@@ -381,6 +389,8 @@ func _load_general_settings() -> void:
 func _save_general_settings() -> void:
 	var config := ConfigFile.new()
 	config.set_value("general", "autosave", autosave_enabled)
+	config.set_value("general", "speed_unit", speed_unit)
+	config.set_value("general", "altitude_unit", altitude_unit)
 	config.set_value("general", "simulate_belt_collisions", simulate_belt_collisions)
 	config.set_value("general", "fullscreen", DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN)
 	config.save("user://settings.cfg")
@@ -6639,6 +6649,39 @@ func _show_settings() -> void:
 	belt_collisions_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	belt_collisions_note.add_theme_color_override("font_color", Color(0.58, 0.68, 0.8))
 	settings_root.add_child(belt_collisions_note)
+	_add_setting_label(settings_root, "FLIGHT UNITS")
+	var speed_row := HBoxContainer.new()
+	var speed_label := Label.new()
+	speed_label.text = "Speed"
+	speed_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	speed_row.add_child(speed_label)
+	var speed_picker := OptionButton.new()
+	for unit in ["m/s", "km/h", "km/s"]:
+		speed_picker.add_item(unit)
+		if unit == speed_unit:
+			speed_picker.select(speed_picker.item_count - 1)
+	speed_picker.item_selected.connect(func(index: int):
+		speed_unit = speed_picker.get_item_text(index)
+		_save_general_settings()
+	)
+	speed_row.add_child(speed_picker)
+	settings_root.add_child(speed_row)
+	var altitude_row := HBoxContainer.new()
+	var altitude_label := Label.new()
+	altitude_label.text = "Altitude"
+	altitude_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	altitude_row.add_child(altitude_label)
+	var altitude_picker := OptionButton.new()
+	for unit in ["m", "km", "ft", "mi"]:
+		altitude_picker.add_item(unit)
+		if unit == altitude_unit:
+			altitude_picker.select(altitude_picker.item_count - 1)
+	altitude_picker.item_selected.connect(func(index: int):
+		altitude_unit = altitude_picker.get_item_text(index)
+		_save_general_settings()
+	)
+	altitude_row.add_child(altitude_picker)
+	settings_root.add_child(altitude_row)
 	_add_setting_label(settings_root, "KEYBOARD CONTROLS")
 	for action in CONTROL_BINDINGS:
 		_add_rebind_button(settings_root, action)
@@ -8908,8 +8951,22 @@ func _refresh_flight_instruments() -> void:
 	var warp_text := "TIME WARP x%.0f" % selected_warp
 	if achieved_warp < selected_warp * 0.97:
 		warp_text += "  (actual x%.1f)" % achieved_warp
-	var speed_text := "%.2f km/s" % (speed / 1000.0) if speed >= 1000.0 else "%.0f m/s" % speed
-	var altitude_text := "%.1f km" % (altitude / 1000.0) if altitude >= 1000.0 else "%.0f m" % altitude
+	var speed_value := speed
+	match speed_unit:
+		"km/h":
+			speed_value = speed * 3.6
+		"km/s":
+			speed_value = speed / 1000.0
+	var speed_text := "%.2f %s" % [speed_value, speed_unit]
+	var altitude_value := altitude
+	match altitude_unit:
+		"km":
+			altitude_value = altitude / 1000.0
+		"ft":
+			altitude_value = altitude * 3.280839895
+		"mi":
+			altitude_value = altitude / 1609.344
+	var altitude_text := "%.1f %s" % [altitude_value, altitude_unit]
 	var heading_degrees := fposmod(rad_to_deg(float(sim.rotation_angle)), 360.0)
 	flight_instruments.set_telemetry({
 		"speed": speed_text,
