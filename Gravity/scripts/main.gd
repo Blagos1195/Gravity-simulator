@@ -761,11 +761,14 @@ func _create_eos_credentials() -> Variant:
 	}
 	var values: Dictionary = {}
 	var missing: Array[String] = []
-	for field in ["product_name", "product_version", "product_id", "sandbox_id", "deployment_id", "client_id", "client_secret"]:
+	for field in ["product_name", "product_version", "product_id", "sandbox_id", "deployment_id", "client_id"]:
 		var value := str(ProjectSettings.get_setting(setting_names[field], "")).strip_edges()
 		values[field] = value
 		if value.is_empty():
 			missing.append(field)
+	values.client_secret = OS.get_environment("GRAVITY_EOS_CLIENT_SECRET").strip_edges()
+	if values.client_secret.is_empty():
+		missing.append("GRAVITY_EOS_CLIENT_SECRET environment variable")
 	values.encryption_key = str(ProjectSettings.get_setting(setting_names.encryption_key, "")).strip_edges()
 	if not missing.is_empty():
 		_set_network_status("FILL THESE FIELDS IN PROJECT SETTINGS > EOSG > CREDENTIALS: %s." % ", ".join(missing).to_upper())
