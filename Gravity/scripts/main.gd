@@ -3903,7 +3903,7 @@ func _private_ipv4_addresses() -> Array[String]:
 	return addresses
 
 func _fit_windows_to_screen() -> void:
-	var screen_size := DisplayServer.screen_get_size()
+	var screen_size := get_viewport_rect().size
 	var available := Vector2i(maxi(320, screen_size.x - 32), maxi(240, screen_size.y - 64))
 	for child in get_tree().root.find_children("*", "Window", true, false):
 		if not child is Window:
@@ -6040,13 +6040,16 @@ func _show_new_game_setup() -> void:
 	var screen_size := DisplayServer.screen_get_size()
 	var setup_width := minf(560.0, maxf(280.0, screen_size.x - 48.0))
 	var setup_height := minf(720.0, maxf(240.0, screen_size.y - 48.0))
+	var setup_panel := _create_menu_panel(Vector2(setup_width, setup_height))
+	center.add_child(setup_panel)
+	var panel_root := _menu_panel_content(setup_panel)
 	var setup_scroll := ScrollContainer.new()
-	setup_scroll.custom_minimum_size = Vector2(setup_width, setup_height)
-	setup_scroll.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	setup_scroll.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	setup_scroll.custom_minimum_size = Vector2(maxf(240.0, setup_width - 48.0), maxf(200.0, setup_height - 48.0))
+	setup_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	setup_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	setup_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	setup_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	center.add_child(setup_scroll)
+	panel_root.add_child(setup_scroll)
 	var root := VBoxContainer.new()
 	root.custom_minimum_size = Vector2(setup_width, 0)
 	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -6281,18 +6284,20 @@ func _show_game_load() -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
-	var layout := VBoxContainer.new()
-	layout.custom_minimum_size = Vector2(minf(620.0, DisplayServer.screen_get_size().x - 48.0), 0)
+	var load_panel := _create_menu_panel(Vector2(680, 700))
+	center.add_child(load_panel)
+	var layout := _menu_panel_content(load_panel)
 	layout.add_theme_constant_override("separation", 12)
-	center.add_child(layout)
 	var heading := Label.new()
 	heading.text = "LOAD GAME"
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	heading.add_theme_font_size_override("font_size", 32)
 	layout.add_child(heading)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(minf(620.0, DisplayServer.screen_get_size().x - 48.0), minf(560.0, DisplayServer.screen_get_size().y - 220.0))
+	scroll.custom_minimum_size = Vector2(maxf(240.0, minf(620.0, get_viewport_rect().size.x - 96.0)), maxf(180.0, minf(560.0, get_viewport_rect().size.y - 260.0)))
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	layout.add_child(scroll)
 	var root := VBoxContainer.new()
 	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -6381,13 +6386,16 @@ func _show_settings() -> void:
 	var screen_size := DisplayServer.screen_get_size()
 	var settings_width := minf(520.0, maxf(280.0, screen_size.x - 48.0))
 	var settings_height := minf(720.0, maxf(240.0, screen_size.y - 48.0))
+	var settings_panel := _create_menu_panel(Vector2(settings_width, settings_height))
+	center.add_child(settings_panel)
+	var panel_root := _menu_panel_content(settings_panel)
 	var settings_scroll := ScrollContainer.new()
-	settings_scroll.custom_minimum_size = Vector2(settings_width, settings_height)
-	settings_scroll.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	settings_scroll.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	settings_scroll.custom_minimum_size = Vector2(maxf(240.0, settings_width - 48.0), maxf(200.0, settings_height - 48.0))
+	settings_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	settings_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	settings_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	settings_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	center.add_child(settings_scroll)
+	panel_root.add_child(settings_scroll)
 	settings_root = VBoxContainer.new()
 	settings_root.custom_minimum_size = Vector2(settings_width, 0)
 	settings_root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
