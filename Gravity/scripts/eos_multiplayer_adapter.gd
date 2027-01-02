@@ -194,7 +194,7 @@ func leave_async() -> bool:
 		if bool(lobby.call("is_owner")):
 			var successor := _select_successor()
 			if not successor.is_empty():
-				leave_succeeded = await transfer_host_async(successor)
+				leave_succeeded = await transfer_host_async(successor, false)
 			else:
 				leave_succeeded = bool(await lobby.call("destroy_async"))
 		else:
@@ -213,7 +213,7 @@ func leave_async() -> bool:
 	_migration_in_progress = false
 	return leave_succeeded
 
-func transfer_host_async(product_user_id: String) -> bool:
+func transfer_host_async(product_user_id: String, reconnect_old_host: bool = true) -> bool:
 	if lobby == null or not bool(lobby.call("is_owner")) or _leaving:
 		return false
 	var auth := get_node("/root/HAuth")
@@ -236,6 +236,9 @@ func transfer_host_async(product_user_id: String) -> bool:
 		_migration_in_progress = false
 		last_result = "EOS did not confirm the new lobby owner."
 		return false
+	_migration_in_progress = false
+	if reconnect_old_host:
+		_rebuild_peer_for_owner()
 	return true
 
 func _select_successor() -> String:
