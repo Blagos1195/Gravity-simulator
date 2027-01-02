@@ -4943,43 +4943,51 @@ func _show_main_menu() -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
-	var panel := _create_menu_panel(Vector2(480, 500))
+	var panel := _create_menu_panel(Vector2(520, 540))
 	center.add_child(panel)
 	var root := _menu_panel_content(panel)
-	_add_menu_heading(root, "GRAVITY", "Spaceflight")
-	_add_spacer(root, 18)
-	_add_menu_action(root, "PLAY", "Solo or multiplayer", _show_play_menu)
-	_add_menu_action(root, "SETTINGS", "Graphics, audio and controls", _show_settings)
-	_add_spacer(root, 12)
+	_add_menu_heading(root, "GRAVITY", "Spaceflight simulation")
+	_add_spacer(root, 14)
+	_add_menu_action(root, "SOLO", "Simulation and campaign", _show_solo_menu)
+	_add_menu_action(root, "MULTIPLAYER", "Versus modes and online lobbies", _show_multiplayer_mode_menu)
+	_add_menu_action(root, "SETTINGS", "Display, simulation and controls", _show_settings)
+	_add_spacer(root, 8)
 	_add_menu_action(root, "QUIT", "", _quit_game)
 
 func _show_play_menu() -> void:
-	_clear_menu_screen("play_menu")
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
-	var panel := _create_menu_panel(Vector2(560, 480))
-	center.add_child(panel)
-	var root := _menu_panel_content(panel)
-	_add_menu_heading(root, "PLAY", "Choose how you want to play")
-	_add_menu_action(root, "SOLO", "Continue a campaign, start a new game or load a save", _show_solo_menu)
-	_add_menu_action(root, "MULTIPLAYER", "Choose a multiplayer game mode", _show_multiplayer_mode_menu)
-	_add_button(root, "BACK", _show_main_menu)
+	_show_main_menu()
 
 func _show_solo_menu() -> void:
 	_clear_menu_screen("solo_menu")
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
-	var panel := _create_menu_panel(Vector2(560, 500))
+	var panel := _create_menu_panel(Vector2(600, 520))
 	center.add_child(panel)
 	var root := _menu_panel_content(panel)
-	_add_menu_heading(root, "SOLO", "Single-player campaigns")
+	_add_menu_heading(root, "SOLO", "Choose your experience")
+	_add_menu_action(root, "SIMULATION", "Set up a flight scenario and build a spacecraft", _begin_simulation)
+	_add_menu_action(root, "CAMPAIGN", "Manage a persistent space programme", _show_campaign_menu)
+	_add_button(root, "BACK", _show_main_menu)
+
+func _show_campaign_menu() -> void:
+	_clear_menu_screen("campaign_menu")
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+	var panel := _create_menu_panel(Vector2(600, 520))
+	center.add_child(panel)
+	var root := _menu_panel_content(panel)
+	_add_menu_heading(root, "CAMPAIGN", "Persistent progress and saved spacecraft")
 	var continue_button := _add_button(root, "CONTINUE", _continue_game)
 	continue_button.disabled = _latest_save_slot() <= 0
-	_add_menu_action(root, "NEW GAME", "Create a new campaign and spacecraft", _begin_new_game)
-	_add_menu_action(root, "LOAD", "Open saved campaigns and recovery history", _show_game_load)
-	_add_button(root, "BACK", _show_play_menu)
+	_add_menu_action(root, "NEW CAMPAIGN", "Start a new programme and design its first spacecraft", _begin_new_game)
+	_add_menu_action(root, "LOAD CAMPAIGN", "Open saved campaigns and recovery history", _show_game_load)
+	_add_button(root, "BACK", _show_solo_menu)
+
+func _begin_simulation() -> void:
+	game_mode = "Simulator"
+	_begin_new_game()
 
 func _show_multiplayer_mode_menu() -> void:
 	_clear_menu_screen("multiplayer_menu")
@@ -4997,13 +5005,23 @@ func _show_multiplayer_mode_menu() -> void:
 	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	root.add_theme_constant_override("separation", 9)
 	scroll.add_child(root)
-	_add_menu_heading(root, "MULTIPLAYER", "Choose a game mode")
-	for option in MultiplayerGameModes.mode_options():
-		var mode_id := str(option.id)
-		var mode_label := str(option.label)
-		var mode_description := str(option.description)
-		_add_menu_action(root, mode_label.to_upper(), mode_description, func(): _show_multiplayer_mode_lobby(mode_id))
-	_add_button(root, "BACK", _show_play_menu)
+	_add_menu_heading(root, "MULTIPLAYER", "Choose a mode, then host or join")
+	var mode_groups := [
+		{"title": "VERSUS", "ids": [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.SCORE_DEATHMATCH, MultiplayerGameModes.LAST_SPACECRAFT_STANDING, MultiplayerGameModes.ASYMMETRIC]},
+		{"title": "CO-OP", "ids": [MultiplayerGameModes.COOP_CAMPAIGN, MultiplayerGameModes.CHALLENGE_COOP]}
+	]
+	for group in mode_groups:
+		var group_heading := Label.new()
+		group_heading.text = str(group.title)
+		group_heading.add_theme_font_size_override("font_size", 15)
+		group_heading.add_theme_color_override("font_color", Color(0.48, 0.72, 0.9))
+		root.add_child(group_heading)
+		for option in MultiplayerGameModes.mode_options():
+			var mode_id := str(option.id)
+			if mode_id not in group.ids:
+				continue
+			_add_menu_action(root, str(option.label).to_upper(), str(option.description), func(): _show_multiplayer_mode_lobby(mode_id))
+	_add_button(root, "BACK", _show_main_menu)
 
 func _show_multiplayer_mode_lobby(mode_id: String) -> void:
 	network_game_mode = mode_id
