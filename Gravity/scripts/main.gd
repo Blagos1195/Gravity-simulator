@@ -168,7 +168,6 @@ var rebinding_button: Button
 var network_dialog_status: Label
 var network_invite_code_field: LineEdit
 var network_host_code_field: LineEdit
-var network_copy_code_button: Button
 var network_leave_button: Button
 var network_eos_account_button: Button
 var network_join_account_button: Button
@@ -883,8 +882,6 @@ func _host_eos_session() -> void:
 	if is_instance_valid(network_lobby_code_label):
 		network_lobby_code_label.text = "LOBBY CODE  %s" % lobby_id
 		network_lobby_code_label.visible = true
-	if is_instance_valid(network_copy_code_button):
-		network_copy_code_button.visible = true
 	if is_instance_valid(network_leave_button):
 		network_leave_button.visible = true
 	_set_network_status("EOS LOBBY HOSTED. SHARE THIS CODE ONLY WITH YOUR FRIEND: %s" % lobby_id)
@@ -1017,8 +1014,6 @@ func _leave_network_session() -> void:
 	network_state_sequence = 0
 	network_last_state_sequence = -1
 	network_interpolation.reset()
-	if is_instance_valid(network_copy_code_button):
-		network_copy_code_button.visible = false
 	var waiting_roster := find_child("NetworkWaitingRoster", true, false)
 	if waiting_roster is RichTextLabel:
 		_refresh_network_wait_screen()
@@ -3716,15 +3711,6 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	close_button.text = "CLOSE"
 	close_button.pressed.connect(window.queue_free)
 	actions.add_child(close_button)
-	network_copy_code_button = Button.new()
-	network_copy_code_button.text = "COPY LOBBY CODE"
-	network_copy_code_button.visible = network_role == "host" and network_transport == "eos"
-	network_copy_code_button.pressed.connect(func():
-		if not address.text.is_empty():
-			DisplayServer.clipboard_set(address.text)
-			_set_network_status("LOBBY CODE COPIED. SHARE IT ONLY WITH YOUR FRIEND.")
-	)
-	actions.add_child(network_copy_code_button)
 	network_leave_button = Button.new()
 	network_leave_button.text = "LEAVE SESSION"
 	network_leave_button.visible = not network_role.is_empty()
@@ -5257,18 +5243,6 @@ func _show_network_wait_screen() -> void:
 	code_label.add_theme_font_size_override("font_size", 24)
 	code_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	code_row.add_child(code_label)
-	var copy_code_button := Button.new()
-	copy_code_button.name = "NetworkWaitingCopyCode"
-	copy_code_button.text = "COPY CODE"
-	copy_code_button.disabled = network_lobby_code.is_empty()
-	copy_code_button.pressed.connect(func():
-		if not network_lobby_code.is_empty():
-			DisplayServer.clipboard_set(network_lobby_code)
-			var copy_status := find_child("NetworkWaitingStatus", true, false) as Label
-			if is_instance_valid(copy_status):
-				copy_status.text = "LOBBY CODE COPIED"
-	)
-	code_row.add_child(copy_code_button)
 	var status := Label.new()
 	status.name = "NetworkWaitingStatus"
 	status.text = "Waiting for players and host approval..."
@@ -5303,10 +5277,6 @@ func _refresh_network_wait_screen() -> void:
 	var code_label := find_child("NetworkWaitingCode", true, false) as Label
 	if is_instance_valid(code_label):
 		code_label.text = "LOBBY CODE  " + (network_lobby_code if not network_lobby_code.is_empty() else "CONNECTING...")
-	var copy_code_button := find_child("NetworkWaitingCopyCode", true, false) as Button
-	if is_instance_valid(copy_code_button):
-		copy_code_button.name = "NetworkWaitingCopyCode"
-		copy_code_button.disabled = network_lobby_code.is_empty()
 	var status := find_child("NetworkWaitingStatus", true, false) as Label
 	if is_instance_valid(status):
 		status.text = "HOSTING LOBBY" if network_role == "host" else ("CONNECTED TO LOBBY" if network_role == "client" else "CONNECTING...")
