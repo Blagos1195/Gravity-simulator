@@ -9947,16 +9947,19 @@ func _add_option_cards(selector: OptionButton, parent: Node, columns: int = 2) -
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		card.add_theme_font_size_override("font_size", 14)
 		card.button_pressed = option_index == selector.selected
-		card.pressed.connect(func():
-			selector.select(option_index)
-			selector.item_selected.emit(option_index)
-		)
+		card.pressed.connect(_select_option_card.bind(selector, buttons, option_index))
 		cards.add_child(card)
 		buttons.append(card)
 	selector.item_selected.connect(func(selected: int):
-		for option_index in range(buttons.size()):
-			buttons[option_index].button_pressed = option_index == selected
+		for button_index in range(buttons.size()):
+			buttons[button_index].button_pressed = button_index == selected
 	)
+
+func _select_option_card(selector: OptionButton, buttons: Array[Button], selected: int) -> void:
+	selector.select(selected)
+	selector.item_selected.emit(selected)
+	for button_index in range(buttons.size()):
+		buttons[button_index].button_pressed = button_index == selected
 
 func _add_button(parent: Node, text_value: String, callback: Callable) -> Button:
 	var button := Button.new()
