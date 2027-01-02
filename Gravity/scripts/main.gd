@@ -3548,24 +3548,10 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	network_host_privacy.select(0)
 	host_page.add_child(network_host_privacy)
 
-	var mode_label := Label.new()
-	mode_label.text = "Game mode"
-	host_page.add_child(mode_label)
-	var host_mode_selector := OptionButton.new()
-	host_mode_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for mode_option in MultiplayerGameModes.mode_options():
-		host_mode_selector.add_item(str(mode_option.label))
-		host_mode_selector.set_item_metadata(host_mode_selector.item_count - 1, str(mode_option.id))
 	var requested_mode := selected_mode if not selected_mode.is_empty() else network_game_mode
-	var selected_mode_index := 0
-	for mode_index in range(host_mode_selector.item_count):
-		if str(host_mode_selector.get_item_metadata(mode_index)) == requested_mode:
-			selected_mode_index = mode_index
-			break
-	host_mode_selector.select(selected_mode_index)
-	host_mode_selector.visible = selected_mode.is_empty()
+	if requested_mode.is_empty():
+		requested_mode = MultiplayerGameModes.PHYSICS_VERSUS
 	network_game_mode = requested_mode
-	host_page.add_child(host_mode_selector)
 
 	var challenge_selector := OptionButton.new()
 	for challenge_option in MultiplayerGameModes.challenge_options():
@@ -5246,11 +5232,25 @@ func _show_network_wait_screen() -> void:
 	subtitle.text = MultiplayerGameModes.mode_label(network_game_mode) + "  •  " + ("HOST" if network_role == "host" else "PLAYER")
 	subtitle.add_theme_font_size_override("font_size", 18)
 	root.add_child(subtitle)
+	var code_row := HBoxContainer.new()
+	code_row.add_theme_constant_override("separation", 10)
+	root.add_child(code_row)
 	var code_label := Label.new()
 	code_label.name = "NetworkWaitingCode"
 	code_label.text = "LOBBY CODE  " + (network_lobby_code if not network_lobby_code.is_empty() else "CONNECTING...")
 	code_label.add_theme_font_size_override("font_size", 24)
-	root.add_child(code_label)
+	code_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	code_row.add_child(code_label)
+	var copy_code_button := Button.new()
+	copy_code_button.name = "NetworkWaitingCopyCode"
+	copy_code_button.text = "COPY CODE"
+	copy_code_button.disabled = network_lobby_code.is_empty()
+	copy_code_button.pressed.connect(func():
+		if not network_lobby_code.is_empty():
+			DisplayServer.clipboard_set(network_lobby_code)
+			status.text = "LOBBY CODE COPIED"
+	)
+	code_row.add_child(copy_code_button)
 	var status := Label.new()
 	status.name = "NetworkWaitingStatus"
 	status.text = "Waiting for players and host approval..."
@@ -5285,6 +5285,10 @@ func _refresh_network_wait_screen() -> void:
 	var code_label := find_child("NetworkWaitingCode", true, false) as Label
 	if is_instance_valid(code_label):
 		code_label.text = "LOBBY CODE  " + (network_lobby_code if not network_lobby_code.is_empty() else "CONNECTING...")
+	var copy_code_button := find_child("NetworkWaitingCopyCode", true, false) as Button
+	if is_instance_valid(copy_code_button):
+		copy_code_button.name = "NetworkWaitingCopyCode"
+		copy_code_button.disabled = network_lobby_code.is_empty()
 	var status := find_child("NetworkWaitingStatus", true, false) as Label
 	if is_instance_valid(status):
 		status.text = "HOSTING LOBBY" if network_role == "host" else ("CONNECTED TO LOBBY" if network_role == "client" else "CONNECTING...")
@@ -5354,16 +5358,13 @@ func _network_request_initial_state() -> void:
 func _clear_menu_screen(next_mode: String) -> void:
 	mode = next_mode
 	for child in get_children():
+		child.visible = false
 		child.queue_free()
 	var bg := ColorRect.new()
-	bg.color = Color(0.012, 0.018, 0.035)
+	bg.color = Color(0.012, 0.018, 0.035, 1.0)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
-	var stars := Starfield.new()
-	stars.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(stars)
 
 func _create_menu_panel(minimum_size: Vector2) -> PanelContainer:
 	var viewport_size := get_viewport_rect().size
