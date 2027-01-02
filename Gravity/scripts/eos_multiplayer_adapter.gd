@@ -12,6 +12,7 @@ var last_result := ""
 var active := false
 signal peer_joined(peer_id: int)
 signal peer_replaced(peer: MultiplayerPeer, is_owner: bool)
+signal migration_failed(message: String)
 
 var _leaving := false
 var _migration_in_progress := false
@@ -311,6 +312,7 @@ func _rebuild_peer_for_owner() -> void:
 	_migration_in_progress = false
 	if not _leaving and lobby != null and bool(lobby.call("is_valid")):
 		last_result = "Host migration could not restore the EOS transport. Leave and rejoin the lobby."
+		migration_failed.emit(last_result)
 
 func kick_peer_async(peer_id: int) -> bool:
 	if lobby == null or not bool(lobby.call("is_owner")):
