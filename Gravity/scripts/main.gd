@@ -109,6 +109,7 @@ var network_rotation_controls: Dictionary = {}
 var network_peer_accounts: Dictionary = {}
 var network_player_roster: Dictionary = {}
 var network_player_ready: Dictionary = {}
+var network_peer_flight_ready: Dictionary = {}
 var network_roster_panel: VBoxContainer
 var network_disconnected_slots: Dictionary = {}
 const NETWORK_RECONNECT_GRACE_SECONDS := 60.0
@@ -1011,6 +1012,7 @@ func _leave_network_session() -> void:
 	network_peer_accounts.clear()
 	network_peer_vehicle_names.clear()
 	network_player_roster.clear()
+	network_peer_flight_ready.clear()
 	network_disconnected_slots.clear()
 	network_local_vehicle_name = ""
 	network_host_vehicle_name = ""
@@ -1191,7 +1193,7 @@ func _authorize_network_peer(peer_id: int) -> void:
 		_refresh_network_roster_panel()
 		_process_next_network_peer_request()
 		return
-	if not is_instance_valid(sim):
+	if not is_instance_valid(sim) or not bool(network_peer_flight_ready.get(peer_id, false)):
 		_send_network_match_config(peer_id)
 		_refresh_network_wait_screen()
 		_process_next_network_peer_request()
@@ -5341,8 +5343,11 @@ func _enter_network_flight() -> void:
 			_set_network_status("ROCKET DOES NOT MEET MULTIPLAYER RULES: %s" % str(design_errors[0]))
 			return
 	if network_role == "host":
+		network_host_vehicle_name = str(sim.vehicle_name)
 		for peer_key in network_authorized_peer_ids.keys():
 			var peer_id := int(peer_key)
+			if not bool(network_peer_flight_ready.get(peer_id, false)):
+				continue
 			var account: Dictionary = network_peer_accounts.get(peer_id, {})
 			var product_user_id := str(account.get("product_user_id", ""))
 			if not _restore_network_player_slot(peer_id, product_user_id) and not _spawn_network_player_vehicle(peer_id):
@@ -5357,10 +5362,19 @@ func _enter_network_flight() -> void:
 @rpc("any_peer", "call_remote", "reliable")
 func _network_request_initial_state() -> void:
 	var sender_id := multiplayer.get_remote_sender_id()
-	if network_role != "host" or sender_id == 0 or not network_authorized_peer_ids.has(sender_id) or not is_instance_valid(sim):
+	if network_role != "host" or sender_id == 0 or not network_authorized_peer_ids.has(sender_id):
+		return
+	network_peer_flight_ready[sender_id] = true
+	if not is_instance_valid(sim):
+		return
+	var account: Dictionary = network_peer_accounts.get(sender_id, {})
+	var product_user_id := str(account.get("product_user_id", ""))
+	if not _restore_network_player_slot(sender_id, product_user_id) and not _spawn_network_player_vehicle(sender_id):
+		_reject_network_peer(sender_id)
 		return
 	_send_network_snapshot(sender_id)
 	_send_network_match_config(sender_id)
+	_broadcast_network_match_state()
 
 func _clear_menu_screen(next_mode: String) -> void:
 	mode = next_mode
