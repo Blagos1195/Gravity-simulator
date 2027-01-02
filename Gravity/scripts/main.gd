@@ -171,6 +171,7 @@ var network_host_code_field: LineEdit
 var network_copy_code_button: Button
 var network_leave_button: Button
 var network_eos_account_button: Button
+var network_join_account_button: Button
 const CONTROL_BINDINGS := {
 	"engine_toggle": ["ENGINE TOGGLE", KEY_W],
 	"throttle_cutoff": ["ENGINE CUTOFF", KEY_S],
@@ -572,15 +573,14 @@ func _eos_services_available() -> bool:
 	)
 
 func _refresh_eos_account_button() -> void:
-	if not is_instance_valid(network_eos_account_button):
-		return
 	var profile := get_node_or_null("/root/LocalPlayer")
+	var button_text := "SET LOCAL USERNAME"
 	if profile != null and bool(profile.call("is_signed_in")):
-		network_eos_account_button.text = "PLAYER: %s" % str(profile.get("username"))
-		network_eos_account_button.disabled = false
-	else:
-		network_eos_account_button.text = "SET LOCAL USERNAME"
-		network_eos_account_button.disabled = false
+		button_text = "PLAYER: %s" % str(profile.get("username"))
+	for account_button in [network_eos_account_button, network_join_account_button]:
+		if is_instance_valid(account_button):
+			account_button.text = button_text
+			account_button.disabled = false
 
 func _sign_in_to_eos() -> void:
 	_show_local_player_dialog()
@@ -3738,6 +3738,7 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	network_host_weapons_input.value = network_max_weapons
 	network_host_weapons_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	weapons_row.add_child(network_host_weapons_input)
+	_attach_numeric_slider(network_host_weapons_input)
 
 	var join_transport := OptionButton.new()
 	join_transport.add_item("EOS Internet")
@@ -3750,6 +3751,8 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	join_name_button.text = "Set local username"
 	join_name_button.pressed.connect(func(): _show_local_player_dialog())
 	join_page.add_child(join_name_button)
+	network_join_account_button = join_name_button
+	_refresh_eos_account_button()
 	var address := LineEdit.new()
 	address.placeholder_text = "6-character lobby code"
 	address.max_length = 6
@@ -3808,6 +3811,7 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 		join_port_row.visible = not eos_selected
 	join_transport.item_selected.connect(join_update_fields)
 	join_update_fields.call(join_transport.selected)
+	_refresh_eos_account_button()
 
 	network_dialog_status = Label.new()
 	network_dialog_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -9832,29 +9836,40 @@ func _attach_numeric_slider(input: SpinBox) -> void:
 	var index := input.get_index()
 	parent.remove_child(input)
 	var controls := VBoxContainer.new()
-	controls.add_theme_constant_override("separation", 2)
+	controls.add_theme_constant_override("separation", 3)
 	controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(controls)
 	parent.move_child(controls, index)
-	controls.add_child(input)
+	var value_label := Label.new()
+	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	value_label.text = "%s%s%s" % [input.prefix, _format_numeric_slider_value(input.value, input.step), input.suffix]
+	controls.add_child(value_label)
 	var slider := HSlider.new()
 	slider.min_value = input.min_value
 	slider.max_value = input.max_value
 	slider.step = input.step
 	slider.value = input.value
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	slider.custom_minimum_size.y = 18.0
+	slider.custom_minimum_size.y = 22.0
 	slider.editable = input.editable
 	controls.add_child(slider)
+	input.visible = false
+	controls.add_child(input)
 	slider.value_changed.connect(func(value: float):
 		if not is_equal_approx(input.value, value):
 			input.value = value
+		value_label.text = "%s%s%s" % [input.prefix, _format_numeric_slider_value(value, input.step), input.suffix]
 	)
 	input.value_changed.connect(func(value: float):
 		if not is_equal_approx(slider.value, value):
 			slider.value = value
+		value_label.text = "%s%s%s" % [input.prefix, _format_numeric_slider_value(value, input.step), input.suffix]
 	)
 
+func _format_numeric_slider_value(value: float, step_value: float) -> String:
+	if step_value >= 1.0:
+		return str(int(round(value)))
+	return str(snappedf(value, step_value))
 func _add_scenario_spinbox(parent: Node, label_text: String, minimum: float, maximum: float, step_value: float, initial_value: float) -> SpinBox:
 	var row := HBoxContainer.new()
 	var label := Label.new()
