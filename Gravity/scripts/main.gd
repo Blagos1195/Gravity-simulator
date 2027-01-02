@@ -3497,7 +3497,7 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	description.add_theme_color_override("font_color", Color(0.62, 0.74, 0.86))
 	layout.add_child(description)
 
-	var stacked_pages := viewport_size.x < 1320.0
+	var stacked_pages := viewport_size.x < 920.0
 	var pages: BoxContainer = VBoxContainer.new() if stacked_pages else HBoxContainer.new()
 	pages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pages.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -5128,7 +5128,7 @@ func _show_multiplayer_mode_lobby(mode_id: String) -> void:
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	description.add_theme_color_override("font_color", Color(0.62, 0.74, 0.86))
 	root.add_child(description)
-	var stacked_columns := get_viewport_rect().size.x < 1320.0
+	var stacked_columns := get_viewport_rect().size.x < 930.0
 	var columns: BoxContainer = VBoxContainer.new() if stacked_columns else HBoxContainer.new()
 	columns.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
