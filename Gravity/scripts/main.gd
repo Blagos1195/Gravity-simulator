@@ -4898,7 +4898,21 @@ func _jump_to_next_autopilot_event(report: Label) -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if mode != "flight" or not event is InputEventKey or not event.pressed or event.echo:
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if event.keycode == KEY_ESCAPE:
+		for child_index in range(get_child_count() - 1, -1, -1):
+			var child := get_child(child_index)
+			if child is Window and child.visible:
+				child.queue_free()
+				get_viewport().set_input_as_handled()
+				return
+		if mode == "flight":
+			if network_role.is_empty() or network_game_mode != MultiplayerGameModes.PHYSICS_VERSUS:
+				_pause_simulation()
+			get_viewport().set_input_as_handled()
+		return
+	if mode != "flight":
 		return
 	if event.keycode == KEY_F5:
 		_save_game(false)
