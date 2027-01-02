@@ -6275,7 +6275,7 @@ func _show_new_game_setup() -> void:
 		_confirm_new_game_slot()
 	)
 	root.add_child(continue_button)
-	_add_button(root, "BACK", _build_menu)
+	_add_button(root, "BACK", _show_solo_menu)
 
 func _save_exists(slot: int) -> bool:
 	return FileAccess.file_exists("%s/slot_%02d.json" % [SAVE_DIR, slot])
@@ -6329,7 +6329,7 @@ func _show_game_load() -> void:
 	var layout := _menu_panel_content(load_panel)
 	layout.add_theme_constant_override("separation", 12)
 	var heading := Label.new()
-	heading.text = "LOAD GAME"
+	heading.text = "LOAD CAMPAIGN"
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	heading.add_theme_font_size_override("font_size", 32)
 	layout.add_child(heading)
@@ -6392,7 +6392,7 @@ func _show_game_load() -> void:
 			restore_button.pressed.connect(_load_menu_path.bind(slot, history_path))
 			history_row.add_child(restore_button)
 			_add_button(history_row, "DELETE", _confirm_delete_save.bind(slot, history_path, history_kind))
-	_add_button(layout, "BACK", _build_menu)
+	_add_button(layout, "BACK", _show_campaign_menu)
 
 func _confirm_delete_save(slot: int, path: String, description: String) -> void:
 	var confirmation := ConfirmationDialog.new()
