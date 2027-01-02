@@ -1222,6 +1222,8 @@ func _authorize_network_peer(peer_id: int) -> void:
 		return
 	_send_network_snapshot(peer_id)
 	_send_network_match_config(peer_id)
+	_broadcast_network_match_state()
+	_refresh_network_roster_panel()
 	_process_next_network_peer_request()
 	if is_instance_valid(status_label):
 		status_label.text = ("EOS HOST" if network_transport == "eos" else "PRIVATE NETWORK HOST") + "  •  GUEST AUTHORIZED"
@@ -2587,6 +2589,8 @@ func _on_network_peer_disconnected(peer_id: int) -> void:
 	if network_role == "host" and is_instance_valid(status_label):
 		status_label.text = "%s HOST  •  %d GUEST(S) CONNECTED" % ["EOS" if network_transport == "eos" else "LAN", multiplayer.get_peers().size()]
 	_refresh_network_moderation_controls()
+	_broadcast_network_match_state()
+	_refresh_network_roster_panel()
 	_process_next_network_peer_request()
 
 func _expire_disconnected_network_slots() -> void:
@@ -2619,6 +2623,8 @@ func _expire_disconnected_network_slots() -> void:
 	_refresh_vehicle_selector()
 	_refresh_network_fleet_visuals()
 	_refresh_network_moderation_controls()
+	_broadcast_network_match_state()
+	_refresh_network_roster_panel()
 
 func _on_network_connected_to_server() -> void:
 	_set_network_status("CONNECTED  •  WAITING FOR HOST APPROVAL")
