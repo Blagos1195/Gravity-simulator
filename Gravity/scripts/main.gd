@@ -5058,14 +5058,15 @@ func _show_multiplayer_mode_menu() -> void:
 	add_child(center)
 	var panel := _create_menu_panel(Vector2(680, 680))
 	center.add_child(panel)
+	var panel_content := _menu_panel_content(panel)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(scroll)
+	panel_content.add_child(scroll)
 	var root := VBoxContainer.new()
 	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	root.add_theme_constant_override("separation", 9)
+	root.add_theme_constant_override("separation", 12)
 	scroll.add_child(root)
 	_add_menu_heading(root, "MULTIPLAYER", "Choose a mode, then host or join")
 	var mode_groups := [
@@ -5435,12 +5436,13 @@ func _clear_menu_screen(next_mode: String) -> void:
 func _create_menu_panel(minimum_size: Vector2) -> PanelContainer:
 	var viewport_size := get_viewport_rect().size
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(minf(minimum_size.x, maxf(300.0, viewport_size.x - 48.0)), minf(minimum_size.y, maxf(300.0, viewport_size.y - 48.0)))
-	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	panel.custom_minimum_size = viewport_size
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var margin := MarginContainer.new()
-	var horizontal_margin := 16 if viewport_size.x < 1000.0 else 24
-	var vertical_margin := 14 if viewport_size.y < 700.0 else 20
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var horizontal_margin := 28 if viewport_size.x < 1000.0 else 48
+	var vertical_margin := 20 if viewport_size.y < 700.0 else 36
 	margin.add_theme_constant_override("margin_left", horizontal_margin)
 	margin.add_theme_constant_override("margin_right", horizontal_margin)
 	margin.add_theme_constant_override("margin_top", vertical_margin)
@@ -5450,7 +5452,7 @@ func _create_menu_panel(minimum_size: Vector2) -> PanelContainer:
 	content.name = "MenuContent"
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.add_theme_constant_override("separation", 10)
+	content.add_theme_constant_override("separation", 12)
 	margin.add_child(content)
 	return panel
 
