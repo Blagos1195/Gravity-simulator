@@ -69,3 +69,7 @@ credentials/encryption_key=""
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 environment/defaults/default_clear_color=Color(0.012, 0.018, 0.035, 1)
+
+[gravity]
+
+moderation/worker_url=""
