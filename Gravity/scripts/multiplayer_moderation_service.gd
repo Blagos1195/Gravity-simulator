@@ -31,13 +31,13 @@ func set_admin(product_user_id: String, enabled: bool) -> Dictionary:
 	})
 
 func get_ban_status(product_user_id: String) -> Dictionary:
-	return await _request("/v1/moderation/ban-status?product_user_id=" + product_user_id.uri_encode(), HTTPClient.METHOD_GET)
+	return await _request("/v1/moderation/ban-status?product_user_id=" + product_user_id.uri_encode(), HTTPClient.METHOD_GET, {})
 
 func get_bans() -> Dictionary:
-	return await _request("/v1/moderation/bans", HTTPClient.METHOD_GET)
+	return await _request("/v1/moderation/bans", HTTPClient.METHOD_GET, {})
 
 func get_audit_log() -> Dictionary:
-	return await _request("/v1/moderation/audit", HTTPClient.METHOD_GET)
+	return await _request("/v1/moderation/audit", HTTPClient.METHOD_GET, {})
 
 func _request(path: String, method: int, payload: Dictionary) -> Dictionary:
 	if not is_configured():
