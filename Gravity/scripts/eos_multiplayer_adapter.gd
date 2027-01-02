@@ -188,7 +188,6 @@ func get_peer_user_id(peer_id: int) -> String:
 func leave_async() -> bool:
 	if not active and lobby == null and peer == null:
 		return true
-	_leaving = true
 	var leave_succeeded := true
 	if lobby != null and bool(lobby.call("is_valid")):
 		if bool(lobby.call("is_owner")):
@@ -196,22 +195,26 @@ func leave_async() -> bool:
 			if not successor.is_empty():
 				leave_succeeded = await transfer_host_async(successor, false)
 			else:
+				_leaving = true
 				leave_succeeded = bool(await lobby.call("destroy_async"))
 		else:
+			_leaving = true
 			leave_succeeded = bool(await lobby.call("leave_async"))
+	if not leave_succeeded:
+		_leaving = false
+		last_result = "EOS could not transfer ownership or leave the lobby cleanly."
+		return false
+	_leaving = true
 	if peer != null:
 		peer.close()
 	peer = null
-	if not leave_succeeded:
-		last_result = "EOS could not close the lobby cleanly."
-	else:
-		last_result = ""
+	last_result = ""
 	lobby = null
 	join_code = ""
 	active = false
 	_leaving = false
 	_migration_in_progress = false
-	return leave_succeeded
+	return true
 
 func transfer_host_async(product_user_id: String, reconnect_old_host: bool = true) -> bool:
 	if lobby == null or not bool(lobby.call("is_owner")) or _leaving:
