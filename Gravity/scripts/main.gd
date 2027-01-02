@@ -108,6 +108,7 @@ var network_control_request_count := 0
 var network_rotation_controls: Dictionary = {}
 var network_peer_accounts: Dictionary = {}
 var network_player_roster: Dictionary = {}
+var network_player_ready: Dictionary = {}
 var network_roster_panel: VBoxContainer
 var network_disconnected_slots: Dictionary = {}
 const NETWORK_RECONNECT_GRACE_SECONDS := 60.0
@@ -512,6 +513,7 @@ func _prepare_network_session(role: String, transport: String) -> void:
 	network_payload_receive_bytes = 0
 	network_peer_accounts.clear()
 	network_peer_vehicle_names.clear()
+	network_player_ready.clear()
 	network_host_vehicle_name = str(sim.vehicle_name) if role == "host" and _network_requires_player_vehicles() and is_instance_valid(sim) else ""
 	network_local_vehicle_name = ""
 	network_control_windows.clear()
@@ -848,6 +850,30 @@ func _create_eos_credentials() -> Variant:
 		credentials.set(field, values[field])
 	return credentials
 
+func _publish_eos_lobby_metadata_async(lobby: Variant) -> bool:
+	if lobby == null or not is_instance_valid(lobby) or not bool(lobby.call("is_owner")):
+		return false
+	var profile := get_node_or_null("/root/LocalPlayer")
+	var host_name := str(profile.get("username")) if profile != null else "Host"
+	var metadata := {
+		"game_mode": network_game_mode,
+		"host_name": host_name.substr(0, 20),
+		"preparation_seconds": int(round(network_preparation_seconds)),
+		"host_role": network_host_role,
+		"guest_role": network_guest_role,
+		"challenge": network_challenge,
+		"world_scale": network_world_scale,
+		"build_budget": int(round(network_build_budget)),
+		"max_stages": network_max_stages,
+		"max_mass_kg": int(round(network_max_mass_kg))
+	}
+	for key in metadata:
+		lobby.call("add_attribute", "gravity_" + str(key), str(metadata[key]))
+	var updated := bool(await lobby.call("update_async"))
+	if not updated:
+		_set_network_status("LOBBY CREATED, BUT ITS PUBLIC SETTINGS COULD NOT BE PUBLISHED.")
+	return updated
+
 func _host_eos_session() -> void:
 	if network_operation_in_progress:
 		return
@@ -909,6 +935,7 @@ func _host_eos_session() -> void:
 		_leave_network_session()
 		network_operation_in_progress = false
 		return
+	await _publish_eos_lobby_metadata_async(lobby)
 	if is_instance_valid(network_invite_code_field):
 		network_invite_code_field.text = lobby_id
 		network_invite_code_field.select_all()
@@ -1230,6 +1257,7 @@ func _authorize_network_peer(peer_id: int) -> void:
 	_send_network_match_config(peer_id)
 	_broadcast_network_match_state()
 	_refresh_network_roster_panel()
+	_broadcast_network_ready_state()
 	_process_next_network_peer_request()
 	if is_instance_valid(status_label):
 		status_label.text = ("EOS HOST" if network_transport == "eos" else "PRIVATE NETWORK HOST") + "  •  GUEST AUTHORIZED"
@@ -1250,7 +1278,8 @@ func _send_network_match_config(peer_id: int) -> void:
 		"max_weapons": network_max_weapons,
 		"preparation_seconds": network_preparation_seconds,
 		"match_state": network_match.duplicate(true),
-		"player_roster": _build_network_player_roster()
+		"player_roster": _build_network_player_roster(),
+		"ready_state": network_player_ready.duplicate(true)
 	})
 
 @rpc("authority", "call_remote", "reliable")
@@ -1285,6 +1314,7 @@ func _receive_network_match_config(config: Dictionary) -> void:
 			vehicle.paused = false
 	network_preparation_seconds = clampf(float(config.get("preparation_seconds", 90.0)), 0.0, 900.0)
 	var incoming_roster: Variant = config.get("player_roster", {})
+	network_player_ready = config.get("ready_state", {}).duplicate(true) if config.get("ready_state", {}) is Dictionary else {}
 	if incoming_roster is Dictionary:
 		network_player_roster = incoming_roster.duplicate(true)
 	var incoming_match: Variant = config.get("match_state", {})
@@ -2012,11 +2042,13 @@ func _build_network_player_roster() -> Dictionary:
 		var profile := get_node_or_null("/root/LocalPlayer")
 		var local_username := str(profile.get("username")) if profile != null else "Host"
 		if not local_id.is_empty():
+			network_player_ready[local_id] = true
 			roster[local_id] = {
 				"peer_id": 0,
 				"username": local_username,
 				"vehicle_name": str(sim.vehicle_name) if is_instance_valid(sim) else network_host_vehicle_name,
 				"status": "HOST",
+				"ready": true,
 				"colour": _network_player_colour(local_id)
 			}
 	for peer_id_variant in network_peer_accounts:
@@ -2032,17 +2064,104 @@ func _build_network_player_roster() -> Dictionary:
 			"username": str(account.get("username", "Player")),
 			"vehicle_name": vehicle_name,
 			"status": player_status,
+			"ready": bool(network_player_ready.get(product_user_id, false)),
 			"colour": _network_player_colour(product_user_id)
 		}
 	for product_user_id in roster:
 		var entry: Dictionary = roster[product_user_id]
 		if int(entry.get("peer_id", -1)) < 0:
 			entry["status"] = "RECONNECTING"
+		if not entry.has("ready"):
+			entry["ready"] = bool(network_player_ready.get(str(product_user_id), false))
 		if not entry.has("colour"):
 			entry["colour"] = _network_player_colour(str(product_user_id))
 		roster[product_user_id] = entry
 	return roster
 
+func _refresh_network_roster_panel() -> void:
+	if not is_instance_valid(network_roster_panel):
+		return
+	for child in network_roster_panel.get_children():
+		child.queue_free()
+	if network_role.is_empty():
+		network_roster_panel.visible = false
+		return
+	var roster := _build_network_player_roster()
+	network_roster_panel.visible = not roster.is_empty()
+	if roster.is_empty():
+		return
+	var heading := Label.new()
+	heading.text = "LOBBY PLAYERS  •  %d" % roster.size()
+	heading.add_theme_color_override("font_color", Color(0.48, 0.75, 0.94))
+	network_roster_panel.add_child(heading)
+	var player_ids: Array = roster.keys()
+	player_ids.sort_custom(func(a: Variant, b: Variant) -> bool:
+		var first: Dictionary = roster[a]
+		var second: Dictionary = roster[b]
+		return str(first.get("username", "")).to_lower() < str(second.get("username", "")).to_lower()
+	)
+	for product_user_id in player_ids:
+		var entry: Dictionary = roster[product_user_id]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 7)
+		var marker := ColorRect.new()
+		marker.custom_minimum_size = Vector2(9, 9)
+		marker.color = Color.from_string(str(entry.get("colour", "8ab8e8")), Color(0.5, 0.7, 0.9))
+		row.add_child(marker)
+		var player_label := Label.new()
+		var player_name := str(entry.get("username", "Player"))
+		var vehicle_name := str(entry.get("vehicle_name", ""))
+		var player_status := str(entry.get("status", "CONNECTED"))
+		var readiness := "HOST" if player_status == "HOST" else ("READY" if bool(entry.get("ready", false)) else "NOT READY")
+		player_label.text = "%s  •  %s  •  %s%s" % [player_name, player_status, readiness, "  •  " + vehicle_name if not vehicle_name.is_empty() else ""]
+		player_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(player_label)
+		network_roster_panel.add_child(row)
+	if network_role == "client" and str(network_match.get("phase", "waiting")) in ["waiting", "preparing"]:
+		var auth := _eos_auth_service()
+		var local_id := str(auth.get("product_user_id")) if auth != null else ""
+		var ready_button := Button.new()
+		var is_ready := bool(network_player_ready.get(local_id, false))
+		ready_button.text = "SET NOT READY" if is_ready else "SET READY"
+		ready_button.pressed.connect(func():
+			rpc_id(1, "_network_set_ready", not is_ready)
+		)
+		network_roster_panel.add_child(ready_button)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _network_set_ready(ready: bool) -> void:
+	var sender_id := multiplayer.get_remote_sender_id()
+	if network_role != "host" or sender_id == 0 or not network_authorized_peer_ids.has(sender_id):
+		return
+	var account: Dictionary = network_peer_accounts.get(sender_id, {})
+	var product_user_id := str(account.get("product_user_id", ""))
+	if product_user_id.is_empty():
+		return
+	network_player_ready[product_user_id] = ready
+	_broadcast_network_ready_state()
+	_refresh_network_roster_panel()
+
+func _broadcast_network_ready_state() -> void:
+	if network_role != "host":
+		return
+	var ready_state := network_player_ready.duplicate(true)
+	for peer_id in network_authorized_peer_ids:
+		if network_transport == "eos":
+			rpc_id(peer_id, "_receive_network_ready_state", ready_state)
+		else:
+			rpc_id(peer_id, "_receive_network_ready_state", ready_state)
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_network_ready_state(ready_state: Dictionary) -> void:
+	if network_role != "client":
+		return
+	var validated: Dictionary = {}
+	for product_user_id in ready_state:
+		if str(product_user_id).length() < 8 or str(product_user_id).length() > 128 or not ready_state[product_user_id] is bool:
+			continue
+		validated[str(product_user_id)] = ready_state[product_user_id]
+	network_player_ready = validated
+	_refresh_network_roster_panel()
 func _refresh_network_roster_panel() -> void:
 	if not is_instance_valid(network_roster_panel):
 		return
@@ -2680,6 +2799,8 @@ func _network_share_local_identity(username: String, product_user_id: String) ->
 		_reject_network_peer(sender_id)
 		return
 	network_peer_accounts[sender_id] = {"username": cleaned_username, "product_user_id": product_user_id}
+	if not network_player_ready.has(product_user_id):
+		network_player_ready[product_user_id] = false
 	if sender_id == network_pending_peer_id:
 		if network_host_is_public:
 			_authorize_network_peer(sender_id)
