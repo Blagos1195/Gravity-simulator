@@ -3518,6 +3518,7 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	host_transport.set_item_metadata(1, "lan")
 	host_transport.select(0)
 	host_page.add_child(host_transport)
+	_add_option_cards(host_transport, host_page)
 
 	network_eos_account_button = Button.new()
 	network_eos_account_button.text = "Set local username"
@@ -3583,6 +3584,7 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	network_host_privacy.set_item_metadata(1, true)
 	network_host_privacy.select(0)
 	host_page.add_child(network_host_privacy)
+	_add_option_cards(network_host_privacy, host_page)
 
 	var requested_mode := selected_mode if not selected_mode.is_empty() else network_game_mode
 	if requested_mode.is_empty():
@@ -3596,6 +3598,7 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	challenge_selector.select(0)
 	challenge_selector.visible = requested_mode in [MultiplayerGameModes.CHALLENGE_COOP, MultiplayerGameModes.COOP_CAMPAIGN]
 	host_page.add_child(challenge_selector)
+	_add_option_cards(challenge_selector, host_page)
 	var versus_settings := VBoxContainer.new()
 	versus_settings.add_theme_constant_override("separation", 5)
 	versus_settings.visible = requested_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.SCORE_DEATHMATCH, MultiplayerGameModes.LAST_SPACECRAFT_STANDING]
@@ -3610,6 +3613,7 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	network_host_scale_selector.set_item_metadata(1, "Multiplayer 0.05x")
 	network_host_scale_selector.select(0)
 	versus_settings.add_child(network_host_scale_selector)
+	_add_option_cards(network_host_scale_selector, versus_settings)
 	var budget_row := HBoxContainer.new()
 	versus_settings.add_child(budget_row)
 	var budget_label := Label.new()
@@ -3690,6 +3694,7 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	join_transport.set_item_metadata(1, "lan")
 	join_transport.select(0)
 	join_page.add_child(join_transport)
+	_add_option_cards(join_transport, join_page)
 	var join_name_button := Button.new()
 	join_name_button.text = "Set local username"
 	join_name_button.pressed.connect(func(): _show_local_player_dialog())
@@ -3730,6 +3735,7 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	network_join_lobby_mode.set_item_metadata(1, "public")
 	network_join_lobby_mode.select(0)
 	join_page.add_child(network_join_lobby_mode)
+	_add_option_cards(network_join_lobby_mode, join_page)
 	network_public_lobby_row = VBoxContainer.new()
 	network_public_lobby_row.visible = false
 	join_page.add_child(network_public_lobby_row)
@@ -6183,6 +6189,7 @@ func _show_new_game_setup() -> void:
 	physics.select(["Arcade", "Standard", "Realistic", "Hardcore"].find(realism))
 	physics.item_selected.connect(func(index: int): realism = physics.get_item_text(index))
 	root.add_child(physics)
+	_add_option_cards(physics, root, 4)
 	_add_setting_label(root, "SOLAR SYSTEM SCALE")
 	var scale := OptionButton.new()
 	for option in ["Compressed", "Balanced", "Realistic distances"]:
@@ -6190,6 +6197,7 @@ func _show_new_game_setup() -> void:
 	scale.select(["Compressed", "Balanced", "Realistic distances"].find(world_scale))
 	scale.item_selected.connect(func(index: int): world_scale = scale.get_item_text(index))
 	root.add_child(scale)
+	_add_option_cards(scale, root, 3)
 	var scale_note := Label.new()
 	scale_note.text = "Compressed: 10% of real orbital distances. Balanced: 35%. Realistic: 100%. Lower scales shorten orbital paths and orbital periods."
 	scale_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -6201,6 +6209,7 @@ func _show_new_game_setup() -> void:
 		game_mode_selector.add_item(option)
 	game_mode_selector.select(maxi(0, ["Simulator", "Sandbox", "Career"].find(game_mode)))
 	root.add_child(game_mode_selector)
+	_add_option_cards(game_mode_selector, root, 3)
 	var scenario_panel := VBoxContainer.new()
 	scenario_panel.add_theme_constant_override("separation", 8)
 	scenario_panel.visible = game_mode == "Simulator"
@@ -9911,6 +9920,43 @@ func _load_game_from_path(path: String) -> void:
 		missions_button.visible = game_mode != "Simulator"
 	if status_label:
 		status_label.text = "LOADED  •  SLOT %02d  •  %d VEHICLES" % [save_slot, fleet_sims.size()]
+
+func _add_option_cards(selector: OptionButton, parent: Node, columns: int = 2) -> void:
+	if not is_instance_valid(selector) or not is_instance_valid(parent):
+		return
+	var index := selector.get_index()
+	var cards := GridContainer.new()
+	cards.columns = maxi(1, columns)
+	cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cards.add_theme_constant_override("h_separation", 8)
+	cards.add_theme_constant_override("v_separation", 8)
+	parent.remove_child(selector)
+	parent.add_child(cards)
+	parent.move_child(cards, index)
+	selector.visible = false
+	cards.add_child(selector)
+	var group := ButtonGroup.new()
+	group.allow_unpress = false
+	var buttons: Array[Button] = []
+	for option_index in range(selector.item_count):
+		var card := Button.new()
+		card.text = selector.get_item_text(option_index)
+		card.toggle_mode = true
+		card.button_group = group
+		card.custom_minimum_size = Vector2(0, 48)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_font_size_override("font_size", 14)
+		card.button_pressed = option_index == selector.selected
+		card.pressed.connect(func():
+			selector.select(option_index)
+			selector.item_selected.emit(option_index)
+		)
+		cards.add_child(card)
+		buttons.append(card)
+	selector.item_selected.connect(func(selected: int):
+		for option_index in range(buttons.size()):
+			buttons[option_index].button_pressed = option_index == selected
+	)
 
 func _add_button(parent: Node, text_value: String, callback: Callable) -> Button:
 	var button := Button.new()
