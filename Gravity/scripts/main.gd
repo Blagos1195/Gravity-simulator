@@ -8896,6 +8896,7 @@ func _show_autopilot_panel() -> void:
 		orbit_altitude.editable = selected_orbit_feasible
 		orbit_altitude.value = clampf(orbit_altitude.value, orbit_altitude.min_value, orbit_altitude.max_value)
 	update_orbit_altitude_limits.call()
+	_attach_numeric_slider(orbit_altitude)
 	var report_scroll := ScrollContainer.new()
 	report_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	report_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
