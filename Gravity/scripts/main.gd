@@ -1186,16 +1186,16 @@ func _authorize_network_peer(peer_id: int) -> void:
 		var eos_multiplayer := _eos_multiplayer_service()
 		product_user_id = str(eos_multiplayer.call("get_peer_user_id", peer_id)) if eos_multiplayer != null else ""
 	var reconnecting_existing_slot := not product_user_id.is_empty() and network_player_roster.has(product_user_id)
+	if not is_instance_valid(sim) or not bool(network_peer_flight_ready.get(peer_id, false)):
+		_send_network_match_config(peer_id)
+		_refresh_network_wait_screen()
+		_process_next_network_peer_request()
+		return
 	if joined_after_match_start and _network_requires_player_vehicles() and not reconnecting_existing_slot:
 		_send_network_snapshot(peer_id)
 		_send_network_match_config(peer_id)
 		_broadcast_network_match_state()
 		_refresh_network_roster_panel()
-		_process_next_network_peer_request()
-		return
-	if not is_instance_valid(sim) or not bool(network_peer_flight_ready.get(peer_id, false)):
-		_send_network_match_config(peer_id)
-		_refresh_network_wait_screen()
 		_process_next_network_peer_request()
 		return
 	if not _restore_network_player_slot(peer_id, product_user_id) and not _spawn_network_player_vehicle(peer_id):
@@ -5369,9 +5369,12 @@ func _network_request_initial_state() -> void:
 		return
 	var account: Dictionary = network_peer_accounts.get(sender_id, {})
 	var product_user_id := str(account.get("product_user_id", ""))
-	if not _restore_network_player_slot(sender_id, product_user_id) and not _spawn_network_player_vehicle(sender_id):
-		_reject_network_peer(sender_id)
-		return
+	var phase := str(network_match.get("phase", "waiting"))
+	var reconnecting_existing_slot := not product_user_id.is_empty() and network_player_roster.has(product_user_id)
+	if phase in ["waiting", "preparing"] or reconnecting_existing_slot:
+		if not _restore_network_player_slot(sender_id, product_user_id) and not _spawn_network_player_vehicle(sender_id):
+			_reject_network_peer(sender_id)
+			return
 	_send_network_snapshot(sender_id)
 	_send_network_match_config(sender_id)
 	_broadcast_network_match_state()
