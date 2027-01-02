@@ -1510,8 +1510,15 @@ func _refresh_network_match_label() -> void:
 		var leaderboard: Array = network_match.get("leaderboard", [])
 		for index in range(mini(leaderboard.size(), 8)):
 			var entry: Dictionary = leaderboard[index]
+			var peer_id := int(entry.get("peer_id", -1))
+			var player_name := "Host" if peer_id == 0 else "Player %d" % peer_id
+			for product_user_id in network_player_roster:
+				var roster_entry: Dictionary = network_player_roster[product_user_id]
+				if int(roster_entry.get("peer_id", -2)) == peer_id:
+					player_name = str(roster_entry.get("username", player_name))
+					break
 			var eliminated_text := "  •  OUT" if bool(entry.get("eliminated", false)) else ""
-			score_text += "\n%d. PLAYER %d  •  %d PTS  •  %d K  •  %d D%s" % [index + 1, int(entry.get("peer_id", -1)), int(entry.get("points", 0)), int(entry.get("kills", 0)), int(entry.get("deaths", 0)), eliminated_text]
+			score_text += "\n%d. %s  •  %d PTS  •  %d K  •  %d D%s" % [index + 1, player_name, int(entry.get("points", 0)), int(entry.get("kills", 0)), int(entry.get("deaths", 0)), eliminated_text]
 	elif network_game_mode == MultiplayerGameModes.ASYMMETRIC:
 		score_text = "\nHOST %.0f  •  GUESTS %.0f" % [float(network_match.get("host_score", 0.0)), float(network_match.get("guest_score", 0.0))]
 	_refresh_network_moderation_controls()
