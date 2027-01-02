@@ -7,3 +7,9 @@ binding = "DB"
 database_name = "gravity-moderation"
 database_id = "REPLACE_WITH_D1_DATABASE_ID"
 migrations_dir = "migrations"
+
+[vars]
+EOS_CLIENT_ID = "xyza7891wJhz3MjmDnU7q9weNz1LKsrz"
+EOS_PRODUCT_ID = "8615010a5782469abada9e2c2e4f65f3"
+EOS_SANDBOX_ID = "44cdbfc4f8464834b237c66b819ad65b"
+EOS_DEPLOYMENT_ID = "0c598a795710426b9b0f344b17d59786"
