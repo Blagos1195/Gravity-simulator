@@ -2114,7 +2114,7 @@ func _refresh_network_roster_panel() -> void:
 		var player_name := str(entry.get("username", "Player"))
 		var vehicle_name := str(entry.get("vehicle_name", ""))
 		var player_status := str(entry.get("status", "CONNECTED"))
-		var readiness := "HOST" if player_status == "HOST" else ("READY" if bool(entry.get("ready", false)) else "NOT READY")
+		var readiness := "HOST" if player_status == "HOST" else ("READY" if bool(network_player_ready.get(str(product_user_id), entry.get("ready", false))) else "NOT READY")
 		player_label.text = "%s  •  %s  •  %s%s" % [player_name, player_status, readiness, "  •  " + vehicle_name if not vehicle_name.is_empty() else ""]
 		player_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(player_label)
@@ -2163,6 +2163,10 @@ func _receive_network_ready_state(ready_state: Dictionary) -> void:
 			continue
 		validated[str(product_user_id)] = ready_state[product_user_id]
 	network_player_ready = validated
+	for product_user_id in network_player_roster:
+		var entry: Dictionary = network_player_roster[product_user_id]
+		entry["ready"] = bool(network_player_ready.get(str(product_user_id), false))
+		network_player_roster[product_user_id] = entry
 	_refresh_network_roster_panel()
 func _refresh_network_roster_panel() -> void:
 	if not is_instance_valid(network_roster_panel):
