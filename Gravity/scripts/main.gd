@@ -5003,13 +5003,26 @@ func _build_menu() -> void:
 
 func _show_main_menu() -> void:
 	_clear_menu_screen("menu")
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
+	var viewport_size := get_viewport_rect().size
+	var root_control := Control.new()
+	root_control.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(root_control)
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", int(minf(76.0, viewport_size.x * 0.06)))
+	margin.add_theme_constant_override("margin_right", 32)
+	margin.add_theme_constant_override("margin_top", 28)
+	margin.add_theme_constant_override("margin_bottom", 28)
+	root_control.add_child(margin)
+	var column := VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	column.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	margin.add_child(column)
 	var panel := _create_menu_panel(Vector2(400, 540))
-	center.add_child(panel)
+	column.add_child(panel)
 	var root := _menu_panel_content(panel)
-	_add_menu_heading(root, "GRAVITY", "Spaceflight simulation")
+	_add_menu_heading(root, "GRAVITY", "SPACEFLIGHT SIMULATION")
 	_add_spacer(root, 14)
 	_add_menu_action(root, "SOLO", "Simulation and campaign", _show_solo_menu)
 	_add_menu_action(root, "MULTIPLAYER", "Versus modes and online lobbies", _show_multiplayer_mode_menu)
@@ -5471,13 +5484,13 @@ func _menu_panel_content(panel: PanelContainer) -> VBoxContainer:
 func _add_menu_heading(parent: VBoxContainer, heading_text: String, subtitle_text: String) -> void:
 	var heading := Label.new()
 	heading.text = heading_text
-	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	heading.add_theme_font_size_override("font_size", 30)
 	heading.add_theme_color_override("font_color", Color(0.86, 0.94, 1.0))
 	parent.add_child(heading)
 	var subtitle := Label.new()
 	subtitle.text = subtitle_text
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	subtitle.add_theme_font_size_override("font_size", 12)
 	subtitle.add_theme_color_override("font_color", Color(0.56, 0.70, 0.82))
 	parent.add_child(subtitle)
