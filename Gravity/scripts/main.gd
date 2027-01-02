@@ -4981,9 +4981,13 @@ func _show_campaign_menu() -> void:
 	_add_menu_heading(root, "CAMPAIGN", "Persistent progress and saved spacecraft")
 	var continue_button := _add_button(root, "CONTINUE", _continue_game)
 	continue_button.disabled = _latest_save_slot() <= 0
-	_add_menu_action(root, "NEW CAMPAIGN", "Start a new programme and design its first spacecraft", _begin_new_game)
+	_add_menu_action(root, "NEW CAMPAIGN", "Start a new programme and design its first spacecraft", _begin_campaign)
 	_add_menu_action(root, "LOAD CAMPAIGN", "Open saved campaigns and recovery history", _show_game_load)
 	_add_button(root, "BACK", _show_solo_menu)
+
+func _begin_campaign() -> void:
+	game_mode = "Career"
+	_begin_new_game()
 
 func _begin_simulation() -> void:
 	game_mode = "Simulator"
