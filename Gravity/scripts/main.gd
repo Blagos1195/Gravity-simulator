@@ -729,13 +729,15 @@ func _show_local_player_dialog() -> void:
 		if str(child.name) == "LocalPlayerOverlay":
 			child.queue_free()
 
+	var overlay_layer := CanvasLayer.new()
+	overlay_layer.name = "LocalPlayerOverlay"
+	overlay_layer.layer = 100
+	add_child(overlay_layer)
 	var overlay := ColorRect.new()
-	overlay.name = "LocalPlayerOverlay"
 	overlay.color = Color(0.0, 0.0, 0.0, 0.72)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	overlay.z_index = 102
-	add_child(overlay)
+	overlay_layer.add_child(overlay)
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(520, 280)
 	panel.size = Vector2(520, 280)
@@ -744,7 +746,6 @@ func _show_local_player_dialog() -> void:
 	panel.offset_right = 260
 	panel.offset_top = -140
 	panel.offset_bottom = 140
-	panel.z_index = 103
 	overlay.add_child(panel)
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 18)
@@ -776,7 +777,7 @@ func _show_local_player_dialog() -> void:
 	layout.add_child(actions)
 	var close_button := Button.new()
 	close_button.text = "Close"
-	close_button.pressed.connect(overlay.queue_free)
+	close_button.pressed.connect(overlay_layer.queue_free)
 	actions.add_child(close_button)
 	var copy_device_id_button := Button.new()
 	copy_device_id_button.text = "Copy EOS Device ID"
