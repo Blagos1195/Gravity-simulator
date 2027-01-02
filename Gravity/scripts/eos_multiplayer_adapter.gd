@@ -238,7 +238,7 @@ func transfer_host_async(product_user_id: String, reconnect_old_host: bool = tru
 		return false
 	_migration_in_progress = false
 	if reconnect_old_host:
-		_rebuild_peer_for_owner()
+		await _rebuild_peer_for_owner()
 	return true
 
 func _select_successor() -> String:
@@ -274,26 +274,30 @@ func _rebuild_peer_for_owner() -> void:
 	var auth := get_node("/root/HAuth")
 	var local_id := str(auth.get("product_user_id")).strip_edges()
 	var owner_id := str(lobby.get("owner_product_user_id")).strip_edges()
-	var new_peer: Variant = ClassDB.instantiate("EOSGMultiplayerPeer")
-	if new_peer == null or not new_peer is MultiplayerPeer:
-		last_result = "Could not create a network peer after host migration."
-		_migration_in_progress = false
-		return
-	var result := ERR_UNAVAILABLE
-	if owner_id == local_id:
-		result = int(new_peer.call("create_server", SOCKET_NAME))
-	else:
-		result = int(new_peer.call("create_client", SOCKET_NAME, owner_id))
-	if result != OK:
-		last_result = "Could not reconnect after host migration: %s" % error_string(result)
-		_migration_in_progress = false
-		return
-	if new_peer.has_method("set_auto_accept_connection_requests"):
-		new_peer.call("set_auto_accept_connection_requests", true)
-	peer = new_peer
-	peer_replaced.emit(peer, owner_id == local_id)
+	for attempt in range(20):
+		if _leaving or not bool(lobby.call("is_valid")):
+			break
+		var new_peer: Variant = ClassDB.instantiate("EOSGMultiplayerPeer")
+		if new_peer == null or not new_peer is MultiplayerPeer:
+			last_result = "Could not create a network peer after host migration."
+			break
+		var result := ERR_UNAVAILABLE
+		if owner_id == local_id:
+			result = int(new_peer.call("create_server", SOCKET_NAME))
+		else:
+			result = int(new_peer.call("create_client", SOCKET_NAME, owner_id))
+		if result == OK:
+			if new_peer.has_method("set_auto_accept_connection_requests"):
+				new_peer.call("set_auto_accept_connection_requests", true)
+			peer = new_peer
+			peer_replaced.emit(peer, owner_id == local_id)
+			_migration_in_progress = false
+			last_result = ""
+			return
+		new_peer.close()
+		last_result = "Waiting for the new host transport: %s" % error_string(result)
+		await get_tree().create_timer(0.25).timeout
 	_migration_in_progress = false
-	last_result = ""
 
 func kick_peer_async(peer_id: int) -> bool:
 	if lobby == null or not bool(lobby.call("is_owner")):
