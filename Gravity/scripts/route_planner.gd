@@ -1042,29 +1042,40 @@ func _attach_numeric_slider(input: SpinBox) -> void:
 	var index := input.get_index()
 	parent.remove_child(input)
 	var controls := VBoxContainer.new()
-	controls.add_theme_constant_override("separation", 2)
+	controls.add_theme_constant_override("separation", 3)
 	controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(controls)
 	parent.move_child(controls, index)
-	controls.add_child(input)
+	var value_label := Label.new()
+	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	value_label.text = "%s%s%s" % [input.prefix, _format_numeric_slider_value(input.value, input.step), input.suffix]
+	controls.add_child(value_label)
 	var slider := HSlider.new()
 	slider.min_value = input.min_value
 	slider.max_value = input.max_value
 	slider.step = input.step
 	slider.value = input.value
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	slider.custom_minimum_size.y = 18.0
+	slider.custom_minimum_size.y = 22.0
 	slider.editable = input.editable
 	controls.add_child(slider)
+	input.visible = false
+	controls.add_child(input)
 	slider.value_changed.connect(func(value: float):
 		if not is_equal_approx(input.value, value):
 			input.value = value
+		value_label.text = "%s%s%s" % [input.prefix, _format_numeric_slider_value(value, input.step), input.suffix]
 	)
 	input.value_changed.connect(func(value: float):
 		if not is_equal_approx(slider.value, value):
 			slider.value = value
+		value_label.text = "%s%s%s" % [input.prefix, _format_numeric_slider_value(value, input.step), input.suffix]
 	)
 
+func _format_numeric_slider_value(value: float, step_value: float) -> String:
+	if step_value >= 1.0:
+		return str(int(round(value)))
+	return str(snappedf(value, step_value))
 func _create_coordinate_input() -> SpinBox:
 	var spin := SpinBox.new()
 	spin.min_value = -1000000000000.0
