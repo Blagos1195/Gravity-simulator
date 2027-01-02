@@ -3975,7 +3975,7 @@ func _advance_fleet(delta: float) -> void:
 			processed_simulation_time += step_delta
 			iterations += 1
 		fleet_time_backlog = 0.0
-		var actual_warp := processed_simulation_time / delta if delta > 0.000001 else sim.time_warp
+		var actual_warp: float = processed_simulation_time / delta if delta > 0.000001 else sim.time_warp
 		for vehicle in fleet_sims:
 			vehicle.actual_time_warp = actual_warp
 	for vehicle in fleet_sims:
