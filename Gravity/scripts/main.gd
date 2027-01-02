@@ -5143,6 +5143,22 @@ func _show_multiplayer_mode_lobby(mode_id: String) -> void:
 				info_host.text = "Host identity: %s" % str(data.get("owner_product_user_id", "Unavailable"))
 				info_players.text = "Players: %d / %d" % [maxi(0, selected_max - selected_available), selected_max]
 				info_code.text = "Lobby code: %s" % str(data.get("lobby_id", ""))
+				var settings_lines: Array[String] = []
+				var lobby_attributes: Variant = data.get("attributes", [])
+				if lobby_attributes is Dictionary:
+					for attribute_key in lobby_attributes:
+						settings_lines.append("%s: %s" % [str(attribute_key), str(lobby_attributes[attribute_key])])
+				elif lobby_attributes is Array:
+					for attribute in lobby_attributes:
+						if attribute is Dictionary:
+							var attribute_key := str(attribute.get("key", attribute.get("name", "Setting")))
+							var attribute_value := str(attribute.get("value", attribute.get("value_as_string", "")))
+							if not attribute_value.is_empty():
+								settings_lines.append("%s: %s" % [attribute_key, attribute_value])
+				if settings_lines.is_empty():
+					info_settings.text = "This lobby has not published its match settings. Check the lobby details with the host before joining."
+				else:
+					info_settings.text = "MATCH SETTINGS\n" + "\n".join(settings_lines.slice(0, 8))
 				join_selected.disabled = selected_available <= 0
 			).bind(lobby_data)
 			lobby_list.add_child(lobby_button)
