@@ -318,6 +318,21 @@ func delete_persistent_auth_async(refresh_token: String = "") -> bool:
 ## Login to Epic Game Services without any credentials.
 ## You must provide a user display name.[br]
 ## The same Product User ID is used on every login from this device, until the device id is deleted with [method delete_device_id_async].
+func copy_connect_id_token() -> String:
+	if product_user_id.is_empty():
+		return ""
+	var options := EOS.Connect.CopyIdTokenOptions.new()
+	options.local_user_id = product_user_id
+	var result: Dictionary = EOS.Connect.ConnectInterface.copy_id_token(options)
+	if not EOS.is_success(result):
+		return ""
+	var token_data: Variant = result.get("id_token", {})
+	if token_data is Dictionary:
+		return str(token_data.get("json_web_token", ""))
+	if token_data is Object and "json_web_token" in token_data:
+		return str(token_data.get("json_web_token"))
+	return ""
+
 func login_anonymous_async(p_user_display_name: String) -> bool:
 	var user_display_name: String = p_user_display_name.strip_edges()
 	if not user_display_name:
