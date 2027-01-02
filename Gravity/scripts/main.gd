@@ -194,6 +194,8 @@ var network_build_budget := 250000000.0
 var network_max_stages := 6
 var network_max_mass_kg := 250000.0
 var network_max_weapons := 4
+var network_preparation_seconds := 90.0
+var network_host_preparation_input: SpinBox
 var network_world_scale := "Multiplayer 0.01x"
 var network_previous_world_scale := "Compressed"
 var network_previous_realism := "Realistic"
@@ -1132,6 +1134,14 @@ func _authorize_network_peer(peer_id: int) -> void:
 	network_pending_peer_id = 0
 	_clear_network_approval_timer()
 	_clear_network_approval_dialog()
+	if str(network_match.get("phase", "waiting")) == "waiting":
+		network_match = MultiplayerGameModes.begin_preparation(network_match, Time.get_ticks_msec())
+		network_match_started_msec = Time.get_ticks_msec()
+	if str(network_match.get("phase", "")) == "in_progress" and _network_requires_player_vehicles():
+		_send_network_snapshot(peer_id)
+		_send_network_match_config(peer_id)
+		_process_next_network_peer_request()
+		return
 	if not _spawn_network_player_vehicle(peer_id):
 		_reject_network_peer(peer_id)
 		return
@@ -1154,7 +1164,9 @@ func _send_network_match_config(peer_id: int) -> void:
 		"build_budget": network_build_budget,
 		"max_stages": network_max_stages,
 		"max_mass_kg": network_max_mass_kg,
-		"max_weapons": network_max_weapons
+		"max_weapons": network_max_weapons,
+		"preparation_seconds": network_preparation_seconds,
+		"match_state": network_match.duplicate(true)
 	})
 
 @rpc("authority", "call_remote", "reliable")
@@ -1187,13 +1199,15 @@ func _receive_network_match_config(config: Dictionary) -> void:
 			vehicle.allow_time_warp_input = false
 			vehicle.time_warp = 1.0
 			vehicle.paused = false
-	network_match = MultiplayerGameModes.new_match(
-		network_game_mode,
-		network_host_role,
-		network_guest_role,
-		network_challenge
-	)
+	network_preparation_seconds = clampf(float(config.get("preparation_seconds", 90.0)), 0.0, 900.0)
+	var incoming_match: Variant = config.get("match_state", {})
+	if incoming_match is Dictionary and not incoming_match.is_empty():
+		network_match = incoming_match.duplicate(true)
+	else:
+		network_match = MultiplayerGameModes.new_match(network_game_mode, network_host_role, network_guest_role, network_challenge, network_preparation_seconds)
 	network_match_started_msec = Time.get_ticks_msec()
+	if str(network_match.get("phase", "")) == "in_progress":
+		network_match_started_msec -= int(float(network_match.get("elapsed_seconds", 0.0)) * 1000.0)
 	if mode == "flight" and previous_game_mode != network_game_mode:
 		_build_flight_hud()
 	if not network_local_vehicle_name.is_empty():
@@ -1202,7 +1216,7 @@ func _receive_network_match_config(config: Dictionary) -> void:
 				_switch_vehicle(vehicle_index)
 				break
 	_refresh_network_match_label()
-	if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS and network_role == "client":
+	if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS and network_role == "client" and str(network_match.get("phase", "waiting")) == "preparing":
 		_show_network_vehicle_builder()
 
 func _update_network_gameification() -> void:
@@ -1210,6 +1224,15 @@ func _update_network_gameification() -> void:
 		return
 	var elapsed_seconds := maxf(0.0, float(Time.get_ticks_msec() - network_match_started_msec) / 1000.0)
 	if network_role == "host":
+		if str(network_match.get("phase", "waiting")) == "preparing":
+			network_match = MultiplayerGameModes.update_preparation(network_match, Time.get_ticks_msec())
+			if str(network_match.get("phase", "")) == "in_progress":
+				network_match_started_msec = Time.get_ticks_msec()
+				_broadcast_network_match_state()
+			elif network_match_elapsed_sync_due():
+				_broadcast_network_match_state()
+				_refresh_network_match_label()
+				return
 		var was_completed := bool(network_match.completed)
 		network_match = MultiplayerGameModes.update_objective(network_match, sim, elapsed_seconds)
 		if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS:
@@ -1259,7 +1282,11 @@ func _broadcast_network_match_state() -> void:
 func _receive_network_match_state(match_state: Dictionary) -> void:
 	if network_role != "client":
 		return
-	network_match = match_state
+	network_match = match_state.duplicate(true)
+	if str(network_match.get("phase", "")) != "preparing" and is_instance_valid(network_vehicle_builder_window):
+		network_vehicle_builder_window.queue_free()
+		network_vehicle_builder_window = null
+		network_vehicle_builder = null
 	_refresh_network_match_label()
 
 func _refresh_network_match_label() -> void:
@@ -1269,6 +1296,10 @@ func _refresh_network_match_label() -> void:
 	var role_label := MultiplayerGameModes.role_label(str(network_guest_role if network_role == "client" else network_host_role))
 	var elapsed_minutes := float(network_match.get("elapsed_seconds", 0.0)) / 60.0
 	var objective := str(network_match.get("objective", ""))
+	if str(network_match.get("phase", "")) == "preparing":
+		objective = "PREPARATION  •  %d SECONDS REMAINING" % int(ceil(float(network_match.get("preparation_remaining", 0.0))))
+	elif str(network_match.get("phase", "")) == "waiting":
+		objective = "WAITING FOR PLAYERS"
 	var score_text := ""
 	if network_game_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.ASYMMETRIC]:
 		score_text = "\nHOST %.0f  •  GUESTS %.0f" % [float(network_match.get("host_score", 0.0)), float(network_match.get("guest_score", 0.0))]
@@ -3259,6 +3290,20 @@ func _show_multiplayer_dialog() -> void:
 		challenge_selector.set_item_metadata(challenge_selector.item_count - 1, str(challenge_option.id))
 	challenge_selector.select(0)
 	host_page.add_child(challenge_selector)
+	var preparation_row := HBoxContainer.new()
+	host_page.add_child(preparation_row)
+	var preparation_label := Label.new()
+	preparation_label.text = "Preparation time"
+	preparation_label.custom_minimum_size.x = 150
+	preparation_row.add_child(preparation_label)
+	network_host_preparation_input = SpinBox.new()
+	network_host_preparation_input.min_value = 0
+	network_host_preparation_input.max_value = 900
+	network_host_preparation_input.step = 15
+	network_host_preparation_input.value = network_preparation_seconds
+	network_host_preparation_input.suffix = " seconds"
+	network_host_preparation_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preparation_row.add_child(network_host_preparation_input)
 
 	var join_lobby_mode := OptionButton.new()
 	join_lobby_mode.add_item("Private lobby code")
@@ -3372,6 +3417,7 @@ func _show_multiplayer_dialog() -> void:
 		network_max_stages = int(network_host_stages_input.value)
 		network_max_mass_kg = network_host_mass_input.value
 		network_max_weapons = int(network_host_weapons_input.value)
+		network_preparation_seconds = clampf(network_host_preparation_input.value, 0.0, 900.0)
 		if host_slot == 0:
 			var host_mode := str(host_transport.get_item_metadata(host_transport.selected))
 			_begin_new_game_for_network(host_mode, int(port.value), str(bind_selector.get_item_metadata(bind_selector.selected)) if bind_selector.item_count > 0 else "127.0.0.1")

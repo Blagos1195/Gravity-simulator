@@ -29,8 +29,12 @@ static func challenge_options() -> Array[Dictionary]:
 		{"id": "efficient_launch", "label": "Efficient launch", "description": "Reach stable orbit with the lowest propellant use.", "duration_seconds": 2700.0, "target": "Earth"}
 	]
 
-static func new_match(mode: String = COOP_CAMPAIGN, host_role: String = "pilot", guest_role: String = "engineer", challenge: String = "earth_orbit") -> Dictionary:
+static func new_match(mode: String = COOP_CAMPAIGN, host_role: String = "pilot", guest_role: String = "engineer", challenge: String = "earth_orbit", preparation_seconds: float = 90.0) -> Dictionary:
 	return {
+		"phase": "waiting",
+		"preparation_seconds": clampf(preparation_seconds, 0.0, 900.0),
+		"preparation_started_msec": 0,
+		"preparation_remaining": clampf(preparation_seconds, 0.0, 900.0),
 		"mode": mode,
 		"host_role": host_role,
 		"guest_role": guest_role,
@@ -45,6 +49,25 @@ static func new_match(mode: String = COOP_CAMPAIGN, host_role: String = "pilot",
 		"objective": "Share the campaign and complete its contracts.",
 		"medals": []
 	}
+
+static func begin_preparation(match_state: Dictionary, now_msec: int) -> Dictionary:
+	match_state["phase"] = "preparing"
+	match_state["preparation_started_msec"] = now_msec
+	match_state["preparation_remaining"] = maxf(0.0, float(match_state.get("preparation_seconds", 90.0)))
+	if float(match_state["preparation_remaining"]) <= 0.0:
+		match_state["phase"] = "in_progress"
+	return match_state
+
+static func update_preparation(match_state: Dictionary, now_msec: int) -> Dictionary:
+	if str(match_state.get("phase", "")) != "preparing":
+		return match_state
+	var elapsed := maxf(0.0, float(now_msec - int(match_state.get("preparation_started_msec", now_msec))) / 1000.0)
+	var remaining := maxf(0.0, float(match_state.get("preparation_seconds", 90.0)) - elapsed)
+	match_state["preparation_remaining"] = remaining
+	if remaining <= 0.0:
+		match_state["phase"] = "in_progress"
+		match_state["preparation_remaining"] = 0.0
+	return match_state
 
 static func mode_label(mode: String) -> String:
 	for option in mode_options():
