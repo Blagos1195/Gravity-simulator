@@ -3460,22 +3460,32 @@ func _broadcast_network_state() -> void:
 			rpc_id(peer_id, "_receive_network_state", states, sim.vehicle_name, network_state_sequence)
 
 func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
+	var viewport_size := get_viewport_rect().size
+	var window_width := maxi(640, int(minf(1120.0, viewport_size.x * 0.92)))
+	var window_height := maxi(480, int(minf(760.0, viewport_size.y * 0.9)))
 	var window := Window.new()
 	window.title = "MULTIPLAYER"
-	window.size = Vector2i(1120, 760)
-	window.min_size = Vector2i(900, 620)
+	window.size = Vector2i(window_width, window_height)
+	window.min_size = Vector2i(mini(900, window_width), mini(620, window_height))
 	window.transient = true
 	window.exclusive = true
+	window.theme = theme
 	window.close_requested.connect(window.queue_free)
 	add_child(window)
+	var surface := PanelContainer.new()
+	surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	window.add_child(surface)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 18)
+	margin.add_theme_constant_override("margin_right", 18)
+	margin.add_theme_constant_override("margin_top", 16)
+	margin.add_theme_constant_override("margin_bottom", 16)
+	surface.add_child(margin)
 	var layout := VBoxContainer.new()
-	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	layout.add_theme_constant_override("separation", 10)
-	layout.add_theme_constant_override("margin_left", 18)
-	layout.add_theme_constant_override("margin_right", 18)
-	layout.add_theme_constant_override("margin_top", 14)
-	layout.add_theme_constant_override("margin_bottom", 14)
-	window.add_child(layout)
+	margin.add_child(layout)
 	var heading := Label.new()
 	heading.text = "Play together"
 	heading.add_theme_font_size_override("font_size", 24)
@@ -3487,12 +3497,14 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	description.add_theme_color_override("font_color", Color(0.62, 0.74, 0.86))
 	layout.add_child(description)
 
-	var pages := HBoxContainer.new()
+	var stacked_pages := viewport_size.x < 1320.0
+	var pages: BoxContainer = VBoxContainer.new() if stacked_pages else HBoxContainer.new()
+	pages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pages.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	pages.add_theme_constant_override("separation", 16)
+	pages.add_theme_constant_override("separation", 14)
 	layout.add_child(pages)
 	var host_scroll := ScrollContainer.new()
-	host_scroll.custom_minimum_size.x = 420
+	host_scroll.custom_minimum_size = Vector2(0, 330) if stacked_pages else Vector2(420, 0)
 	host_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	host_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	host_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -3506,7 +3518,7 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	host_heading.text = "HOST GAME"
 	host_page.add_child(host_heading)
 	var join_scroll := ScrollContainer.new()
-	join_scroll.custom_minimum_size.x = 360
+	join_scroll.custom_minimum_size = Vector2(0, 280) if stacked_pages else Vector2(360, 0)
 	join_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	join_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	join_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -5116,12 +5128,14 @@ func _show_multiplayer_mode_lobby(mode_id: String) -> void:
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	description.add_theme_color_override("font_color", Color(0.62, 0.74, 0.86))
 	root.add_child(description)
-	var columns := HBoxContainer.new()
+	var stacked_columns := get_viewport_rect().size.x < 1320.0
+	var columns: BoxContainer = VBoxContainer.new() if stacked_columns else HBoxContainer.new()
+	columns.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	columns.add_theme_constant_override("separation", 14)
 	root.add_child(columns)
 	var list_panel := PanelContainer.new()
-	list_panel.custom_minimum_size.x = 430
+	list_panel.custom_minimum_size = Vector2(0, 300) if stacked_columns else Vector2(430, 0)
 	list_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	columns.add_child(list_panel)
@@ -5151,7 +5165,7 @@ func _show_multiplayer_mode_lobby(mode_id: String) -> void:
 	refresh_button.text = "REFRESH PUBLIC GAMES"
 	list_layout.add_child(refresh_button)
 	var info_panel := PanelContainer.new()
-	info_panel.custom_minimum_size.x = 390
+	info_panel.custom_minimum_size = Vector2(0, 390) if stacked_columns else Vector2(390, 0)
 	info_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	columns.add_child(info_panel)
@@ -5310,15 +5324,18 @@ func _clear_menu_screen(next_mode: String) -> void:
 	add_child(stars)
 
 func _create_menu_panel(minimum_size: Vector2) -> PanelContainer:
+	var viewport_size := get_viewport_rect().size
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(minf(minimum_size.x, maxf(300.0, get_viewport_rect().size.x - 48.0)), minf(minimum_size.y, maxf(300.0, get_viewport_rect().size.y - 48.0)))
+	panel.custom_minimum_size = Vector2(minf(minimum_size.x, maxf(300.0, viewport_size.x - 48.0)), minf(minimum_size.y, maxf(300.0, viewport_size.y - 48.0)))
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 24)
-	margin.add_theme_constant_override("margin_right", 24)
-	margin.add_theme_constant_override("margin_top", 20)
-	margin.add_theme_constant_override("margin_bottom", 20)
+	var horizontal_margin := 16 if viewport_size.x < 1000.0 else 24
+	var vertical_margin := 14 if viewport_size.y < 700.0 else 20
+	margin.add_theme_constant_override("margin_left", horizontal_margin)
+	margin.add_theme_constant_override("margin_right", horizontal_margin)
+	margin.add_theme_constant_override("margin_top", vertical_margin)
+	margin.add_theme_constant_override("margin_bottom", vertical_margin)
 	panel.add_child(margin)
 	var content := VBoxContainer.new()
 	content.name = "MenuContent"
