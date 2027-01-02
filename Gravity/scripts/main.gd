@@ -1010,6 +1010,7 @@ func _leave_network_session() -> void:
 		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	network_role = ""
 	network_transport = ""
+	network_moderation_role = "player"
 	network_lobby_code = ""
 	if is_instance_valid(network_lobby_code_label):
 		network_lobby_code_label.visible = false
@@ -1596,6 +1597,7 @@ func _refresh_network_moderation_controls() -> void:
 		if is_instance_valid(network_kick_player_button):
 			network_kick_player_button.disabled = network_moderation_peer_picker.item_count == 0
 	if is_instance_valid(network_ban_target_picker):
+		var previous_target := _moderation_selected_product_user_id()
 		network_ban_target_picker.clear()
 		network_moderation_target_ids.clear()
 		var eos_multiplayer := _eos_multiplayer_service()
@@ -1610,6 +1612,10 @@ func _refresh_network_moderation_controls() -> void:
 				var display_name := str(member.get("display_name"))
 				network_moderation_target_ids.append(product_user_id)
 				network_ban_target_picker.add_item("%s  •  %s" % [display_name if not display_name.is_empty() else "Player", product_user_id.substr(0, 8)])
+				if product_user_id == previous_target:
+					network_ban_target_picker.select(network_ban_target_picker.item_count - 1)
+		if network_ban_target_picker.item_count > 0 and network_ban_target_picker.selected < 0:
+			network_ban_target_picker.select(0)
 		if is_instance_valid(network_ban_button):
 			network_ban_button.disabled = network_ban_target_picker.item_count == 0
 		if is_instance_valid(network_unban_button):
