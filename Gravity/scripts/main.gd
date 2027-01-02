@@ -5356,7 +5356,7 @@ func _enter_network_flight() -> void:
 			_send_network_snapshot(peer_id)
 			_send_network_match_config(peer_id)
 		_broadcast_network_match_state()
-	elif network_role == "client":
+	elif network_role in ["client", "joining"]:
 		rpc_id(1, "_network_request_initial_state")
 
 @rpc("any_peer", "call_remote", "reliable")
