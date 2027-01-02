@@ -1219,6 +1219,8 @@ func _authorize_network_peer(peer_id: int) -> void:
 	if joined_after_match_start and _network_requires_player_vehicles() and not reconnecting_existing_slot:
 		_send_network_snapshot(peer_id)
 		_send_network_match_config(peer_id)
+		_broadcast_network_match_state()
+		_refresh_network_roster_panel()
 		_process_next_network_peer_request()
 		return
 	if not _restore_network_player_slot(peer_id, product_user_id) and not _spawn_network_player_vehicle(peer_id):
