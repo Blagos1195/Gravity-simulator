@@ -2698,7 +2698,7 @@ func _expire_disconnected_network_slots() -> void:
 		var vehicle_name := str(slot.get("vehicle_name", ""))
 		var vehicle := _find_vehicle_by_name(vehicle_name)
 		if vehicle != null:
-			var was_active := vehicle == sim
+			var was_active: bool = vehicle == sim
 			var index := fleet_sims.find(vehicle)
 			if index >= 0:
 				fleet_sims.remove_at(index)
@@ -5253,7 +5253,7 @@ func _show_multiplayer_mode_lobby(mode_id: String) -> void:
 			lobby_button.text = "%s   •   %d/%d players" % [public_host_name, player_count, max_members]
 			lobby_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			lobby_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			lobby_button.pressed.connect(func(data: Dictionary, attrs: Dictionary, host_name: String):
+			var lobby_pressed := func(data: Dictionary, attrs: Dictionary, host_name: String) -> void:
 				selected_lobby = data.duplicate(true)
 				var selected_max := maxi(0, int(data.get("max_members", 0)))
 				var selected_available := maxi(0, int(data.get("available_slots", 0)))
@@ -5284,7 +5284,7 @@ func _show_multiplayer_mode_lobby(mode_id: String) -> void:
 				else:
 					info_settings.text = "MATCH SETTINGS\n" + "\n".join(settings_lines)
 				join_selected.disabled = selected_available <= 0
-			).bind(lobby_data, attribute_map, public_host_name)
+			lobby_button.pressed.connect(lobby_pressed.bind(lobby_data, attribute_map, public_host_name))
 			lobby_list.add_child(lobby_button)
 		info_status.text = "%d public game(s) found." % lobby_list.get_child_count()
 		if lobby_list.get_child_count() == 0:
