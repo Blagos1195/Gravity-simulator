@@ -3613,20 +3613,6 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	network_game_mode = requested_mode
 	host_page.add_child(host_mode_selector)
 
-	var host_role_selector := OptionButton.new()
-	for role_option in MultiplayerGameModes.role_options():
-		host_role_selector.add_item(str(role_option.label))
-		host_role_selector.set_item_metadata(host_role_selector.item_count - 1, str(role_option.id))
-	host_role_selector.select(0)
-	host_page.add_child(host_role_selector)
-
-	var guest_role_selector := OptionButton.new()
-	for role_option in MultiplayerGameModes.role_options():
-		guest_role_selector.add_item(str(role_option.label))
-		guest_role_selector.set_item_metadata(guest_role_selector.item_count - 1, str(role_option.id))
-	guest_role_selector.select(1)
-	host_page.add_child(guest_role_selector)
-
 	var challenge_selector := OptionButton.new()
 	for challenge_option in MultiplayerGameModes.challenge_options():
 		challenge_selector.add_item(str(challenge_option.label))
@@ -5251,8 +5237,6 @@ func _show_multiplayer_mode_lobby(mode_id: String) -> void:
 				var setting_labels := {
 					"gravity_game_mode": "Game mode",
 					"gravity_preparation_seconds": "Preparation time",
-					"gravity_host_role": "Host role",
-					"gravity_guest_role": "Guest role",
 					"gravity_challenge": "Challenge",
 					"gravity_world_scale": "World scale",
 					"gravity_build_budget": "Build budget",
