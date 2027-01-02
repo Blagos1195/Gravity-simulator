@@ -22,7 +22,7 @@ static func create_theme() -> Theme:
 	result.set_color("font_color", "SpinBox", Color(0.9, 0.95, 1.0))
 	result.set_color("font_color", "CheckBox", Color(0.82, 0.89, 0.96))
 	result.set_color("font_color", "CheckButton", Color(0.82, 0.89, 0.96))
-	result.set_stylebox("panel", "PanelContainer", _surface(Color(0.025, 0.043, 0.071, 0.96), Color(0.16, 0.29, 0.42, 0.9), 9, 14))
+	result.set_stylebox("panel", "PanelContainer", _surface(Color(0.025, 0.043, 0.071, 0.98), Color(0.24, 0.36, 0.46, 1.0), 2, 7))
 	result.set_stylebox("normal", "Button", _surface(Color(0.055, 0.095, 0.15), Color(0.19, 0.34, 0.48), 8, 14))
 	result.set_stylebox("hover", "Button", _surface(Color(0.085, 0.16, 0.24), Color(0.28, 0.57, 0.76), 8, 14))
 	result.set_stylebox("pressed", "Button", _surface(Color(0.08, 0.24, 0.34), Color(0.31, 0.72, 0.91), 8, 14))
@@ -85,11 +85,11 @@ static func _surface(background: Color, border: Color, radius: int, padding: flo
 	style.bg_color = background
 	style.border_color = border
 	style.set_border_width_all(1)
-	style.set_corner_radius_all(radius)
-	style.content_margin_left = padding
-	style.content_margin_right = padding
-	style.content_margin_top = padding * 0.65
-	style.content_margin_bottom = padding * 0.65
+	style.set_corner_radius_all(2)
+	style.content_margin_left = padding * 0.55
+	style.content_margin_right = padding * 0.55
+	style.content_margin_top = padding * 0.4
+	style.content_margin_bottom = padding * 0.4
 	return style
 
 
