@@ -7,6 +7,7 @@ function response(data, status = 200) {
         status,
         headers: {
             "content-type": "application/json; charset=utf-8",
+            "cache-control": "no-store",
             "access-control-allow-origin": "*",
             "access-control-allow-methods": "GET, POST, OPTIONS",
             "access-control-allow-headers": "authorization, content-type"
@@ -204,8 +205,21 @@ export default {
             return response({ error: "Not found" }, 404);
         } catch (error) {
             const message = String(error && error.message || "Request failed");
-            const status = message.includes("permission") || message.includes("Owner") || message.includes("Moderator") ? 403 : 401;
-            return response({ error: message }, status);
+            const permissionFailure = message.includes("permission") || message.includes("Owner") || message.includes("Moderator");
+            const authenticationFailure = [
+                "Authentication required",
+                "Invalid identity token",
+                "Unsupported identity token",
+                "Unknown EOS signing key",
+                "Identity token verification failed",
+                "Invalid token issuer",
+                "Expired or invalid identity token",
+                "Identity token is not yet valid",
+                "Identity token belongs to another EOS deployment",
+                "Invalid product user identity"
+            ].includes(message);
+            const status = permissionFailure ? 403 : authenticationFailure ? 401 : error instanceof SyntaxError ? 400 : 500;
+            return response({ error: status === 500 ? "Moderation service unavailable" : message }, status);
         }
     }
 };
