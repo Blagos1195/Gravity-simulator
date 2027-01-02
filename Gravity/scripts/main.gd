@@ -1286,7 +1286,13 @@ func _update_network_gameification() -> void:
 
 func _show_network_match_results() -> void:
 	var winner_peer_id := int(network_match.get("winner_peer_id", -1))
-	var local_peer_id := 0 if network_role == "host" else multiplayer.get_unique_id()
+	var local_peer_id := 0
+	if network_role == "client":
+		local_peer_id = -1
+		var auth := _eos_auth_service()
+		var local_product_user_id := str(auth.get("product_user_id")) if auth != null else ""
+		if network_player_roster.has(local_product_user_id):
+			local_peer_id = int(network_player_roster[local_product_user_id].get("peer_id", -1))
 	var outcome := "DRAW"
 	if winner_peer_id >= 0:
 		outcome = "VICTORY" if winner_peer_id == local_peer_id else "DEFEAT"
@@ -1314,9 +1320,15 @@ func _show_network_match_results() -> void:
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	heading.add_theme_font_size_override("font_size", 32)
 	content.add_child(heading)
+	var winner_name := "None" if winner_peer_id < 0 else ("Host" if winner_peer_id == 0 else "Player %d" % winner_peer_id)
+	for product_user_id in network_player_roster:
+		var roster_entry: Dictionary = network_player_roster[product_user_id]
+		if int(roster_entry.get("peer_id", -2)) == winner_peer_id:
+			winner_name = str(roster_entry.get("username", winner_name))
+			break
 	var detail := Label.new()
 	detail.text = "Winner: %s\nReason: %s\nDuration: %.1f minutes" % [
-		"None" if winner_peer_id < 0 else ("Host" if winner_peer_id == 0 else "Player %d" % winner_peer_id),
+		winner_name,
 		str(network_match.get("result_reason", "Finished")).replace("_", " ").capitalize(),
 		float(network_match.get("elapsed_seconds", 0.0)) / 60.0
 	]
