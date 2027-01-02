@@ -2168,45 +2168,6 @@ func _receive_network_ready_state(ready_state: Dictionary) -> void:
 		entry["ready"] = bool(network_player_ready.get(str(product_user_id), false))
 		network_player_roster[product_user_id] = entry
 	_refresh_network_roster_panel()
-func _refresh_network_roster_panel() -> void:
-	if not is_instance_valid(network_roster_panel):
-		return
-	for child in network_roster_panel.get_children():
-		child.queue_free()
-	if network_role.is_empty():
-		network_roster_panel.visible = false
-		return
-	var roster := _build_network_player_roster()
-	network_roster_panel.visible = not roster.is_empty()
-	if roster.is_empty():
-		return
-	var heading := Label.new()
-	heading.text = "LOBBY PLAYERS  •  %d" % roster.size()
-	heading.add_theme_color_override("font_color", Color(0.48, 0.75, 0.94))
-	network_roster_panel.add_child(heading)
-	var player_ids: Array = roster.keys()
-	player_ids.sort_custom(func(a: Variant, b: Variant) -> bool:
-		var first: Dictionary = roster[a]
-		var second: Dictionary = roster[b]
-		return str(first.get("username", "")).to_lower() < str(second.get("username", "")).to_lower()
-	)
-	for product_user_id in player_ids:
-		var entry: Dictionary = roster[product_user_id]
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 7)
-		var marker := ColorRect.new()
-		marker.custom_minimum_size = Vector2(9, 9)
-		marker.color = Color.from_string(str(entry.get("colour", "8ab8e8")), Color(0.5, 0.7, 0.9))
-		row.add_child(marker)
-		var player_label := Label.new()
-		var player_name := str(entry.get("username", "Player"))
-		var vehicle_name := str(entry.get("vehicle_name", ""))
-		var player_status := str(entry.get("status", "CONNECTED"))
-		player_label.text = "%s  •  %s%s" % [player_name, player_status, "  •  " + vehicle_name if not vehicle_name.is_empty() else ""]
-		player_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(player_label)
-		network_roster_panel.add_child(row)
-
 func _restore_network_player_slot(peer_id: int, product_user_id: String) -> bool:
 	if product_user_id.is_empty() or not network_player_roster.has(product_user_id):
 		return false
