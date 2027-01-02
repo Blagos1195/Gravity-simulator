@@ -225,6 +225,7 @@ var network_selected_weapon := CombatSystem.LASER
 var network_weapon_buttons: Dictionary = {}
 var network_moderation_peer_picker: OptionButton
 var network_kick_player_button: Button
+var network_transfer_host_button: Button
 var network_results_window: Window
 var network_results_signature := ""
 var network_host_privacy: OptionButton
@@ -1419,6 +1420,21 @@ func _refresh_network_moderation_controls() -> void:
 	if is_instance_valid(network_kick_player_button):
 		network_kick_player_button.disabled = network_moderation_peer_picker.item_count == 0
 
+func _host_transfer_selected_player() -> void:
+	if network_role != "host" or network_transport != "eos" or not is_instance_valid(network_moderation_peer_picker) or network_moderation_peer_picker.selected < 0:
+		return
+	var peer_id := network_moderation_peer_picker.get_item_id(network_moderation_peer_picker.selected)
+	var account: Dictionary = network_peer_accounts.get(peer_id, {})
+	var product_user_id := str(account.get("product_user_id", ""))
+	if product_user_id.is_empty():
+		_set_network_status("PLAYER IDENTITY IS NOT AVAILABLE FOR HOST TRANSFER.")
+		return
+	var eos_multiplayer := _eos_multiplayer_service()
+	if eos_multiplayer == null or not bool(await eos_multiplayer.call("transfer_host_async", product_user_id)):
+		_set_network_status("HOST TRANSFER FAILED.")
+		return
+	_set_network_status("HOST TRANSFERRED  •  RECONNECTING TO NEW HOST")
+
 func _host_kick_selected_player() -> void:
 	if network_role != "host" or not is_instance_valid(network_moderation_peer_picker) or network_moderation_peer_picker.selected < 0:
 		return
@@ -2446,6 +2462,8 @@ func _on_eos_peer_replaced(new_peer: MultiplayerPeer, is_new_host: bool) -> void
 	else:
 		network_role = "client"
 		_connect_network_client_signals()
+		if mode == "flight":
+			_build_flight_hud()
 		if is_instance_valid(status_label):
 			status_label.text = "HOST MIGRATED  •  RECONNECTING"
 	_refresh_network_match_label()
@@ -8006,6 +8024,11 @@ func _build_flight_hud() -> void:
 		network_kick_player_button.text = "KICK PLAYER"
 		network_kick_player_button.pressed.connect(_host_kick_selected_player)
 		moderation_row.add_child(network_kick_player_button)
+		network_transfer_host_button = Button.new()
+		network_transfer_host_button.text = "TRANSFER HOST"
+		network_transfer_host_button.pressed.connect(_host_transfer_selected_player)
+		network_transfer_host_button.visible = network_transport == "eos"
+		moderation_row.add_child(network_transfer_host_button)
 		info.add_child(moderation_row)
 		_refresh_network_moderation_controls()
 	if network_game_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.ASYMMETRIC, MultiplayerGameModes.SCORE_DEATHMATCH, MultiplayerGameModes.LAST_SPACECRAFT_STANDING]:
