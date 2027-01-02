@@ -271,7 +271,7 @@ func _on_lobby_owner_changed() -> void:
 	_rebuild_peer_for_owner()
 
 func _rebuild_peer_for_owner() -> void:
-	if _leaving or lobby == null or not bool(lobby.call("is_valid")):
+	if _leaving or _migration_in_progress or lobby == null or not bool(lobby.call("is_valid")):
 		return
 	_migration_in_progress = true
 	if peer != null:
@@ -279,14 +279,19 @@ func _rebuild_peer_for_owner() -> void:
 		peer = null
 	var auth := get_node("/root/HAuth")
 	var local_id := str(auth.get("product_user_id")).strip_edges()
-	var owner_id := str(lobby.get("owner_product_user_id")).strip_edges()
-	for attempt in range(20):
-		if _leaving or not bool(lobby.call("is_valid")):
+	for attempt in range(60):
+		if _leaving or lobby == null or not bool(lobby.call("is_valid")):
 			break
+		var owner_id := str(lobby.get("owner_product_user_id")).strip_edges()
+		if owner_id.is_empty() or local_id.is_empty():
+			last_result = "Waiting for EOS to confirm the migrated lobby owner."
+			await get_tree().create_timer(0.25).timeout
+			continue
 		var new_peer: Variant = ClassDB.instantiate("EOSGMultiplayerPeer")
 		if new_peer == null or not new_peer is MultiplayerPeer:
 			last_result = "Could not create a network peer after host migration."
-			break
+			await get_tree().create_timer(0.25).timeout
+			continue
 		var result := ERR_UNAVAILABLE
 		if owner_id == local_id:
 			result = int(new_peer.call("create_server", SOCKET_NAME))
@@ -304,6 +309,8 @@ func _rebuild_peer_for_owner() -> void:
 		last_result = "Waiting for the new host transport: %s" % error_string(result)
 		await get_tree().create_timer(0.25).timeout
 	_migration_in_progress = false
+	if not _leaving and lobby != null and bool(lobby.call("is_valid")):
+		last_result = "Host migration could not restore the EOS transport. Leave and rejoin the lobby."
 
 func kick_peer_async(peer_id: int) -> bool:
 	if lobby == null or not bool(lobby.call("is_owner")):
