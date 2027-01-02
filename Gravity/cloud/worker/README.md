@@ -17,7 +17,9 @@ This Worker stores persistent EOS Device ID bans, owner/admin roles, and moderat
 6. Copy the deployed `workers.dev` URL into `[gravity] moderation/worker_url` in `project.godot`.
 7. Set `GRAVITY_EOS_CLIENT_SECRET` in the environment before launching the game. It is deliberately not stored in the repository.
 
-The owner Product User ID is available from the EOS account identity after sign-in. Configure it with `npx wrangler secret put OWNER_PRODUCT_USER_ID`.
+The owner Product User ID can be copied from the local player dialog after EOS sign-in using **COPY EOS DEVICE ID**. Configure it with `npx wrangler secret put OWNER_PRODUCT_USER_ID`.
+
+The EOS client secret was previously present in the tracked project configuration. Removing it from the current version does not remove it from Git history. Rotate that credential in the EOS Developer Portal, then set the replacement in the game launch environment as `GRAVITY_EOS_CLIENT_SECRET`.
 
 The owner Product User ID must be configured as a Worker secret. Never put it in the game client or a public configuration file. The EOS Connect ID token is verified against Epic's published JWKS before any account, ban, or moderation request is accepted.
 
