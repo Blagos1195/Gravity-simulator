@@ -1276,6 +1276,18 @@ func _host_set_preparation_time(seconds: float) -> void:
 	_broadcast_network_match_state()
 	_refresh_network_match_label()
 
+func _host_apply_competitive_controls(target_points: float, duration_seconds: float, win_condition: String) -> void:
+	if network_role != "host" or str(network_match.get("phase", "waiting")) not in ["waiting", "preparing"]:
+		return
+	network_match = MultiplayerGameModes.configure_competitive_rules(network_match, {
+		"score_limit": int(target_points),
+		"match_duration_seconds": duration_seconds,
+		"last_spacecraft_duration_seconds": duration_seconds,
+		"deathmatch_win_condition": win_condition
+	})
+	_broadcast_network_match_state()
+	_refresh_network_match_label()
+
 func _host_start_match_now() -> void:
 	if network_role != "host" or str(network_match.get("phase", "waiting")) not in ["waiting", "preparing"]:
 		return
@@ -7591,6 +7603,43 @@ func _build_flight_hud() -> void:
 		preparation_controls.add_child(start_match_button)
 		info.add_child(preparation_controls)
 		preparation_controls.visible = str(network_match.get("phase", "waiting")) in ["waiting", "preparing"]
+	if network_role == "host" and network_game_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.SCORE_DEATHMATCH, MultiplayerGameModes.LAST_SPACECRAFT_STANDING]:
+		var competitive_controls := HBoxContainer.new()
+		competitive_controls.name = "NetworkCompetitiveControls"
+		var target_label := Label.new()
+		target_label.text = "TARGET POINTS"
+		competitive_controls.add_child(target_label)
+		var target_input := SpinBox.new()
+		target_input.min_value = 100
+		target_input.max_value = 100000
+		target_input.step = 100
+		target_input.value = float(network_match.get("score_limit", 500))
+		target_input.custom_minimum_size.x = 110
+		target_input.visible = network_game_mode != MultiplayerGameModes.LAST_SPACECRAFT_STANDING
+		competitive_controls.add_child(target_input)
+		var duration_label := Label.new()
+		duration_label.text = "DURATION (MIN)"
+		competitive_controls.add_child(duration_label)
+		var duration_input := SpinBox.new()
+		duration_input.min_value = 1
+		duration_input.max_value = 120
+		duration_input.step = 1
+		duration_input.value = float(network_match.get("match_duration_seconds", 600.0)) / 60.0
+		duration_input.custom_minimum_size.x = 90
+		competitive_controls.add_child(duration_input)
+		var condition_picker := OptionButton.new()
+		condition_picker.add_item("First to target", 0)
+		condition_picker.add_item("Highest at time", 1)
+		condition_picker.select(1 if str(network_match.get("deathmatch_win_condition", "")) == "highest_at_time" else 0)
+		condition_picker.visible = network_game_mode != MultiplayerGameModes.LAST_SPACECRAFT_STANDING
+		competitive_controls.add_child(condition_picker)
+		var apply_rules := func():
+			_host_apply_competitive_controls(float(target_input.value), float(duration_input.value) * 60.0, "highest_at_time" if condition_picker.get_selected_id() == 1 else "first_to_points")
+		target_input.value_changed.connect(func(_value: float): apply_rules.call())
+		duration_input.value_changed.connect(func(_value: float): apply_rules.call())
+		condition_picker.item_selected.connect(func(_index: int): apply_rules.call())
+		info.add_child(competitive_controls)
+		competitive_controls.visible = str(network_match.get("phase", "waiting")) in ["waiting", "preparing"]
 	if network_game_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.ASYMMETRIC, MultiplayerGameModes.SCORE_DEATHMATCH, MultiplayerGameModes.LAST_SPACECRAFT_STANDING]:
 		var weapon_row := HBoxContainer.new()
 		info.add_child(weapon_row)
