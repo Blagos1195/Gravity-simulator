@@ -37,6 +37,7 @@ HLobbies="*uid://6iqvm33q0tb1"
 HP2P="*uid://u6ae5fpm6l8q"
 HSessions="*uid://bieh2rxxahuu2"
 GravityEOSMultiplayer="*res://scripts/eos_multiplayer_adapter.gd"
+GravityModeration="*res://scripts/multiplayer_moderation_service.gd"
 
 [display]
 
