@@ -233,6 +233,9 @@ var network_permanent_ban_toggle: CheckBox
 var network_ban_button: Button
 var network_unban_button: Button
 var network_admin_button: Button
+var network_remove_admin_button: Button
+var network_view_bans_button: Button
+var network_view_audit_button: Button
 var network_moderation_target_ids: Array[String] = []
 var network_results_window: Window
 var network_results_signature := ""
@@ -1453,6 +1456,75 @@ func _moderation_unban() -> void:
 	var result: Dictionary = await service.call("unban", target, str(network_ban_reason_input.text) if is_instance_valid(network_ban_reason_input) else "")
 	_set_network_status("PLAYER UNBANNED" if bool(result.get("success", false)) else "UNBAN FAILED")
 
+func _moderation_remove_admin() -> void:
+	var target := _moderation_selected_product_user_id()
+	if target.is_empty() or network_moderation_role != "owner":
+		return
+	var service := get_node_or_null("/root/GravityModeration")
+	if service == null:
+		return
+	var result: Dictionary = await service.call("set_admin", target, false)
+	_set_network_status("ADMIN PERMISSION REVOKED" if bool(result.get("success", false)) else "ADMIN REMOVAL FAILED")
+
+func _moderation_view_bans() -> void:
+	var service := get_node_or_null("/root/GravityModeration")
+	if service == null:
+		return
+	var result: Dictionary = await service.call("get_bans")
+	_show_moderation_report("ACTIVE BANS", result.get("data", {}).get("bans", []) if bool(result.get("success", false)) else [])
+
+func _moderation_view_audit() -> void:
+	var service := get_node_or_null("/root/GravityModeration")
+	if service == null:
+		return
+	var result: Dictionary = await service.call("get_audit_log")
+	_show_moderation_report("MODERATION HISTORY", result.get("data", {}).get("entries", []) if bool(result.get("success", false)) else [])
+
+func _show_moderation_report(title_text: String, entries: Array) -> void:
+	var window := Window.new()
+	window.title = title_text
+	window.size = Vector2i(620, 480)
+	window.min_size = Vector2i(480, 320)
+	window.transient = true
+	window.close_requested.connect(window.queue_free)
+	var layout := VBoxContainer.new()
+	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layout.add_theme_constant_override("separation", 8)
+	layout.add_theme_constant_override("margin_left", 16)
+	layout.add_theme_constant_override("margin_right", 16)
+	layout.add_theme_constant_override("margin_top", 14)
+	layout.add_theme_constant_override("margin_bottom", 14)
+	window.add_child(layout)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	layout.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	if entries.is_empty():
+		var empty_label := Label.new()
+		empty_label.text = "No records found, or the request failed."
+		list.add_child(empty_label)
+	for entry in entries:
+		var label := Label.new()
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label.text = "%s  •  %s\nTarget: %s\nReason: %s\n%s" % [
+			str(entry.get("action", "BAN")),
+			Time.get_datetime_string_from_unix_time(int(entry.get("created_at", 0)), true),
+			str(entry.get("target_product_user_id", entry.get("product_user_id", ""))),
+			str(entry.get("reason", "")),
+			"Permanent" if entry.get("expires_at", null) == null else "Expires: " + Time.get_datetime_string_from_unix_time(int(entry.get("expires_at", 0)), true)
+		]
+		list.add_child(label)
+		var divider := HSeparator.new()
+		list.add_child(divider)
+	var close_button := Button.new()
+	close_button.text = "CLOSE"
+	close_button.pressed.connect(window.queue_free)
+	layout.add_child(close_button)
+	add_child(window)
+	window.popup_centered()
+
 func _moderation_grant_admin() -> void:
 	var target := _moderation_selected_product_user_id()
 	if target.is_empty() or network_moderation_role != "owner":
@@ -1532,6 +1604,8 @@ func _refresh_network_moderation_controls() -> void:
 			network_unban_button.disabled = network_ban_target_picker.item_count == 0
 		if is_instance_valid(network_admin_button):
 			network_admin_button.disabled = network_ban_target_picker.item_count == 0
+		if is_instance_valid(network_remove_admin_button):
+			network_remove_admin_button.disabled = network_ban_target_picker.item_count == 0
 
 func _host_transfer_selected_player() -> void:
 	if network_role != "host" or network_transport != "eos" or not is_instance_valid(network_moderation_peer_picker) or network_moderation_peer_picker.selected < 0:
@@ -8173,6 +8247,18 @@ func _build_flight_hud() -> void:
 			network_admin_button.text = "GRANT ADMIN"
 			network_admin_button.pressed.connect(_moderation_grant_admin)
 			ban_actions.add_child(network_admin_button)
+			network_remove_admin_button = Button.new()
+			network_remove_admin_button.text = "REMOVE ADMIN"
+			network_remove_admin_button.pressed.connect(_moderation_remove_admin)
+			ban_actions.add_child(network_remove_admin_button)
+		network_view_bans_button = Button.new()
+		network_view_bans_button.text = "VIEW BANS"
+		network_view_bans_button.pressed.connect(_moderation_view_bans)
+		ban_actions.add_child(network_view_bans_button)
+		network_view_audit_button = Button.new()
+		network_view_audit_button.text = "AUDIT LOG"
+		network_view_audit_button.pressed.connect(_moderation_view_audit)
+		ban_actions.add_child(network_view_audit_button)
 		ban_panel.add_child(ban_actions)
 		info.add_child(ban_panel)
 		_refresh_network_moderation_controls()
