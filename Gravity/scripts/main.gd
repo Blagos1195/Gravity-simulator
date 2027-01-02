@@ -3330,7 +3330,7 @@ func _show_network_vehicle_builder() -> void:
 	window.close_requested.connect(func():
 		if is_instance_valid(status_label):
 			status_label.text = "SPACECRAFT DESIGN CLOSED"
-		if is_instance_valid(network_vehicle_builder) and network_vehicle_builder == builder:
+		if is_instance_valid(network_vehicle_builder):
 			network_vehicle_builder = null
 		window.queue_free()
 	)
