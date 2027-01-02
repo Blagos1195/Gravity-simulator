@@ -3697,6 +3697,7 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	network_host_budget_input.suffix = " credits"
 	network_host_budget_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	budget_row.add_child(network_host_budget_input)
+	_attach_numeric_slider(network_host_budget_input)
 	var restriction_row := HBoxContainer.new()
 	versus_settings.add_child(restriction_row)
 	var stages_label := Label.new()
@@ -3709,6 +3710,7 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	network_host_stages_input.value = network_max_stages
 	network_host_stages_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	restriction_row.add_child(network_host_stages_input)
+	_attach_numeric_slider(network_host_stages_input)
 	var mass_row := HBoxContainer.new()
 	versus_settings.add_child(mass_row)
 	var mass_label := Label.new()
@@ -3723,6 +3725,7 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	network_host_mass_input.suffix = " kg"
 	network_host_mass_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mass_row.add_child(network_host_mass_input)
+	_attach_numeric_slider(network_host_mass_input)
 	var weapons_row := HBoxContainer.new()
 	versus_settings.add_child(weapons_row)
 	var weapons_label := Label.new()
@@ -5524,6 +5527,7 @@ func _show_payload_editor() -> void:
 		input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		input.tooltip_text = str(field.key)
 		row.add_child(input)
+		_attach_numeric_slider(input)
 		content.add_child(row)
 		inputs[str(field.key)] = input
 	var spacer := Control.new()
@@ -5721,6 +5725,7 @@ func _show_stage_editor(stage_index: int) -> void:
 		input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		input.tooltip_text = str(field.key)
 		row.add_child(input)
+		_attach_numeric_slider(input)
 		content.add_child(row)
 		inputs[str(field.key)] = input
 	dialog.get_ok_button().text = "APPLY"
@@ -8013,6 +8018,7 @@ func _show_tank_transfer_panel() -> void:
 	amount_input.value = 100.0
 	amount_input.suffix = " units"
 	layout.add_child(amount_input)
+	_attach_numeric_slider(amount_input)
 	var status := Label.new()
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.custom_minimum_size.y = 48
@@ -8259,6 +8265,7 @@ func _build_flight_hud() -> void:
 		preparation_input.custom_minimum_size.x = 100
 		preparation_input.value_changed.connect(_host_set_preparation_time)
 		preparation_controls.add_child(preparation_input)
+		_attach_numeric_slider(preparation_input)
 		var start_match_button := Button.new()
 		start_match_button.text = "START MATCH NOW"
 		start_match_button.pressed.connect(_host_start_match_now)
@@ -8279,6 +8286,7 @@ func _build_flight_hud() -> void:
 		target_input.custom_minimum_size.x = 110
 		target_input.visible = network_game_mode != MultiplayerGameModes.LAST_SPACECRAFT_STANDING
 		competitive_controls.add_child(target_input)
+		_attach_numeric_slider(target_input)
 		var duration_label := Label.new()
 		duration_label.text = "DURATION (MIN)"
 		competitive_controls.add_child(duration_label)
@@ -8289,6 +8297,7 @@ func _build_flight_hud() -> void:
 		duration_input.value = float(network_match.get("match_duration_seconds", 600.0)) / 60.0
 		duration_input.custom_minimum_size.x = 90
 		competitive_controls.add_child(duration_input)
+		_attach_numeric_slider(duration_input)
 		var condition_picker := OptionButton.new()
 		condition_picker.add_item("First to target", 0)
 		condition_picker.add_item("Highest at time", 1)
@@ -9815,6 +9824,36 @@ func _add_setting_label(parent: Node, value: String) -> void:
 	label.add_theme_color_override("font_color", Color(0.4, 0.72, 0.94))
 	parent.add_child(label)
 
+func _attach_numeric_slider(input: SpinBox) -> void:
+	var parent := input.get_parent()
+	if not is_instance_valid(parent):
+		return
+	var index := input.get_index()
+	parent.remove_child(input)
+	var controls := VBoxContainer.new()
+	controls.add_theme_constant_override("separation", 2)
+	controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(controls)
+	parent.move_child(controls, index)
+	controls.add_child(input)
+	var slider := HSlider.new()
+	slider.min_value = input.min_value
+	slider.max_value = input.max_value
+	slider.step = input.step
+	slider.value = input.value
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.custom_minimum_size.y = 18.0
+	slider.editable = input.editable
+	controls.add_child(slider)
+	slider.value_changed.connect(func(value: float):
+		if not is_equal_approx(input.value, value):
+			input.value = value
+	)
+	input.value_changed.connect(func(value: float):
+		if not is_equal_approx(slider.value, value):
+			slider.value = value
+	)
+
 func _add_scenario_spinbox(parent: Node, label_text: String, minimum: float, maximum: float, step_value: float, initial_value: float) -> SpinBox:
 	var row := HBoxContainer.new()
 	var label := Label.new()
@@ -9828,6 +9867,7 @@ func _add_scenario_spinbox(parent: Node, label_text: String, minimum: float, max
 	input.value = clampf(initial_value, minimum, maximum)
 	input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(input)
+	_attach_numeric_slider(input)
 	parent.add_child(row)
 	return input
 
