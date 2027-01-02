@@ -114,6 +114,7 @@ var network_disconnected_slots: Dictionary = {}
 const NETWORK_RECONNECT_GRACE_SECONDS := 60.0
 var network_peer_vehicle_names: Dictionary = {}
 var network_local_vehicle_name := ""
+var network_spectator_vehicle_name := ""
 var network_host_vehicle_name := ""
 var network_control_windows: Dictionary = {}
 var network_control_counts: Dictionary = {}
@@ -516,6 +517,7 @@ func _prepare_network_session(role: String, transport: String) -> void:
 	network_player_ready.clear()
 	network_host_vehicle_name = str(sim.vehicle_name) if role == "host" and _network_requires_player_vehicles() and is_instance_valid(sim) else ""
 	network_local_vehicle_name = ""
+	network_spectator_vehicle_name = ""
 	network_control_windows.clear()
 	network_control_counts.clear()
 	network_peer_rotation_controls.clear()
@@ -2859,6 +2861,15 @@ func _on_eos_peer_replaced(new_peer: MultiplayerPeer, is_new_host: bool) -> void
 			var previous_state: Variant = local_entry.get("combat_state", {})
 			if previous_state is Dictionary:
 				network_combat_states["0"] = previous_state.duplicate(true)
+		for vehicle in fleet_sims:
+			vehicle.set_process(true)
+			vehicle.set_physics_process(true)
+			vehicle.input_enabled = vehicle == sim
+			vehicle.visible = vehicle == sim
+			vehicle.remote_rotation_input = 0.0
+		if is_instance_valid(sim):
+			sim.input_enabled = not sim.crashed and not _is_docked_child(sim.vehicle_name)
+			sim.visible = true
 		network_match_started_msec = Time.get_ticks_msec() - int(float(network_match.get("elapsed_seconds", 0.0)) * 1000.0)
 		network_state_sequence = 0
 		network_last_state_sequence = -1
@@ -3157,7 +3168,7 @@ func _receive_network_state(states: Array, host_active_vehicle: String, sequence
 		vehicle.status_message = str(state.get("status_message", vehicle.status_message))
 		vehicle.queue_redraw()
 	var active_index := -1
-	var preferred_vehicle_name := network_local_vehicle_name if not network_local_vehicle_name.is_empty() else host_active_vehicle
+	var preferred_vehicle_name := network_local_vehicle_name if not network_local_vehicle_name.is_empty() else (network_spectator_vehicle_name if not network_spectator_vehicle_name.is_empty() else host_active_vehicle)
 	for index in range(fleet_sims.size()):
 		if str(fleet_sims[index].vehicle_name) == preferred_vehicle_name:
 			active_index = index
@@ -5254,36 +5265,49 @@ func _show_multiplayer_mode_lobby(mode_id: String) -> void:
 			var max_members := maxi(0, int(lobby_data.get("max_members", 0)))
 			var available_slots := maxi(0, int(lobby_data.get("available_slots", 0)))
 			var player_count := maxi(0, max_members - available_slots)
+			var lobby_attributes: Variant = lobby_data.get("attributes", [])
+			var attribute_map: Dictionary = {}
+			if lobby_attributes is Array:
+				for attribute in lobby_attributes:
+					if attribute is Dictionary:
+						attribute_map[str(attribute.get("key", ""))] = attribute.get("value", "")
+			var public_host_name := str(attribute_map.get("gravity_host_name", "Host"))
 			var lobby_button := Button.new()
-			lobby_button.text = "%s   •   %d/%d players" % [lobby_id, player_count, max_members]
+			lobby_button.text = "%s   •   %d/%d players" % [public_host_name, player_count, max_members]
 			lobby_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			lobby_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			lobby_button.pressed.connect(func(data: Dictionary):
+			lobby_button.pressed.connect(func(data: Dictionary, attrs: Dictionary, host_name: String):
 				selected_lobby = data.duplicate(true)
 				var selected_max := maxi(0, int(data.get("max_members", 0)))
 				var selected_available := maxi(0, int(data.get("available_slots", 0)))
 				info_status.text = "PUBLIC LOBBY"
-				info_host.text = "Host identity: %s" % str(data.get("owner_product_user_id", "Unavailable"))
+				info_host.text = "Host: %s" % host_name
 				info_players.text = "Players: %d / %d" % [maxi(0, selected_max - selected_available), selected_max]
-				info_code.text = "Lobby code: %s" % str(data.get("lobby_id", ""))
+				info_code.text = "Lobby ID: %s" % str(data.get("lobby_id", ""))
 				var settings_lines: Array[String] = []
-				var lobby_attributes: Variant = data.get("attributes", [])
-				if lobby_attributes is Dictionary:
-					for attribute_key in lobby_attributes:
-						settings_lines.append("%s: %s" % [str(attribute_key), str(lobby_attributes[attribute_key])])
-				elif lobby_attributes is Array:
-					for attribute in lobby_attributes:
-						if attribute is Dictionary:
-							var attribute_key := str(attribute.get("key", attribute.get("name", "Setting")))
-							var attribute_value := str(attribute.get("value", attribute.get("value_as_string", "")))
-							if not attribute_value.is_empty():
-								settings_lines.append("%s: %s" % [attribute_key, attribute_value])
+				var setting_labels := {
+					"gravity_game_mode": "Game mode",
+					"gravity_preparation_seconds": "Preparation time",
+					"gravity_host_role": "Host role",
+					"gravity_guest_role": "Guest role",
+					"gravity_challenge": "Challenge",
+					"gravity_world_scale": "World scale",
+					"gravity_build_budget": "Build budget",
+					"gravity_max_stages": "Maximum stages",
+					"gravity_max_mass_kg": "Maximum vehicle mass"
+				}
+				for attribute_key in setting_labels:
+					if attrs.has(attribute_key):
+						var value := str(attrs[attribute_key])
+						if attribute_key == "gravity_game_mode":
+							value = MultiplayerGameModes.mode_label(value)
+						settings_lines.append("%s: %s" % [str(setting_labels[attribute_key]), value])
 				if settings_lines.is_empty():
-					info_settings.text = "This lobby has not published its match settings. Check the lobby details with the host before joining."
+					info_settings.text = "The host has not published the lobby settings yet."
 				else:
-					info_settings.text = "MATCH SETTINGS\n" + "\n".join(settings_lines.slice(0, 8))
+					info_settings.text = "MATCH SETTINGS\n" + "\n".join(settings_lines)
 				join_selected.disabled = selected_available <= 0
-			).bind(lobby_data)
+			).bind(lobby_data, attribute_map, public_host_name)
 			lobby_list.add_child(lobby_button)
 		info_status.text = "%d public game(s) found." % lobby_list.get_child_count()
 		if lobby_list.get_child_count() == 0:
@@ -6967,6 +6991,8 @@ func _switch_vehicle(index: int) -> void:
 	if index < 0 or index >= fleet_sims.size():
 		return
 	var requested_name: String = str(fleet_sims[index].vehicle_name)
+	if network_role == "client" and network_local_vehicle_name.is_empty():
+		network_spectator_vehicle_name = requested_name
 	if network_role == "host" and _network_requires_player_vehicles():
 		for peer_id in network_peer_vehicle_names:
 			if str(network_peer_vehicle_names[peer_id]) == requested_name:
