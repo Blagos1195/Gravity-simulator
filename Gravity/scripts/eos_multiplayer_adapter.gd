@@ -159,9 +159,28 @@ func list_public_lobbies_async(bucket_id: String = DEFAULT_BUCKET_ID) -> Array:
 	for lobby_result in results:
 		if lobby_result == null:
 			continue
-		if int(lobby_result.get("max_members", 0)) > 0:
-			if int(lobby_result.get("available_slots", 0)) > 0:
-				public_lobbies.append(lobby_result)
+		var max_members := maxi(0, int(lobby_result.get("max_members")))
+		var available_slots := maxi(0, int(lobby_result.get("available_slots")))
+		if max_members <= 0 or available_slots <= 0:
+			continue
+		var attributes: Array = []
+		var raw_attributes: Variant = lobby_result.get("attributes")
+		if raw_attributes is Array:
+			for attribute in raw_attributes:
+				if attribute is Dictionary:
+					attributes.append({
+						"key": str(attribute.get("key", "")),
+						"value": attribute.get("value", "")
+					})
+		public_lobbies.append({
+			"lobby_id": str(lobby_result.get("lobby_id")),
+			"owner_product_user_id": str(lobby_result.get("owner_product_user_id")),
+			"max_members": max_members,
+			"available_slots": available_slots,
+			"bucket_id": str(lobby_result.get("bucket_id")),
+			"attributes": attributes
+		})
+	last_result = ""
 	return public_lobbies
 
 func is_active() -> bool:
