@@ -1,6 +1,6 @@
 # Gravity moderation service
 
-This Worker stores persistent EOS Device ID bans, owner/admin roles, and moderation history. It does not store spacecraft saves or simulation state.
+This Worker stores persistent EOS Device ID bans, owner/admin roles, and moderation history. It does not store spacecraft saves or simulation state. Permanent bans are keyed to the EOS Connect Product User ID used by the game, not a hardware fingerprint. They therefore identify that EOS device identity rather than proving that the same physical computer is being used.
 
 ## Required Cloudflare setup
 
