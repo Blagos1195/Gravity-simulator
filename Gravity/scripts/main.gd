@@ -1763,6 +1763,7 @@ func _update_network_combat(delta: float) -> void:
 		var debris_hit_vehicle: SimulationView = null
 		var debris_hit_component: Dictionary = {}
 		var debris_hit_peer_id := -1
+		var debris_hit_fraction := INF
 		var source_peer_id := int(debris.get("source_peer_id", -1))
 		for vehicle in fleet_sims:
 			if not is_instance_valid(vehicle):
@@ -1774,11 +1775,11 @@ func _update_network_combat(delta: float) -> void:
 			if bool(target_state.get("crashed", false)):
 				continue
 			var candidate_hit := CombatSystem.segment_component_hit(vehicle.rocket_stages, vehicle.stage_index, vehicle.rocket_position, vehicle.rotation_angle, previous_debris_position, next_debris_position)
-			if not candidate_hit.is_empty():
+			if not candidate_hit.is_empty() and float(candidate_hit.get("fraction", INF)) < debris_hit_fraction:
+				debris_hit_fraction = float(candidate_hit.get("fraction", INF))
 				debris_hit_vehicle = vehicle
 				debris_hit_component = candidate_hit
 				debris_hit_peer_id = target_peer_id
-				break
 		if debris_hit_vehicle != null:
 			var target_key := str(debris_hit_peer_id)
 			var target_state: Dictionary = network_combat_states.get(target_key, CombatSystem.new_match_state())
