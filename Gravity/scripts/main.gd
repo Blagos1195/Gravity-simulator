@@ -3348,7 +3348,7 @@ func _broadcast_network_state() -> void:
 		for peer_id in network_authorized_peer_ids:
 			rpc_id(peer_id, "_receive_network_state", states, sim.vehicle_name, network_state_sequence)
 
-func _show_multiplayer_dialog_window() -> void:
+func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	var window := Window.new()
 	window.title = "MULTIPLAYER"
 	window.size = Vector2i(1120, 760)
@@ -3516,12 +3516,15 @@ func _show_multiplayer_dialog_window() -> void:
 	for mode_option in MultiplayerGameModes.mode_options():
 		host_mode_selector.add_item(str(mode_option.label))
 		host_mode_selector.set_item_metadata(host_mode_selector.item_count - 1, str(mode_option.id))
+	var requested_mode := selected_mode if not selected_mode.is_empty() else network_game_mode
 	var selected_mode_index := 0
 	for mode_index in range(host_mode_selector.item_count):
-		if str(host_mode_selector.get_item_metadata(mode_index)) == network_game_mode:
+		if str(host_mode_selector.get_item_metadata(mode_index)) == requested_mode:
 			selected_mode_index = mode_index
 			break
 	host_mode_selector.select(selected_mode_index)
+	host_mode_selector.visible = selected_mode.is_empty()
+	network_game_mode = requested_mode
 	host_page.add_child(host_mode_selector)
 
 	var host_role_selector := OptionButton.new()
@@ -3767,419 +3770,7 @@ func _show_multiplayer_dialog_window() -> void:
 	window.popup_centered()
 
 func _show_multiplayer_dialog() -> void:
-	for child in get_children():
-		if str(child.name) == "MultiplayerOverlay":
-			child.queue_free()
-
-	var overlay := ColorRect.new()
-	overlay.name = "MultiplayerOverlay"
-	overlay.color = Color(0.0, 0.0, 0.0, 0.72)
-	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	overlay.z_index = 100
-	add_child(overlay)
-
-	var dialog_width := minf(760.0, maxf(320.0, get_viewport_rect().size.x - 32.0))
-	var dialog_height := minf(680.0, maxf(360.0, get_viewport_rect().size.y - 32.0))
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(dialog_width, dialog_height)
-	panel.size = Vector2(dialog_width, dialog_height)
-	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	panel.offset_left = -dialog_width * 0.5
-	panel.offset_right = dialog_width * 0.5
-	panel.offset_top = -dialog_height * 0.5
-	panel.offset_bottom = dialog_height * 0.5
-	panel.z_index = 101
-	overlay.add_child(panel)
-
-	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 18)
-	margin.add_theme_constant_override("margin_right", 18)
-	margin.add_theme_constant_override("margin_top", 14)
-	margin.add_theme_constant_override("margin_bottom", 14)
-	panel.add_child(margin)
-	var layout := VBoxContainer.new()
-	layout.add_theme_constant_override("separation", 8)
-	margin.add_child(layout)
-
-	var heading_row := HBoxContainer.new()
-	layout.add_child(heading_row)
-	var heading := Label.new()
-	heading.text = "Multiplayer"
-	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	heading.add_theme_font_size_override("font_size", 24)
-	heading_row.add_child(heading)
-	var close_button := Button.new()
-	close_button.text = "Close"
-	close_button.pressed.connect(overlay.queue_free)
-	heading_row.add_child(close_button)
-
-	var description := Label.new()
-	description.text = "Host a shared campaign or join a friend. The host controls saves and the guest assists with flight controls."
-	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	description.add_theme_color_override("font_color", Color(0.62, 0.74, 0.86))
-	layout.add_child(description)
-
-	var tabs := TabContainer.new()
-	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	layout.add_child(tabs)
-
-	var host_scroll := ScrollContainer.new()
-	host_scroll.name = "Host"
-	host_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	host_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	host_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	tabs.add_child(host_scroll)
-	var host_page := VBoxContainer.new()
-	host_page.add_theme_constant_override("separation", 8)
-	host_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	host_scroll.add_child(host_page)
-	var join_scroll := ScrollContainer.new()
-	join_scroll.name = "Join"
-	join_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	join_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	join_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	tabs.add_child(join_scroll)
-	var join_page := VBoxContainer.new()
-	join_page.add_theme_constant_override("separation", 8)
-	join_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	join_scroll.add_child(join_page)
-
-	var host_transport := OptionButton.new()
-	host_transport.add_item("EOS Internet")
-	host_transport.set_item_metadata(0, "eos")
-	host_transport.add_item("LAN / private VPN")
-	host_transport.set_item_metadata(1, "lan")
-	host_transport.select(0)
-	host_page.add_child(host_transport)
-
-	network_eos_account_button = Button.new()
-	network_eos_account_button.text = "Set local username"
-	network_eos_account_button.pressed.connect(func(): _show_local_player_dialog())
-	host_page.add_child(network_eos_account_button)
-
-	var campaign_label := Label.new()
-	campaign_label.text = "Campaign"
-	host_page.add_child(campaign_label)
-	var save_selector := OptionButton.new()
-	save_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for slot in range(1, 9):
-		var path := "%s/slot_%02d.json" % [SAVE_DIR, slot]
-		if not FileAccess.file_exists(path):
-			continue
-		var file := FileAccess.open(path, FileAccess.READ)
-		var parsed: Variant = null
-		if file != null:
-			parsed = JSON.parse_string(file.get_as_text())
-			file.close()
-		var save_name := "Unnamed campaign"
-		if parsed is Dictionary:
-			save_name = str(parsed.get("save_name", save_name))
-		save_selector.add_item("Slot %02d — %s" % [slot, save_name])
-		save_selector.set_item_metadata(save_selector.item_count - 1, slot)
-	if save_selector.item_count == 0:
-		save_selector.add_item("New campaign")
-		save_selector.set_item_metadata(0, 0)
-	save_selector.select(0)
-	host_page.add_child(save_selector)
-
-	var bind_row := VBoxContainer.new()
-	bind_row.add_theme_constant_override("separation", 4)
-	host_page.add_child(bind_row)
-	var bind_label := Label.new()
-	bind_label.text = "Private network interface"
-	bind_row.add_child(bind_label)
-	var bind_selector := OptionButton.new()
-	bind_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for bind_address in _private_ipv4_addresses():
-		bind_selector.add_item(bind_address)
-		bind_selector.set_item_metadata(bind_selector.item_count - 1, bind_address)
-	if bind_selector.item_count > 0:
-		bind_selector.select(0)
-	bind_row.add_child(bind_selector)
-	var port_row := HBoxContainer.new()
-	host_page.add_child(port_row)
-	var port_label := Label.new()
-	port_label.text = "Port"
-	port_label.custom_minimum_size.x = 80
-	port_row.add_child(port_label)
-	var port := SpinBox.new()
-	port.min_value = 1024
-	port.max_value = 65535
-	port.value = 24565
-	port.step = 1
-	port.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	port_row.add_child(port)
-
-	var join_transport := OptionButton.new()
-	join_transport.add_item("EOS Internet")
-	join_transport.set_item_metadata(0, "eos")
-	join_transport.add_item("LAN / private VPN")
-	join_transport.set_item_metadata(1, "lan")
-	join_transport.select(0)
-	join_page.add_child(join_transport)
-	var join_name_button := Button.new()
-	join_name_button.text = "Set local username"
-	join_name_button.pressed.connect(func(): _show_local_player_dialog())
-	join_page.add_child(join_name_button)
-	var address := LineEdit.new()
-	address.placeholder_text = "6-character lobby code"
-	address.max_length = 6
-	address.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	address.text_changed.connect(func(text: String):
-		var upper_text := _normalize_eos_lobby_code(text)
-		if text != upper_text:
-			address.text = upper_text
-			address.caret_column = upper_text.length()
-	)
-	join_page.add_child(address)
-	network_invite_code_field = address
-	var join_port_row := HBoxContainer.new()
-	join_page.add_child(join_port_row)
-	var join_port_label := Label.new()
-	join_port_label.text = "Port"
-	join_port_label.custom_minimum_size.x = 80
-	join_port_row.add_child(join_port_label)
-	var join_port := SpinBox.new()
-	join_port.min_value = 1024
-	join_port.max_value = 65535
-	join_port.value = 24565
-	join_port.step = 1
-	join_port.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	join_port_row.add_child(join_port)
-
-	var host_code_row := VBoxContainer.new()
-	host_code_row.add_theme_constant_override("separation", 4)
-	host_code_row.visible = false
-	host_page.add_child(host_code_row)
-	var host_code_label := Label.new()
-	host_code_label.text = "Lobby code"
-	host_code_row.add_child(host_code_label)
-	var host_code_controls := HBoxContainer.new()
-	host_code_row.add_child(host_code_controls)
-	var host_code_field := LineEdit.new()
-	host_code_field.editable = false
-	host_code_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	host_code_controls.add_child(host_code_field)
-	network_host_code_field = host_code_field
-	var host_copy_button := Button.new()
-	host_copy_button.text = "Copy"
-	host_copy_button.pressed.connect(func():
-		if not host_code_field.text.is_empty():
-			DisplayServer.clipboard_set(host_code_field.text)
-			_set_network_status("Lobby code copied.")
-	)
-	host_code_controls.add_child(host_copy_button)
-	network_host_privacy = OptionButton.new()
-	network_host_privacy.add_item("Private lobby")
-	network_host_privacy.set_item_metadata(0, false)
-	network_host_privacy.add_item("Public lobby")
-	network_host_privacy.set_item_metadata(1, true)
-	network_host_privacy.select(0)
-	host_page.add_child(network_host_privacy)
-
-	var host_mode_selector := OptionButton.new()
-	for mode_option in MultiplayerGameModes.mode_options():
-		host_mode_selector.add_item(str(mode_option.label))
-		host_mode_selector.set_item_metadata(host_mode_selector.item_count - 1, str(mode_option.id))
-	host_mode_selector.select(0)
-	host_page.add_child(host_mode_selector)
-
-	var host_role_selector := OptionButton.new()
-	for role_option in MultiplayerGameModes.role_options():
-		host_role_selector.add_item(str(role_option.label))
-		host_role_selector.set_item_metadata(host_role_selector.item_count - 1, str(role_option.id))
-	host_role_selector.select(0)
-	host_page.add_child(host_role_selector)
-
-	var guest_role_selector := OptionButton.new()
-	for role_option in MultiplayerGameModes.role_options():
-		guest_role_selector.add_item(str(role_option.label))
-		guest_role_selector.set_item_metadata(guest_role_selector.item_count - 1, str(role_option.id))
-	guest_role_selector.select(1)
-	host_page.add_child(guest_role_selector)
-
-	var challenge_selector := OptionButton.new()
-	for challenge_option in MultiplayerGameModes.challenge_options():
-		challenge_selector.add_item(str(challenge_option.label))
-		challenge_selector.set_item_metadata(challenge_selector.item_count - 1, str(challenge_option.id))
-	challenge_selector.select(0)
-	host_page.add_child(challenge_selector)
-	var preparation_row := HBoxContainer.new()
-	host_page.add_child(preparation_row)
-	var preparation_label := Label.new()
-	preparation_label.text = "Preparation time"
-	preparation_label.custom_minimum_size.x = 150
-	preparation_row.add_child(preparation_label)
-	network_host_preparation_input = SpinBox.new()
-	network_host_preparation_input.min_value = 0
-	network_host_preparation_input.max_value = 900
-	network_host_preparation_input.step = 15
-	network_host_preparation_input.value = network_preparation_seconds
-	network_host_preparation_input.suffix = " seconds"
-	network_host_preparation_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	preparation_row.add_child(network_host_preparation_input)
-
-	var join_lobby_mode := OptionButton.new()
-	join_lobby_mode.add_item("Private lobby code")
-	join_lobby_mode.set_item_metadata(0, "private")
-	join_lobby_mode.add_item("Public lobby list")
-	join_lobby_mode.set_item_metadata(1, "public")
-	join_lobby_mode.select(0)
-	join_page.add_child(join_lobby_mode)
-	var public_lobby_row := VBoxContainer.new()
-	public_lobby_row.visible = false
-	join_page.add_child(public_lobby_row)
-	var public_lobby_selector := OptionButton.new()
-	public_lobby_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	public_lobby_row.add_child(public_lobby_selector)
-	var refresh_public_button := Button.new()
-	refresh_public_button.text = "Refresh public lobbies"
-	public_lobby_row.add_child(refresh_public_button)
-
-	var host_transport_update := func(selected: int) -> void:
-		var eos_selected := str(host_transport.get_item_metadata(selected)) == "eos"
-		network_eos_account_button.visible = eos_selected
-		if is_instance_valid(network_host_privacy):
-			network_host_privacy.visible = eos_selected
-		_refresh_eos_account_button()
-		bind_row.visible = not eos_selected
-		port_row.visible = not eos_selected
-		if is_instance_valid(network_host_code_field):
-			var code_row: Node = network_host_code_field.get_parent().get_parent()
-			if is_instance_valid(code_row):
-				code_row.visible = eos_selected and not network_host_code_field.text.is_empty()
-	host_transport.item_selected.connect(host_transport_update)
-	host_transport_update.call(host_transport.selected)
-
-	var join_transport_update := func(selected: int) -> void:
-		var eos_selected := str(join_transport.get_item_metadata(selected)) == "eos"
-		join_name_button.visible = eos_selected
-		join_lobby_mode.visible = eos_selected
-		address.placeholder_text = "6-character lobby code" if eos_selected else "Host private IPv4 address"
-		join_port_row.visible = not eos_selected
-	join_transport.item_selected.connect(join_transport_update)
-	join_transport_update.call(join_transport.selected)
-
-	var join_lobby_mode_update := func(selected: int) -> void:
-		var public_mode := str(join_lobby_mode.get_item_metadata(selected)) == "public"
-		address.visible = not public_mode
-		public_lobby_row.visible = public_mode
-	join_lobby_mode.item_selected.connect(join_lobby_mode_update)
-	join_lobby_mode_update.call(join_lobby_mode.selected)
-
-	refresh_public_button.pressed.connect(func():
-		var eos_multiplayer := _eos_multiplayer_service()
-		if eos_multiplayer == null:
-			_set_network_status("EOS lobby search is unavailable.")
-			return
-		_set_network_status("Searching public lobbies...")
-		var lobbies: Array = await eos_multiplayer.call("list_public_lobbies_async", EOS_MULTIPLAYER_BUCKET_ID)
-		public_lobby_selector.clear()
-		for lobby in lobbies:
-			if lobby == null:
-				continue
-			var lobby_code := str(lobby.get("lobby_id"))
-			if lobby_code.is_empty():
-				continue
-			public_lobby_selector.add_item(lobby_code)
-			public_lobby_selector.set_item_metadata(public_lobby_selector.item_count - 1, lobby_code)
-		if public_lobby_selector.item_count == 0:
-			_set_network_status("No public lobbies available.")
-		else:
-			public_lobby_selector.select(0)
-			_set_network_status("%d public lobby/lobbies available." % public_lobby_selector.item_count)
-	)
-
-	network_dialog_status = Label.new()
-	network_dialog_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	network_dialog_status.text = "EOS Internet is recommended."
-	layout.add_child(network_dialog_status)
-
-	var actions := HBoxContainer.new()
-	actions.alignment = BoxContainer.ALIGNMENT_END
-	layout.add_child(actions)
-	network_leave_button = Button.new()
-	network_leave_button.text = "Leave"
-	network_leave_button.visible = not network_role.is_empty()
-	network_leave_button.pressed.connect(func():
-		_leave_network_session()
-		_set_network_status("Left multiplayer.")
-	)
-	actions.add_child(network_leave_button)
-	var join_button := Button.new()
-	join_button.text = "Join"
-	join_button.pressed.connect(func():
-		if str(join_transport.get_item_metadata(join_transport.selected)) == "eos":
-			_join_eos_session(address.text)
-		else:
-			_join_lan_session(address.text, int(join_port.value))
-	)
-	actions.add_child(join_button)
-	var host_button := Button.new()
-	host_button.text = "Host"
-	host_button.disabled = false
-	host_button.pressed.connect(func():
-		var host_slot := int(save_selector.get_item_metadata(save_selector.selected))
-		network_host_save_slot = host_slot
-		network_host_is_public = bool(network_host_privacy.get_item_metadata(network_host_privacy.selected)) if is_instance_valid(network_host_privacy) else false
-		network_game_mode = str(host_mode_selector.get_item_metadata(host_mode_selector.selected))
-		network_host_role = str(host_role_selector.get_item_metadata(host_role_selector.selected))
-		network_guest_role = str(guest_role_selector.get_item_metadata(guest_role_selector.selected))
-		network_challenge = str(challenge_selector.get_item_metadata(challenge_selector.selected))
-		network_world_scale = str(network_host_scale_selector.get_item_metadata(network_host_scale_selector.selected))
-		network_build_budget = network_host_budget_input.value
-		network_max_stages = int(network_host_stages_input.value)
-		network_max_mass_kg = network_host_mass_input.value
-		network_max_weapons = int(network_host_weapons_input.value)
-		network_preparation_seconds = clampf(network_host_preparation_input.value, 0.0, 900.0)
-		if host_slot == 0:
-			var host_mode := str(host_transport.get_item_metadata(host_transport.selected))
-			_begin_new_game_for_network(host_mode, int(port.value), str(bind_selector.get_item_metadata(bind_selector.selected)) if bind_selector.item_count > 0 else "127.0.0.1")
-			overlay.queue_free()
-			return
-		if str(host_transport.get_item_metadata(host_transport.selected)) == "eos":
-			_host_eos_session()
-		else:
-			if host_slot > 0:
-				save_slot = host_slot
-				_start_flight(false)
-				_load_game()
-			if _start_lan_host(int(port.value), str(bind_selector.get_item_metadata(bind_selector.selected))):
-				overlay.queue_free()
-	)
-	actions.add_child(host_button)
-
-	var refresh_availability := func() -> void:
-		var eos_host := str(host_transport.get_item_metadata(host_transport.selected)) == "eos"
-		var eos_join := str(join_transport.get_item_metadata(join_transport.selected)) == "eos"
-		host_button.disabled = (
-			not network_role.is_empty()
-			or (eos_host and _eos_multiplayer_service() == null)
-			or (not eos_host and bind_selector.item_count == 0)
-		)
-		join_button.disabled = (
-			not network_role.is_empty()
-			or (eos_join and _eos_multiplayer_service() == null)
-		)
-	host_transport.item_selected.connect(func(_index: int): refresh_availability.call())
-	join_transport.item_selected.connect(func(_index: int): refresh_availability.call())
-	refresh_availability.call()
-
-	if network_role == "host" and network_transport == "eos":
-		var eos_multiplayer := _eos_multiplayer_service()
-		var lobby: Variant = eos_multiplayer.get("lobby") if eos_multiplayer != null else null
-		if lobby is Object and is_instance_valid(lobby):
-			var lobby_code := str(lobby.get("lobby_id"))
-			address.text = lobby_code
-			address.select_all()
-			if is_instance_valid(network_host_code_field):
-				network_host_code_field.text = lobby_code
-				var code_row: Node = network_host_code_field.get_parent().get_parent()
-				if is_instance_valid(code_row):
-					code_row.visible = true
-			_set_network_status("Lobby code ready.")
-
+	_show_multiplayer_mode_menu()
 func _private_ipv4_addresses() -> Array[String]:
 	var addresses: Array[String] = []
 	for address in IP.get_local_addresses():
@@ -5323,61 +4914,129 @@ func _build_menu() -> void:
 	rendezvous_launch_preparations.clear()
 	rebinding_action = ""
 	rebinding_button = null
+	_show_main_menu()
+
+func _show_main_menu() -> void:
+	_clear_menu_screen("menu")
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+	var panel := _create_menu_panel(Vector2(480, 500))
+	center.add_child(panel)
+	var root := _menu_panel_content(panel)
+	_add_menu_heading(root, "GRAVITY", "Spaceflight")
+	_add_spacer(root, 18)
+	_add_menu_action(root, "PLAY", "Solo or multiplayer", _show_play_menu)
+	_add_menu_action(root, "SETTINGS", "Graphics, audio and controls", _show_settings)
+	_add_spacer(root, 12)
+	_add_menu_action(root, "QUIT", "", _quit_game)
+
+func _show_play_menu() -> void:
+	_clear_menu_screen("play_menu")
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+	var panel := _create_menu_panel(Vector2(560, 480))
+	center.add_child(panel)
+	var root := _menu_panel_content(panel)
+	_add_menu_heading(root, "PLAY", "Choose how you want to play")
+	_add_menu_action(root, "SOLO", "Continue a campaign, start a new game or load a save", _show_solo_menu)
+	_add_menu_action(root, "MULTIPLAYER", "Choose a multiplayer game mode", _show_multiplayer_mode_menu)
+	_add_button(root, "BACK", _show_main_menu)
+
+func _show_solo_menu() -> void:
+	_clear_menu_screen("solo_menu")
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+	var panel := _create_menu_panel(Vector2(560, 500))
+	center.add_child(panel)
+	var root := _menu_panel_content(panel)
+	_add_menu_heading(root, "SOLO", "Single-player campaigns")
+	var continue_button := _add_button(root, "CONTINUE", _continue_game)
+	continue_button.disabled = _latest_save_slot() <= 0
+	_add_menu_action(root, "NEW GAME", "Create a new campaign and spacecraft", _begin_new_game)
+	_add_menu_action(root, "LOAD", "Open saved campaigns and recovery history", _show_game_load)
+	_add_button(root, "BACK", _show_play_menu)
+
+func _show_multiplayer_mode_menu() -> void:
+	_clear_menu_screen("multiplayer_menu")
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+	var panel := _create_menu_panel(Vector2(680, 680))
+	center.add_child(panel)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
+	var root := VBoxContainer.new()
+	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root.add_theme_constant_override("separation", 9)
+	scroll.add_child(root)
+	_add_menu_heading(root, "MULTIPLAYER", "Choose a game mode")
+	for option in MultiplayerGameModes.mode_options():
+		var mode_id := str(option.id)
+		var mode_label := str(option.label)
+		var mode_description := str(option.description)
+		_add_menu_action(root, mode_label.to_upper(), mode_description, func(): _show_multiplayer_mode_lobby(mode_id))
+	_add_button(root, "BACK", _show_play_menu)
+
+func _show_multiplayer_mode_lobby(mode_id: String) -> void:
+	network_game_mode = mode_id
+	_show_multiplayer_dialog_window(mode_id)
+
+func _clear_menu_screen(next_mode: String) -> void:
+	mode = next_mode
 	for child in get_children():
 		child.queue_free()
 	var bg := ColorRect.new()
 	bg.color = Color(0.012, 0.018, 0.035)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
 	var stars := Starfield.new()
 	stars.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(stars)
 
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
-	var screen_size := DisplayServer.screen_get_size()
-	var menu_width := minf(480.0, maxf(300.0, screen_size.x - 48.0))
-	var menu_height := minf(500.0, maxf(300.0, screen_size.y - 48.0))
-	var menu_panel := PanelContainer.new()
-	menu_panel.custom_minimum_size = Vector2(menu_width, menu_height)
-	menu_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	menu_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	center.add_child(menu_panel)
+func _create_menu_panel(minimum_size: Vector2) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(minf(minimum_size.x, maxf(300.0, get_viewport_rect().size.x - 48.0)), minf(minimum_size.y, maxf(300.0, get_viewport_rect().size.y - 48.0)))
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 24)
 	margin.add_theme_constant_override("margin_right", 24)
-	margin.add_theme_constant_override("margin_top", 18)
-	margin.add_theme_constant_override("margin_bottom", 18)
-	menu_panel.add_child(margin)
-	menu_root = VBoxContainer.new()
-	menu_root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	menu_root.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	menu_root.add_theme_constant_override("separation", 8)
-	margin.add_child(menu_root)
+	margin.add_theme_constant_override("margin_top", 20)
+	margin.add_theme_constant_override("margin_bottom", 20)
+	panel.add_child(margin)
+	var content := VBoxContainer.new()
+	content.name = "MenuContent"
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation", 10)
+	margin.add_child(content)
+	return panel
 
-	var title := Label.new()
-	title.text = "GRAVITY"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 38)
-	title.add_theme_color_override("font_color", Color(0.86, 0.94, 1.0))
-	menu_root.add_child(title)
+func _menu_panel_content(panel: PanelContainer) -> VBoxContainer:
+	var margin := panel.get_child(0) as MarginContainer
+	return margin.get_child(0) as VBoxContainer
+
+func _add_menu_heading(parent: VBoxContainer, heading_text: String, subtitle_text: String) -> void:
+	var heading := Label.new()
+	heading.text = heading_text
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heading.add_theme_font_size_override("font_size", 30)
+	heading.add_theme_color_override("font_color", Color(0.86, 0.94, 1.0))
+	parent.add_child(heading)
 	var subtitle := Label.new()
-	subtitle.text = "Spaceflight"
+	subtitle.text = subtitle_text
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	subtitle.add_theme_font_size_override("font_size", 14)
+	subtitle.add_theme_font_size_override("font_size", 12)
 	subtitle.add_theme_color_override("font_color", Color(0.56, 0.70, 0.82))
-	menu_root.add_child(subtitle)
-	_add_spacer(menu_root, 6)
-	if _latest_save_slot() > 0:
-		_add_menu_action(menu_root, "Continue", "", _continue_game)
-	_add_menu_action(menu_root, "New campaign", "", _begin_new_game)
-	_add_menu_action(menu_root, "Multiplayer", "", _show_multiplayer_dialog)
-	_add_menu_action(menu_root, "Load game", "", _show_game_load)
-	_add_menu_action(menu_root, "Settings", "", _show_settings)
-	_add_spacer(menu_root, 6)
-	_add_menu_action(menu_root, "Quit", "", _quit_game)
-
+	parent.add_child(subtitle)
 func _add_menu_action(parent: VBoxContainer, title: String, description: String, callback: Callable) -> void:
 	var action := VBoxContainer.new()
 	action.add_theme_constant_override("separation", 3)
