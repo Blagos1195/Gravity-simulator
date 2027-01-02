@@ -992,6 +992,8 @@ func _leave_network_session() -> void:
 	network_rotation_controls.clear()
 	network_peer_accounts.clear()
 	network_peer_vehicle_names.clear()
+	network_player_roster.clear()
+	network_disconnected_slots.clear()
 	network_local_vehicle_name = ""
 	network_host_vehicle_name = ""
 	network_control_windows.clear()
@@ -1758,10 +1760,12 @@ func _build_network_player_roster() -> Dictionary:
 	var auth := _eos_auth_service()
 	if auth != null:
 		var local_id := str(auth.get("product_user_id"))
+		var profile := get_node_or_null("/root/LocalPlayer")
+		var local_username := str(profile.get("username")) if profile != null else "Host"
 		if not local_id.is_empty():
 			roster[local_id] = {
 				"peer_id": 0,
-				"username": str(network_peer_accounts.get(0, {}).get("username", "Host")),
+				"username": local_username,
 				"vehicle_name": str(sim.vehicle_name) if is_instance_valid(sim) else network_host_vehicle_name,
 				"combat_state": network_combat_states.get("0", CombatSystem.new_match_state()).duplicate(true)
 			}
