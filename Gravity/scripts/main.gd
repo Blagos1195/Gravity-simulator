@@ -660,23 +660,27 @@ func _show_local_player_dialog_window() -> void:
 	if profile == null:
 		_set_network_status("LOCAL PLAYER PROFILE IS NOT AVAILABLE.")
 		return
-	var window := Window.new()
-	window.title = "LOCAL PLAYER"
-	window.size = Vector2i(480, 260)
-	window.min_size = Vector2i(400, 220)
-	window.transient = true
-	window.exclusive = true
-	window.close_requested.connect(window.queue_free)
+	var window := Control.new()
+	window.name = "LocalPlayerScreen"
+	window.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	window.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(window)
-	window.popup_centered()
+	var surface := PanelContainer.new()
+	surface.theme = theme
+	surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	window.add_child(surface)
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 28)
+	margin.add_theme_constant_override("margin_right", 28)
+	margin.add_theme_constant_override("margin_top", 24)
+	margin.add_theme_constant_override("margin_bottom", 24)
+	surface.add_child(margin)
 	var layout := VBoxContainer.new()
-	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	layout.add_theme_constant_override("separation", 10)
-	layout.add_theme_constant_override("margin_left", 18)
-	layout.add_theme_constant_override("margin_right", 18)
-	layout.add_theme_constant_override("margin_top", 16)
-	layout.add_theme_constant_override("margin_bottom", 16)
-	window.add_child(layout)
+	layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	layout.add_theme_constant_override("separation", 14)
+	margin.add_child(layout)
 	var description := Label.new()
 	description.text = "Choose a display name stored only on this device. It is not an account or identity verification."
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -3439,15 +3443,10 @@ func _broadcast_network_state() -> void:
 
 func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	var viewport_size := get_viewport_rect().size
-	var window_width := maxi(320, int(minf(1120.0, viewport_size.x * 0.92)))
-	var window_height := maxi(240, int(minf(760.0, viewport_size.y * 0.9)))
-	var window := Window.new()
-	window.title = "MULTIPLAYER"
-	window.size = Vector2i(window_width, window_height)
-	window.min_size = Vector2i(mini(900, window_width), mini(620, window_height))
-	window.transient = true
-	window.exclusive = true
-	window.close_requested.connect(window.queue_free)
+	var window := Control.new()
+	window.name = "MultiplayerSetupScreen"
+	window.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	window.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(window)
 	var surface := PanelContainer.new()
 	surface.theme = theme
@@ -3835,7 +3834,6 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 			address.text = str(lobby.get("lobby_id"))
 			address.select_all()
 			_set_network_status("EOS LOBBY CODE. SHARE IT ONLY WITH YOUR FRIEND.")
-	window.popup_centered()
 
 func _show_multiplayer_dialog() -> void:
 	_show_multiplayer_mode_menu()
@@ -5426,7 +5424,7 @@ func _network_request_initial_state() -> void:
 func _clear_menu_screen(next_mode: String) -> void:
 	mode = next_mode
 	for child in get_children():
-		child.visible = false
+		child.hide()
 		child.queue_free()
 	var bg := ColorRect.new()
 	bg.color = Color(0.012, 0.018, 0.035, 1.0)
