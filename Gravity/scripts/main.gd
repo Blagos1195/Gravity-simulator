@@ -85,6 +85,7 @@ class OrbitPreviewControl extends Control:
 
 var mode := "menu"
 var network_role := ""
+var network_moderation_role := "player"
 var network_transport := ""
 var network_operation_in_progress := false
 var eos_platform_ready := false
@@ -610,8 +611,19 @@ func _ensure_eos_online_ready() -> bool:
 	if str(auth.get("product_user_id")).is_empty():
 		_set_network_status("EOS DID NOT RETURN A PRODUCT USER ID.")
 		return false
+	var moderation := get_node_or_null("/root/GravityModeration")
+	if moderation == null or not bool(moderation.call("is_configured")):
+		_set_network_status("CLOUDFLARE MODERATION SERVICE IS NOT CONFIGURED. EOS MULTIPLAYER IS LOCKED UNTIL BAN CHECKS ARE AVAILABLE.")
+		return false
+	var moderation_result: Dictionary = await moderation.call("authenticate")
+	if not bool(moderation_result.get("success", false)):
+		var moderation_data: Dictionary = moderation_result.get("data", {})
+		_set_network_status("MULTIPLAYER ACCESS DENIED: %s" % str(moderation_data.get("error", "MODERATION SERVICE UNAVAILABLE")))
+		return false
+	var moderation_data: Dictionary = moderation_result.get("data", {})
+	network_moderation_role = str(moderation_data.get("role", "player"))
 	_refresh_eos_account_button()
-	_set_network_status("LOCAL USERNAME READY. EOS DEVICE IDENTITY READY AS %s." % display_name)
+	_set_network_status("EOS DEVICE IDENTITY READY  •  MODERATION ROLE: %s" % network_moderation_role.to_upper())
 	return true
 
 func _show_local_player_dialog_window() -> void:
