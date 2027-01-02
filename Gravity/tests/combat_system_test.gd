@@ -38,6 +38,10 @@ func _initialize() -> void:
 	engine_component["destroyed"] = true
 	engine_stage["components"] = [engine_component]
 	assert(RocketAssembly.stage_engine_elements(engine_stage, 1.0).is_empty())
+	engine_component["destroyed"] = false
+	engine_component["component_health"] = 0.0
+	engine_stage["components"] = [engine_component]
+	assert(RocketAssembly.stage_engine_elements(engine_stage, 1.0).is_empty())
 	assert(is_zero_approx(float(RocketAssembly.compile_stage(engine_stage, [engine_component]).get("thrust", 0.0))))
 	var state := CombatSystem.new_match_state()
 	state = CombatSystem.apply_damage(state, 60.0)
