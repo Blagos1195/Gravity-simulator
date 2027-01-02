@@ -136,7 +136,6 @@ var simulator_scenario := {
 var simulate_belt_collisions := false
 var save_slot := 1
 var new_game_slot := 1
-var network_host_save_slot := 0
 var pending_network_host_transport := ""
 var pending_network_host_port := 24565
 var pending_network_host_bind_address := "127.0.0.1"
@@ -997,7 +996,6 @@ func _leave_network_session() -> void:
 	network_lobby_code = ""
 	if is_instance_valid(network_lobby_code_label):
 		network_lobby_code_label.visible = false
-	network_host_save_slot = 0
 	network_snapshot_elapsed = 0.0
 	network_roster_signature = ""
 	network_authorized_peer_id = 0
@@ -3493,33 +3491,6 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	network_eos_account_button.pressed.connect(func(): _show_local_player_dialog())
 	host_page.add_child(network_eos_account_button)
 
-	var host_campaign_row := VBoxContainer.new()
-	host_campaign_row.add_theme_constant_override("separation", 4)
-	host_page.add_child(host_campaign_row)
-	var host_campaign_label := Label.new()
-	host_campaign_label.text = "Campaign"
-	host_campaign_row.add_child(host_campaign_label)
-	var save_selector := OptionButton.new()
-	save_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for slot in range(1, 9):
-		var path := "%s/slot_%02d.json" % [SAVE_DIR, slot]
-		if not FileAccess.file_exists(path):
-			continue
-		var file := FileAccess.open(path, FileAccess.READ)
-		var parsed: Variant = null
-		if file != null:
-			parsed = JSON.parse_string(file.get_as_text())
-			file.close()
-		var save_name := "Unnamed campaign"
-		if parsed is Dictionary:
-			save_name = str(parsed.get("save_name", save_name))
-		save_selector.add_item("Slot %02d — %s" % [slot, save_name])
-		save_selector.set_item_metadata(save_selector.item_count - 1, slot)
-	if save_selector.item_count == 0:
-		save_selector.add_item("New campaign")
-		save_selector.set_item_metadata(0, 0)
-	save_selector.select(0)
-	host_campaign_row.add_child(save_selector)
 
 	var bind_row := VBoxContainer.new()
 	bind_row.add_theme_constant_override("separation", 4)
@@ -3791,23 +3762,10 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	host_button.text = "HOST GAME"
 	host_button.disabled = false
 	host_button.pressed.connect(func():
-		var host_slot := int(save_selector.get_item_metadata(save_selector.selected))
-		network_host_save_slot = host_slot
-		if host_slot == 0:
-			var host_mode := str(host_transport.get_item_metadata(host_transport.selected))
-			var host_port := int(port.value)
-			var host_address := str(bind_selector.get_item_metadata(bind_selector.selected)) if bind_selector.item_count > 0 else "127.0.0.1"
-			_begin_new_game_for_network(host_mode, host_port, host_address)
-			window.queue_free()
-			return
 		if str(host_transport.get_item_metadata(host_transport.selected)) == "eos":
 			_host_eos_session()
 		else:
 			var bind_address := str(bind_selector.get_item_metadata(bind_selector.selected))
-			if host_slot > 0:
-				save_slot = host_slot
-				_start_flight(false)
-				_load_game()
 			if _start_lan_host(int(port.value), bind_address):
 				window.queue_free()
 	)
@@ -5326,17 +5284,12 @@ func _refresh_network_wait_screen() -> void:
 func _enter_network_flight() -> void:
 	if network_role.is_empty() or mode == "flight":
 		return
-	if network_role == "host" and network_host_save_slot > 0 and _save_exists(network_host_save_slot):
-		save_slot = network_host_save_slot
-		_start_flight(false)
-		_load_game()
-	else:
-		if network_role == "host":
-			game_mode = "Sandbox"
-			career_enabled = false
-			if rocket_design.is_empty():
-				rocket_design = RocketDesign.create_default()
-		_start_flight(false)
+	if network_role == "host":
+		game_mode = "Sandbox"
+		career_enabled = false
+		if rocket_design.is_empty():
+			rocket_design = RocketDesign.create_default()
+	_start_flight(false)
 	if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS and is_instance_valid(sim):
 		var design_errors := RocketDesign.multiplayer_validation_errors(sim.launch_design, network_build_budget, network_max_stages, network_max_mass_kg, network_max_weapons)
 		if not design_errors.is_empty():
