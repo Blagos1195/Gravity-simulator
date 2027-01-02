@@ -510,6 +510,8 @@ static func stage_engine_elements(stage: Dictionary, pressure_ratio: float, stag
 	var component_positions: Dictionary = geometry.component_positions
 	for index in range(components.size()):
 		var component: Dictionary = components[index]
+		if bool(component.get("destroyed", false)) or float(component.get("component_health", 100.0)) <= 0.0:
+			continue
 		var kind := str(component.get("kind", ""))
 		if kind not in ["engine", "radial"]:
 			continue
