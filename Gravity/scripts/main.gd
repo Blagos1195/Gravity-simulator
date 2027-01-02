@@ -2016,7 +2016,7 @@ func _build_network_player_roster() -> Dictionary:
 		if product_user_id.is_empty():
 			continue
 		var vehicle_name := str(network_peer_vehicle_names.get(peer_id, ""))
-		var player_status := "CONNECTED" if vehicle_name.is_empty() else "READY"
+		var player_status := ("SPECTATING" if str(network_match.get("phase", "waiting")) not in ["waiting", "preparing"] else "CONNECTED") if vehicle_name.is_empty() else "IN SESSION"
 		roster[product_user_id] = {
 			"peer_id": peer_id,
 			"username": str(account.get("username", "Player")),
