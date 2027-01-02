@@ -106,6 +106,7 @@ var network_control_window_start_msec := 0
 var network_control_request_count := 0
 var network_rotation_controls: Dictionary = {}
 var network_peer_accounts: Dictionary = {}
+var network_player_roster: Dictionary = {}
 var network_peer_vehicle_names: Dictionary = {}
 var network_local_vehicle_name := ""
 var network_host_vehicle_name := ""
@@ -1152,7 +1153,11 @@ func _authorize_network_peer(peer_id: int) -> void:
 		_send_network_match_config(peer_id)
 		_process_next_network_peer_request()
 		return
-	if not _spawn_network_player_vehicle(peer_id):
+	var product_user_id := ""
+	if network_transport == "eos":
+		var eos_multiplayer := _eos_multiplayer_service()
+		product_user_id = str(eos_multiplayer.call("get_peer_user_id", peer_id)) if eos_multiplayer != null else ""
+	if not _restore_network_player_slot(peer_id, product_user_id) and not _spawn_network_player_vehicle(peer_id):
 		_reject_network_peer(peer_id)
 		return
 	_send_network_snapshot(peer_id)
@@ -1176,7 +1181,8 @@ func _send_network_match_config(peer_id: int) -> void:
 		"max_mass_kg": network_max_mass_kg,
 		"max_weapons": network_max_weapons,
 		"preparation_seconds": network_preparation_seconds,
-		"match_state": network_match.duplicate(true)
+		"match_state": network_match.duplicate(true),
+		"player_roster": _build_network_player_roster()
 	})
 
 @rpc("authority", "call_remote", "reliable")
@@ -1210,6 +1216,9 @@ func _receive_network_match_config(config: Dictionary) -> void:
 			vehicle.time_warp = 1.0
 			vehicle.paused = false
 	network_preparation_seconds = clampf(float(config.get("preparation_seconds", 90.0)), 0.0, 900.0)
+	var incoming_roster: Variant = config.get("player_roster", {})
+	if incoming_roster is Dictionary:
+		network_player_roster = incoming_roster.duplicate(true)
 	var incoming_match: Variant = config.get("match_state", {})
 	if incoming_match is Dictionary and not incoming_match.is_empty():
 		network_match = incoming_match.duplicate(true)
@@ -1569,6 +1578,52 @@ func _place_network_vehicle_in_orbit(vehicle: SimulationView, phase_rad: float) 
 	vehicle.status_message = "MULTIPLAYER ORBIT  •  200 KM"
 	return true
 
+func _build_network_player_roster() -> Dictionary:
+	var roster := network_player_roster.duplicate(true)
+	var auth := _eos_auth_service()
+	if auth != null:
+		var local_id := str(auth.get("product_user_id"))
+		if not local_id.is_empty():
+			roster[local_id] = {
+				"peer_id": 0,
+				"username": str(network_peer_accounts.get(0, {}).get("username", "Host")),
+				"vehicle_name": str(sim.vehicle_name) if is_instance_valid(sim) else network_host_vehicle_name,
+				"combat_state": network_combat_states.get("0", CombatSystem.new_match_state()).duplicate(true)
+			}
+	for peer_key in network_peer_vehicle_names:
+		var peer_id := int(peer_key)
+		var eos_multiplayer := _eos_multiplayer_service()
+		var product_user_id := str(eos_multiplayer.call("get_peer_user_id", peer_id)) if eos_multiplayer != null else ""
+		if product_user_id.is_empty():
+			continue
+		var account: Dictionary = network_peer_accounts.get(peer_id, {})
+		roster[product_user_id] = {
+			"peer_id": peer_id,
+			"username": str(account.get("username", "Player")),
+			"vehicle_name": str(network_peer_vehicle_names[peer_key]),
+			"combat_state": network_combat_states.get(str(peer_id), CombatSystem.new_match_state()).duplicate(true)
+		}
+	return roster
+
+func _restore_network_player_slot(peer_id: int, product_user_id: String) -> bool:
+	if product_user_id.is_empty() or not network_player_roster.has(product_user_id):
+		return false
+	var entry: Dictionary = network_player_roster[product_user_id]
+	var vehicle_name := str(entry.get("vehicle_name", ""))
+	var vehicle := _find_vehicle_by_name(vehicle_name)
+	if vehicle == null:
+		return false
+	network_peer_vehicle_names[peer_id] = vehicle_name
+	var previous_peer_id := int(entry.get("peer_id", -1))
+	var previous_state: Variant = entry.get("combat_state", network_combat_states.get(str(previous_peer_id), {}))
+	if previous_state is Dictionary and not previous_state.is_empty():
+		network_combat_states[str(peer_id)] = previous_state.duplicate(true)
+	else:
+		network_combat_states[str(peer_id)] = CombatSystem.new_match_state()
+	entry["peer_id"] = peer_id
+	network_player_roster[product_user_id] = entry
+	return true
+
 func _spawn_network_player_vehicle(peer_id: int) -> bool:
 	if not _network_requires_player_vehicles():
 		return true
@@ -1598,6 +1653,12 @@ func _spawn_network_player_vehicle(peer_id: int) -> bool:
 	fleet_sims.append(vehicle)
 	network_peer_vehicle_names[peer_id] = vehicle_name
 	network_combat_states[str(peer_id)] = CombatSystem.new_match_state()
+	var product_user_id := ""
+	if network_transport == "eos":
+		var eos_multiplayer := _eos_multiplayer_service()
+		product_user_id = str(eos_multiplayer.call("get_peer_user_id", peer_id)) if eos_multiplayer != null else ""
+	if not product_user_id.is_empty():
+		network_player_roster[product_user_id] = {"peer_id": peer_id, "username": player_name, "vehicle_name": vehicle_name}
 	_refresh_vehicle_selector()
 	_refresh_network_fleet_visuals()
 	return true
@@ -2121,6 +2182,18 @@ func _on_eos_peer_replaced(new_peer: MultiplayerPeer, is_new_host: bool) -> void
 		network_pending_peer_queue.clear()
 		network_peer_accounts.clear()
 		network_peer_vehicle_names.clear()
+		var auth := _eos_auth_service()
+		var local_product_user_id := str(auth.get("product_user_id")) if auth != null else ""
+		if not local_product_user_id.is_empty() and network_player_roster.has(local_product_user_id):
+			var local_entry: Dictionary = network_player_roster[local_product_user_id]
+			var local_vehicle_name := str(local_entry.get("vehicle_name", network_local_vehicle_name))
+			var local_vehicle := _find_vehicle_by_name(local_vehicle_name)
+			if local_vehicle != null:
+				_switch_vehicle(fleet_sims.find(local_vehicle))
+				network_host_vehicle_name = local_vehicle_name
+			var previous_state: Variant = local_entry.get("combat_state", {})
+			if previous_state is Dictionary:
+				network_combat_states["0"] = previous_state.duplicate(true)
 		network_match_started_msec = Time.get_ticks_msec() - int(float(network_match.get("elapsed_seconds", 0.0)) * 1000.0)
 		network_state_sequence = 0
 		network_last_state_sequence = -1
