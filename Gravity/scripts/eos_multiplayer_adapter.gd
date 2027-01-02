@@ -11,6 +11,10 @@ var join_code := ""
 var last_result := ""
 var active := false
 signal peer_joined(peer_id: int)
+signal peer_replaced(peer: MultiplayerPeer, is_owner: bool)
+
+var _leaving := false
+var _migration_in_progress := false
 
 func host_async(options: Dictionary) -> bool:
 	if active:
@@ -46,7 +50,8 @@ func host_async(options: Dictionary) -> bool:
 		)
 		lobby_options.presence_enabled = false
 		lobby_options.allow_invites = false
-		lobby_options.disable_host_migration = true
+		lobby_options.disable_host_migration = false
+		lobby_options.rejoin_after_kick_requires_invite = true
 		lobby_options.enable_join_by_id = true
 		lobby_options.bucket_id = str(options.get("bucket_id", DEFAULT_BUCKET_ID))
 		lobby = await lobby_service.call("create_lobby_async", lobby_options)
@@ -56,6 +61,7 @@ func host_async(options: Dictionary) -> bool:
 	if lobby == null:
 		last_result = "EOS could not create a lobby with an available join code."
 		return false
+	_connect_lobby_migration_signals()
 	var new_peer: Variant = ClassDB.instantiate("EOSGMultiplayerPeer")
 	if new_peer == null or not new_peer is MultiplayerPeer:
 		await lobby.call("destroy_async")
@@ -103,6 +109,7 @@ func join_async(lobby_id: String) -> bool:
 	if lobby == null:
 		last_result = "EOS could not join that lobby."
 		return false
+	_connect_lobby_migration_signals()
 	var host_user_id := str(lobby.get("owner_product_user_id")).strip_edges()
 	for attempt in range(20):
 		if not host_user_id.is_empty():
@@ -181,15 +188,20 @@ func get_peer_user_id(peer_id: int) -> String:
 func leave_async() -> bool:
 	if not active and lobby == null and peer == null:
 		return true
-	if peer != null:
-		peer.close()
-	peer = null
+	_leaving = true
 	var leave_succeeded := true
 	if lobby != null and bool(lobby.call("is_valid")):
 		if bool(lobby.call("is_owner")):
-			leave_succeeded = bool(await lobby.call("destroy_async"))
+			var successor := _select_successor()
+			if not successor.is_empty():
+				leave_succeeded = await transfer_host_async(successor)
+			else:
+				leave_succeeded = bool(await lobby.call("destroy_async"))
 		else:
 			leave_succeeded = bool(await lobby.call("leave_async"))
+	if peer != null:
+		peer.close()
+	peer = null
 	if not leave_succeeded:
 		last_result = "EOS could not close the lobby cleanly."
 	else:
@@ -197,7 +209,88 @@ func leave_async() -> bool:
 	lobby = null
 	join_code = ""
 	active = false
+	_leaving = false
+	_migration_in_progress = false
 	return leave_succeeded
+
+func transfer_host_async(product_user_id: String) -> bool:
+	if lobby == null or not bool(lobby.call("is_owner")) or _leaving:
+		return false
+	var auth := get_node("/root/HAuth")
+	if product_user_id.is_empty() or product_user_id == str(auth.get("product_user_id")):
+		return false
+	var member: Variant = lobby.call("get_member_by_product_user_id", product_user_id)
+	if member == null:
+		return false
+	_migration_in_progress = true
+	var promoted := bool(await member.call("promote_member_async"))
+	if not promoted:
+		_migration_in_progress = false
+		last_result = "EOS could not transfer lobby ownership."
+		return false
+	for attempt in range(40):
+		if not bool(lobby.call("is_owner")):
+			break
+		await get_tree().create_timer(0.05).timeout
+	if bool(lobby.call("is_owner")):
+		_migration_in_progress = false
+		last_result = "EOS did not confirm the new lobby owner."
+		return false
+	return true
+
+func _select_successor() -> String:
+	if lobby == null:
+		return ""
+	var auth := get_node("/root/HAuth")
+	var local_id := str(auth.get("product_user_id"))
+	for member in lobby.get("members"):
+		var candidate := str(member.get("product_user_id"))
+		if not candidate.is_empty() and candidate != local_id:
+			return candidate
+	return ""
+
+func _connect_lobby_migration_signals() -> void:
+	if lobby == null:
+		return
+	var callback := Callable(self, "_on_lobby_owner_changed")
+	if not lobby.is_connected("lobby_owner_changed", callback):
+		lobby.connect("lobby_owner_changed", callback)
+
+func _on_lobby_owner_changed() -> void:
+	if _leaving or not active or lobby == null or _migration_in_progress:
+		return
+	_rebuild_peer_for_owner()
+
+func _rebuild_peer_for_owner() -> void:
+	if _leaving or lobby == null or not bool(lobby.call("is_valid")):
+		return
+	_migration_in_progress = true
+	if peer != null:
+		peer.close()
+		peer = null
+	var auth := get_node("/root/HAuth")
+	var local_id := str(auth.get("product_user_id")).strip_edges()
+	var owner_id := str(lobby.get("owner_product_user_id")).strip_edges()
+	var new_peer: Variant = ClassDB.instantiate("EOSGMultiplayerPeer")
+	if new_peer == null or not new_peer is MultiplayerPeer:
+		last_result = "Could not create a network peer after host migration."
+		_migration_in_progress = false
+		return
+	var result := ERR_UNAVAILABLE
+	if owner_id == local_id:
+		result = int(new_peer.call("create_server", SOCKET_NAME))
+	else:
+		result = int(new_peer.call("create_client", SOCKET_NAME, owner_id))
+	if result != OK:
+		last_result = "Could not reconnect after host migration: %s" % error_string(result)
+		_migration_in_progress = false
+		return
+	if new_peer.has_method("set_auto_accept_connection_requests"):
+		new_peer.call("set_auto_accept_connection_requests", true)
+	peer = new_peer
+	peer_replaced.emit(peer, owner_id == local_id)
+	_migration_in_progress = false
+	last_result = ""
 
 func kick_peer_async(peer_id: int) -> bool:
 	if lobby == null or not bool(lobby.call("is_owner")):
