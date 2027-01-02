@@ -521,6 +521,11 @@ func _connect_network_client_signals() -> void:
 		multiplayer.connection_failed.connect(_on_network_connection_failed)
 	if not multiplayer.server_disconnected.is_connected(_on_network_server_disconnected):
 		multiplayer.server_disconnected.connect(_on_network_server_disconnected)
+	var eos_multiplayer := _eos_multiplayer_service()
+	if eos_multiplayer != null and eos_multiplayer.has_signal("peer_replaced"):
+		var migration_callback := Callable(self, "_on_eos_peer_replaced")
+		if not eos_multiplayer.is_connected("peer_replaced", migration_callback):
+			eos_multiplayer.connect("peer_replaced", migration_callback)
 
 func _eos_platform_service() -> Node:
 	return get_node_or_null("/root/HPlatform")
@@ -2092,10 +2097,38 @@ func _on_network_connection_failed() -> void:
 	_set_network_status("CONNECTION FAILED  •  CHECK ADDRESS, PORT, AND FIREWALL")
 
 func _on_network_server_disconnected() -> void:
+	if network_transport == "eos":
+		if is_instance_valid(status_label):
+			status_label.text = "HOST DISCONNECTED  •  WAITING FOR EOS HOST MIGRATION"
+		return
 	_leave_network_session()
 	if is_instance_valid(status_label):
 		status_label.text = "HOST DISCONNECTED"
 	_build_menu()
+
+func _on_eos_peer_replaced(new_peer: MultiplayerPeer, is_new_host: bool) -> void:
+	if network_transport != "eos" or new_peer == null:
+		return
+	multiplayer.multiplayer_peer = new_peer
+	if is_new_host:
+		network_role = "host"
+		network_authorized_peer_id = 0
+		network_authorized_peer_ids.clear()
+		network_pending_peer_id = 0
+		network_pending_peer_queue.clear()
+		network_peer_accounts.clear()
+		network_peer_vehicle_names.clear()
+		network_match_started_msec = Time.get_ticks_msec() - int(float(network_match.get("elapsed_seconds", 0.0)) * 1000.0)
+		network_state_sequence = 0
+		network_last_state_sequence = -1
+		if is_instance_valid(status_label):
+			status_label.text = "NEW HOST  •  RECONNECTING PLAYERS"
+	else:
+		network_role = "client"
+		_connect_network_client_signals()
+		if is_instance_valid(status_label):
+			status_label.text = "HOST MIGRATED  •  RECONNECTING"
+	_refresh_network_match_label()
 
 func _set_network_status(message: String) -> void:
 	if is_instance_valid(network_dialog_status):
