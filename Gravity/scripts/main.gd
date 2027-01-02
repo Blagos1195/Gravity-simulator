@@ -677,6 +677,18 @@ func _show_local_player_dialog_window() -> void:
 	close_button.text = "CLOSE"
 	close_button.pressed.connect(window.queue_free)
 	actions.add_child(close_button)
+	var copy_device_id_button := Button.new()
+	copy_device_id_button.text = "COPY EOS DEVICE ID"
+	copy_device_id_button.pressed.connect(func():
+		var auth := _eos_auth_service()
+		var product_user_id := str(auth.get("product_user_id")) if auth != null else ""
+		if product_user_id.is_empty():
+			status.text = "CONNECT TO EOS FIRST TO LOAD YOUR DEVICE ID."
+		else:
+			DisplayServer.clipboard_set(product_user_id)
+			status.text = "EOS DEVICE ID COPIED."
+	)
+	actions.add_child(copy_device_id_button)
 	var clear_button := Button.new()
 	clear_button.text = "CLEAR"
 	clear_button.disabled = not network_role.is_empty()
