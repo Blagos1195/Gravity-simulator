@@ -149,6 +149,13 @@ async function handleAdmin(request, env, claims, remove = false) {
     return response({ success: true });
 }
 
+async function handleBanStatus(url, env) {
+    const target = String(url.searchParams.get("product_user_id") || "").trim();
+    if (target.length < 8 || target.length > 128) return response({ error: "Invalid target identity" }, 400);
+    const ban = await getActiveBan(env, target, Math.floor(Date.now() / 1000));
+    return response({ banned: !!ban, ban });
+}
+
 async function handleBanList(env, claims) {
     await requireModerator(env, claims);
     const rows = await env.DB.prepare(
@@ -178,6 +185,7 @@ export default {
             if (request.method === "POST" && url.pathname === "/v1/moderation/unban") return await handleUnban(request, env, claims);
             if (request.method === "POST" && url.pathname === "/v1/moderation/admin") return await handleAdmin(request, env, claims, false);
             if (request.method === "POST" && url.pathname === "/v1/moderation/remove-admin") return await handleAdmin(request, env, claims, true);
+            if (request.method === "GET" && url.pathname === "/v1/moderation/ban-status") return await handleBanStatus(url, env);
             if (request.method === "GET" && url.pathname === "/v1/moderation/bans") return await handleBanList(env, claims);
             if (request.method === "GET" && url.pathname === "/v1/moderation/audit") return await handleAudit(env, claims);
             return response({ error: "Not found" }, 404);
