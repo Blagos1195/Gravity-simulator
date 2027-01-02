@@ -454,6 +454,7 @@ func _build_interface() -> void:
 	target_x_input = _create_coordinate_input()
 	target_x_input.tooltip_text = "Target X coordinate relative to the current body's centre."
 	target_coordinate_row.add_child(target_x_input)
+	_attach_numeric_slider(target_x_input)
 	var target_y_label := Label.new()
 	target_y_label.text = "Y (KM)"
 	target_y_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -461,6 +462,7 @@ func _build_interface() -> void:
 	target_y_input = _create_coordinate_input()
 	target_y_input.tooltip_text = "Target Y coordinate relative to the current body's centre."
 	target_coordinate_row.add_child(target_y_input)
+	_attach_numeric_slider(target_y_input)
 	var set_target_button := Button.new()
 	set_target_button.text = "SET DESTINATION"
 	set_target_button.pressed.connect(_apply_target_coordinates)
@@ -554,12 +556,14 @@ func _build_interface() -> void:
 	controls.add_child(prograde_label)
 	prograde_input = _create_burn_input()
 	controls.add_child(prograde_input)
+	_attach_numeric_slider(prograde_input)
 
 	var radial_label := Label.new()
 	radial_label.text = "RADIAL ΔV (m/s)"
 	controls.add_child(radial_label)
 	radial_input = _create_burn_input()
 	controls.add_child(radial_input)
+	_attach_numeric_slider(radial_input)
 
 	var node_actions := HBoxContainer.new()
 	node_actions.add_theme_constant_override("separation", 8)
