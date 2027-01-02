@@ -603,7 +603,7 @@ func _refresh_eos_account_button() -> void:
 			account_button.disabled = false
 
 func _sign_in_to_eos() -> void:
-	_show_local_player_dialog()
+	_show_local_player_dialog_window()
 
 func _ensure_eos_online_ready() -> bool:
 	var profile := get_node_or_null("/root/LocalPlayer")
@@ -678,6 +678,7 @@ func _show_local_player_dialog_window() -> void:
 	window.exclusive = true
 	window.close_requested.connect(window.queue_free)
 	add_child(window)
+	window.popup_centered()
 	var layout := VBoxContainer.new()
 	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layout.add_theme_constant_override("separation", 10)
@@ -710,12 +711,41 @@ func _show_local_player_dialog_window() -> void:
 	copy_device_id_button.text = "COPY EOS DEVICE ID"
 	copy_device_id_button.pressed.connect(func():
 		var auth := _eos_auth_service()
-		var product_user_id := str(auth.get("product_user_id")) if auth != null else ""
+		var platform := _eos_platform_service()
+		if auth == null or platform == null:
+			status.text = "EOSG IS NOT AVAILABLE. CHECK PROJECT SETTINGS > PLUGINS."
+			return
+		var display_name := str(profile.get("username")).strip_edges()
+		if display_name.is_empty():
+			status.text = "SAVE A LOCAL USERNAME FIRST."
+			return
+		if not eos_platform_ready:
+			var credentials: Variant = _create_eos_credentials()
+			if credentials == null:
+				status.text = "EOS CREDENTIALS ARE NOT CONFIGURED."
+				return
+			if OS.get_name() == "Windows":
+				platform.set("flags", int(platform.get("flags")) | EOS_WINDOWS_ENABLE_OVERLAY_OPENGL_FLAG)
+			if not bool(await platform.call("setup_eos_async", credentials)):
+				status.text = "EOS PLATFORM SETUP FAILED. CHECK THE EOSG LOG."
+				return
+			eos_platform_ready = true
+		if str(auth.get("product_user_id")).is_empty() or str(auth.get("display_name")) != display_name:
+			if not str(auth.get("product_user_id")).is_empty():
+				var logout_result: Variant = await auth.call("logout_async")
+				if logout_result is int and logout_result != 0:
+					status.text = "COULD NOT RESET THE EOS DEVICE SESSION."
+					return
+			status.text = "CONNECTING TO EOS..."
+			if not bool(await auth.call("login_anonymous_async", display_name)):
+				status.text = "EOS DEVICE SIGN-IN FAILED. CHECK THE EOSG LOG."
+				return
+		var product_user_id := str(auth.get("product_user_id"))
 		if product_user_id.is_empty():
-			status.text = "CONNECT TO EOS FIRST TO LOAD YOUR DEVICE ID."
-		else:
-			DisplayServer.clipboard_set(product_user_id)
-			status.text = "EOS DEVICE ID COPIED."
+			status.text = "EOS DID NOT RETURN A PRODUCT USER ID. CHECK THE EOSG LOG."
+			return
+		DisplayServer.clipboard_set(product_user_id)
+		status.text = "EOS PRODUCT USER ID COPIED."
 	)
 	actions.add_child(copy_device_id_button)
 	var clear_button := Button.new()
@@ -741,97 +771,7 @@ func _show_local_player_dialog_window() -> void:
 	actions.add_child(save_button)
 
 func _show_local_player_dialog() -> void:
-	var profile := get_node_or_null("/root/LocalPlayer")
-	if profile == null:
-		_set_network_status("LOCAL PLAYER PROFILE IS NOT AVAILABLE.")
-		return
-	for child in get_children():
-		if str(child.name) == "LocalPlayerOverlay":
-			child.queue_free()
-
-	var overlay_layer := CanvasLayer.new()
-	overlay_layer.name = "LocalPlayerOverlay"
-	overlay_layer.layer = 100
-	add_child(overlay_layer)
-	var overlay := ColorRect.new()
-	overlay.color = Color(0.0, 0.0, 0.0, 0.72)
-	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	overlay_layer.add_child(overlay)
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(520, 280)
-	panel.size = Vector2(520, 280)
-	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	panel.offset_left = -260
-	panel.offset_right = 260
-	panel.offset_top = -140
-	panel.offset_bottom = 140
-	overlay.add_child(panel)
-	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 18)
-	margin.add_theme_constant_override("margin_right", 18)
-	margin.add_theme_constant_override("margin_top", 14)
-	margin.add_theme_constant_override("margin_bottom", 14)
-	panel.add_child(margin)
-	var layout := VBoxContainer.new()
-	layout.add_theme_constant_override("separation", 10)
-	margin.add_child(layout)
-	var heading := Label.new()
-	heading.text = "Local username"
-	heading.add_theme_font_size_override("font_size", 22)
-	layout.add_child(heading)
-	var description := Label.new()
-	description.text = "Stored only on this device. This is a display name, not account authentication."
-	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	layout.add_child(description)
-	var username := LineEdit.new()
-	username.placeholder_text = "Username"
-	username.max_length = 20
-	username.text = str(profile.get("username"))
-	layout.add_child(username)
-	var status := Label.new()
-	status.text = "SAVED LOCALLY AS %s" % str(profile.get("username")) if bool(profile.call("is_signed_in")) else "Enter a username."
-	layout.add_child(status)
-	var actions := HBoxContainer.new()
-	actions.alignment = BoxContainer.ALIGNMENT_END
-	layout.add_child(actions)
-	var close_button := Button.new()
-	close_button.text = "Close"
-	close_button.pressed.connect(overlay_layer.queue_free)
-	actions.add_child(close_button)
-	var copy_device_id_button := Button.new()
-	copy_device_id_button.text = "Copy EOS Device ID"
-	copy_device_id_button.pressed.connect(func():
-		var auth := _eos_auth_service()
-		var product_user_id := str(auth.get("product_user_id")) if auth != null else ""
-		if product_user_id.is_empty():
-			status.text = "Connect to EOS first to load your device ID."
-		else:
-			DisplayServer.clipboard_set(product_user_id)
-			status.text = "EOS DEVICE ID COPIED."
-	)
-	layout.add_child(copy_device_id_button)
-	var clear_button := Button.new()
-	clear_button.text = "Clear"
-	clear_button.disabled = not network_role.is_empty()
-	clear_button.pressed.connect(func():
-		profile.call("clear_profile")
-		username.text = ""
-		status.text = "LOCAL USERNAME CLEARED."
-		_refresh_eos_account_button()
-	)
-	actions.add_child(clear_button)
-	var save_button := Button.new()
-	save_button.text = "Save"
-	save_button.disabled = not network_role.is_empty()
-	save_button.pressed.connect(func():
-		if bool(profile.call("set_username", username.text)):
-			status.text = "SAVED LOCALLY AS %s" % str(profile.get("username"))
-			_refresh_eos_account_button()
-		else:
-			status.text = "ENTER A USERNAME."
-	)
-	actions.add_child(save_button)
+	_show_local_player_dialog_window()
 
 func _create_eos_credentials() -> Variant:
 	var setting_names := {
