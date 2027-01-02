@@ -258,15 +258,12 @@ var stage_manager_status: Label
 
 func _ready() -> void:
 	get_tree().set_auto_accept_quit(false)
+	get_window().close_requested.connect(_show_quit_confirmation)
 	theme = GravityTheme.create_theme()
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SAVE_DIR))
 	_configure_input_actions()
 	_load_general_settings()
 	_build_menu()
-
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_CLOSE_REQUEST:
-		_show_quit_confirmation()
 
 func _show_quit_confirmation() -> void:
 	var existing := get_node_or_null("QuitConfirmation")
