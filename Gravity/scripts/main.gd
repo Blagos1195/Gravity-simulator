@@ -1237,23 +1237,19 @@ func _update_network_gameification() -> void:
 				return
 		var was_completed := bool(network_match.completed)
 		network_match = MultiplayerGameModes.update_objective(network_match, sim, elapsed_seconds)
-		if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS:
-			var host_combat: Dictionary = network_combat_states.get("0", {})
-			var guest_kills := 0
-			for state_key in network_combat_states:
-				if str(state_key) != "0":
-					guest_kills += int(network_combat_states[state_key].get("kills", 0))
-			network_match.host_score = float(host_combat.get("kills", 0))
-			network_match.guest_score = float(guest_kills)
-			var score_limit := int(network_match.get("score_limit", 5))
-			if not bool(network_match.completed) and (maxf(float(network_match.host_score), float(network_match.guest_score)) >= float(score_limit) or elapsed_seconds >= 600.0):
-				network_match.completed = true
-				if network_match.host_score > network_match.guest_score:
-					network_match.objective = "HOST WINS  •  %d TO %d" % [int(network_match.host_score), int(network_match.guest_score)]
-				elif network_match.guest_score > network_match.host_score:
-					network_match.objective = "GUESTS WIN  •  %d TO %d" % [int(network_match.guest_score), int(network_match.host_score)]
-				else:
-					network_match.objective = "MATCH DRAW  •  %d EACH" % int(network_match.host_score)
+		if network_game_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.SCORE_DEATHMATCH, MultiplayerGameModes.LAST_SPACECRAFT_STANDING]:
+			network_match = MultiplayerGameModes.update_competitive_match(network_match, network_combat_states, elapsed_seconds)
+			var leaderboard: Array = network_match.get("leaderboard", [])
+			if not leaderboard.is_empty():
+				var host_entry: Dictionary = {}
+				var guest_points := 0
+				for entry in leaderboard:
+					if int(entry.get("peer_id", -1)) == 0:
+						host_entry = entry
+					else:
+						guest_points += int(entry.get("points", 0))
+				network_match.host_score = float(host_entry.get("points", 0))
+				network_match.guest_score = float(guest_points)
 		elif network_game_mode == MultiplayerGameModes.ASYMMETRIC:
 			var host_combat: Dictionary = network_combat_states.get("0", {})
 			network_match.guest_score = float(host_combat.get("deaths", 0))
