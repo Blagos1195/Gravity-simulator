@@ -329,8 +329,6 @@ func copy_connect_id_token() -> String:
 	var token_data: Variant = result.get("id_token", {})
 	if token_data is Dictionary:
 		return str(token_data.get("json_web_token", ""))
-	if token_data is Object and "json_web_token" in token_data:
-		return str(token_data.get("json_web_token"))
 	return ""
 
 func login_anonymous_async(p_user_display_name: String) -> bool:
