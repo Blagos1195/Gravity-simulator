@@ -87,6 +87,7 @@ var launch_design: Dictionary = {}
 var sim_time := 0.0
 var launch_time := 0.0
 var time_warp := 1.0
+var actual_time_warp := 1.0
 var allow_time_warp_input := true
 var simulation_time_backlog := 0.0
 var flight_recorder = FlightRecorder.new()
@@ -1402,30 +1403,35 @@ func _record_flight_sample() -> void:
 func _advance_simulation_time(delta: float, max_steps: int = MAX_PHYSICS_STEPS_PER_FRAME, budget_usec: int = MAX_PHYSICS_BUDGET_USEC) -> int:
 	if crashed:
 		simulation_time_backlog = 0.0
+		actual_time_warp = 0.0
 		return 0
 	if paused:
+		actual_time_warp = 0.0
+		simulation_time_backlog = 0.0
 		return 0
 	var requested_delta := maxf(0.0, time_warp * maxf(0.0, delta))
-	var queued_time := simulation_time_backlog + requested_delta
-	if not is_finite(queued_time):
-		push_error("Simulation time backlog exceeded the finite time range.")
+	if not is_finite(requested_delta):
+		push_error("Requested simulation time exceeded the finite time range.")
+		actual_time_warp = 0.0
 		return 0
-	simulation_time_backlog = queued_time
+	var remaining_time := requested_delta
+	var processed_time := 0.0
 	var iterations := 0
 	var physics_budget_start_usec: int = Time.get_ticks_usec()
-	while simulation_time_backlog > 0.000001 and iterations < max_steps and Time.get_ticks_usec() - physics_budget_start_usec < budget_usec:
-		var step_delta: float = minf(simulation_time_backlog, _adaptive_step_size())
+	while remaining_time > 0.000001 and iterations < max_steps and Time.get_ticks_usec() - physics_budget_start_usec < budget_usec:
+		var step_delta: float = minf(remaining_time, _adaptive_step_size())
 		if step_delta <= 0.000001:
 			break
 		_physics_step(step_delta)
-		simulation_time_backlog = maxf(0.0, simulation_time_backlog - step_delta)
+		remaining_time = maxf(0.0, remaining_time - step_delta)
+		processed_time += step_delta
 		iterations += 1
-	if simulation_time_backlog <= 0.000001:
-		simulation_time_backlog = 0.0
+	simulation_time_backlog = 0.0
+	actual_time_warp = processed_time / delta if delta > 0.000001 else time_warp
 	return iterations
 
 func is_catching_up() -> bool:
-	return simulation_time_backlog > 0.001
+	return time_warp > 0.0 and actual_time_warp + maxf(0.02, time_warp * 0.02) < time_warp
 
 func next_autopilot_event_time() -> float:
 	if autopilot_enabled:
@@ -4429,7 +4435,7 @@ func _draw_hud() -> void:
 		"PERIAPSIS      %s" % _format_distance(periapsis),
 		"APOAPSIS       %s" % _format_distance(apoapsis),
 		"MISSION TIME   %s" % _format_time(sim_time),
-		"TIME WARP      x%s%s" % [str(snappedf(time_warp, 0.01)), "  •  CATCHING UP (%s QUEUED)" % _format_time(simulation_time_backlog) if is_catching_up() else ""]
+		"TIME WARP      x%s%s" % [str(snappedf(time_warp, 0.01)), " (actual x%s)" % str(snappedf(actual_time_warp, 0.01)) if is_catching_up() else ""]
 	]
 	if autopilot_enabled:
 		var target_state: Dictionary = _autopilot_target_state()
