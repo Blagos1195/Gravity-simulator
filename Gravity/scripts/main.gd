@@ -1321,8 +1321,9 @@ func network_match_elapsed_sync_due() -> bool:
 	return true
 
 func _broadcast_network_match_state() -> void:
-	if network_role != "host" or network_authorized_peer_ids.is_empty():
+	if network_role != "host":
 		return
+	network_match["player_roster"] = _build_network_player_roster()
 	for peer_id in network_authorized_peer_ids:
 		rpc_id(peer_id, "_receive_network_match_state", network_match)
 
@@ -1331,6 +1332,9 @@ func _receive_network_match_state(match_state: Dictionary) -> void:
 	if network_role != "client":
 		return
 	network_match = match_state.duplicate(true)
+	var incoming_roster: Variant = network_match.get("player_roster", {})
+	if incoming_roster is Dictionary:
+		network_player_roster = incoming_roster.duplicate(true)
 	if str(network_match.get("phase", "")) != "preparing" and is_instance_valid(network_vehicle_builder_window):
 		network_vehicle_builder_window.queue_free()
 		network_vehicle_builder_window = null
