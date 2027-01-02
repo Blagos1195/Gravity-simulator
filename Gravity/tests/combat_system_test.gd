@@ -22,6 +22,12 @@ func _initialize() -> void:
 	var component_hit := CombatSystem.segment_component_hit([test_stage], 0, Vector2.ZERO, 0.0, Vector2(0.0, -10.0), Vector2(0.0, 10.0))
 	assert(not component_hit.is_empty())
 	assert(str(component_hit.component.part_uid) == "tank_a")
+	var ordered_hit_stage := {"components": [
+		{"kind": "tank", "attachment": "free", "position_m": [0.0, 10.0], "length_m": 2.0, "collision_radius_m": 1.0, "part_uid": "farther"},
+		{"kind": "tank", "attachment": "free", "position_m": [0.0, 0.0], "length_m": 2.0, "collision_radius_m": 1.0, "part_uid": "nearest"}
+	]}
+	var ordered_hit := CombatSystem.segment_component_hit([ordered_hit_stage], 0, Vector2.ZERO, 0.0, Vector2(0.0, -20.0), Vector2(0.0, 20.0))
+	assert(str(ordered_hit.component.part_uid) == "nearest")
 	var engine_component := {
 		"kind": "engine",
 		"attachment": "stack",
