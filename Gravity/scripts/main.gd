@@ -466,7 +466,8 @@ func _prepare_network_session(role: String, transport: String) -> void:
 		network_game_mode,
 		network_host_role,
 		network_guest_role,
-		network_challenge
+		network_challenge,
+		network_preparation_seconds
 	)
 	network_match_started_msec = Time.get_ticks_msec()
 	if network_game_mode == MultiplayerGameModes.PHYSICS_VERSUS:
@@ -1134,10 +1135,11 @@ func _authorize_network_peer(peer_id: int) -> void:
 	network_pending_peer_id = 0
 	_clear_network_approval_timer()
 	_clear_network_approval_dialog()
+	var joined_after_match_start := str(network_match.get("phase", "")) == "in_progress"
 	if str(network_match.get("phase", "waiting")) == "waiting":
 		network_match = MultiplayerGameModes.begin_preparation(network_match, Time.get_ticks_msec())
 		network_match_started_msec = Time.get_ticks_msec()
-	if str(network_match.get("phase", "")) == "in_progress" and _network_requires_player_vehicles():
+	if joined_after_match_start and _network_requires_player_vehicles():
 		_send_network_snapshot(peer_id)
 		_send_network_match_config(peer_id)
 		_process_next_network_peer_request()
