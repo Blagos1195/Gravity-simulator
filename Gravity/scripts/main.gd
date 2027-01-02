@@ -2033,7 +2033,10 @@ func _network_share_local_identity(username: String, product_user_id: String) ->
 		return
 	network_peer_accounts[sender_id] = {"username": cleaned_username}
 	if sender_id == network_pending_peer_id:
-		_prompt_network_peer_approval(sender_id)
+		if network_host_is_public:
+			_authorize_network_peer(sender_id)
+		else:
+			_prompt_network_peer_approval(sender_id)
 	if is_instance_valid(status_label):
 		status_label.text = "EOS HOST  •  RECEIVED IDENTITY FROM %s" % cleaned_username
 
@@ -2412,6 +2415,8 @@ func _network_request_control(action: String, pressed: bool) -> void:
 		return
 	if not multiplayer.get_peers().has(sender_id):
 		return
+	if _network_requires_player_vehicles() and not network_peer_vehicle_names.has(sender_id):
+		return
 	var now_msec := Time.get_ticks_msec()
 	var window_start := int(network_control_windows.get(sender_id, 0))
 	var request_count := int(network_control_counts.get(sender_id, 0))
@@ -2483,6 +2488,9 @@ func _network_submit_vehicle_design(design: Dictionary) -> void:
 	if network_role != "host" or sender_id == 0 or not network_authorized_peer_ids.has(sender_id):
 		return
 	if not _network_requires_player_vehicles() or not network_peer_vehicle_names.has(sender_id):
+		return
+	if str(network_match.get("phase", "")) != "preparing":
+		rpc_id(sender_id, "_receive_network_design_result", false, "The preparation period has ended.")
 		return
 	if design.size() > 32 or not design.get("stages", null) is Array:
 		rpc_id(sender_id, "_receive_network_design_result", false, "Invalid spacecraft design data.")
