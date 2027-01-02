@@ -366,6 +366,7 @@ func _build_interface() -> void:
 	navigation_altitude_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	navigation_altitude_input.value_changed.connect(func(_value: float): _invalidate_navigation_plan())
 	altitude_row.add_child(navigation_altitude_input)
+	_attach_numeric_slider(navigation_altitude_input)
 	var priority_row := HBoxContainer.new()
 	root.add_child(priority_row)
 	var priority_label := Label.new()
@@ -381,6 +382,7 @@ func _build_interface() -> void:
 		_invalidate_navigation_plan()
 	)
 	priority_row.add_child(route_priority_input)
+	_attach_numeric_slider(route_priority_input)
 	var navigation_actions := HBoxContainer.new()
 	root.add_child(navigation_actions)
 	var calculate_navigation_button := Button.new()
@@ -484,6 +486,7 @@ func _build_interface() -> void:
 	route_time_input.custom_minimum_size.x = 110.0
 	route_time_input.value_changed.connect(_change_route_duration)
 	destination_row.add_child(route_time_input)
+	_attach_numeric_slider(route_time_input)
 	solve_route_button = Button.new()
 	solve_route_button.text = "SOLVE TRANSFER"
 	solve_route_button.pressed.connect(_calculate_route)
@@ -538,6 +541,7 @@ func _build_interface() -> void:
 	time_input.step = 1.0
 	time_input.custom_minimum_size.x = 150.0
 	node_controls.add_child(time_input)
+	_attach_numeric_slider(time_input)
 
 	var controls := GridContainer.new()
 	controls.columns = 2
@@ -1026,6 +1030,36 @@ func _process(delta: float) -> void:
 	if refresh_elapsed >= 0.5 and is_instance_valid(simulation):
 		refresh_elapsed = 0.0
 		_refresh_state()
+
+func _attach_numeric_slider(input: SpinBox) -> void:
+	var parent := input.get_parent()
+	if not is_instance_valid(parent):
+		return
+	var index := input.get_index()
+	parent.remove_child(input)
+	var controls := VBoxContainer.new()
+	controls.add_theme_constant_override("separation", 2)
+	controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(controls)
+	parent.move_child(controls, index)
+	controls.add_child(input)
+	var slider := HSlider.new()
+	slider.min_value = input.min_value
+	slider.max_value = input.max_value
+	slider.step = input.step
+	slider.value = input.value
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.custom_minimum_size.y = 18.0
+	slider.editable = input.editable
+	controls.add_child(slider)
+	slider.value_changed.connect(func(value: float):
+		if not is_equal_approx(input.value, value):
+			input.value = value
+	)
+	input.value_changed.connect(func(value: float):
+		if not is_equal_approx(slider.value, value):
+			slider.value = value
+	)
 
 func _create_coordinate_input() -> SpinBox:
 	var spin := SpinBox.new()
