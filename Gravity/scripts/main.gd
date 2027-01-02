@@ -3600,6 +3600,7 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	port.step = 1
 	port.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	port_row.add_child(port)
+	_attach_numeric_slider(port)
 
 	var host_code_row := VBoxContainer.new()
 	host_code_row.add_theme_constant_override("separation", 4)
@@ -3778,6 +3779,7 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	join_port.step = 1
 	join_port.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	join_port_row.add_child(join_port)
+	_attach_numeric_slider(join_port)
 
 	network_join_lobby_mode = OptionButton.new()
 	network_join_lobby_mode.add_item("Private lobby code")
