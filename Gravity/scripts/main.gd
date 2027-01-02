@@ -223,6 +223,8 @@ var network_selected_weapon := CombatSystem.LASER
 var network_weapon_buttons: Dictionary = {}
 var network_moderation_peer_picker: OptionButton
 var network_kick_player_button: Button
+var network_results_window: Window
+var network_results_signature := ""
 var network_host_privacy: OptionButton
 var network_join_lobby_mode: OptionButton
 var network_public_lobby_row: VBoxContainer
@@ -1282,6 +1284,104 @@ func _update_network_gameification() -> void:
 			_broadcast_network_match_state()
 	_refresh_network_match_label()
 
+func _show_network_match_results() -> void:
+	var winner_peer_id := int(network_match.get("winner_peer_id", -1))
+	var local_peer_id := 0 if network_role == "host" else multiplayer.get_unique_id()
+	var outcome := "DRAW"
+	if winner_peer_id >= 0:
+		outcome = "VICTORY" if winner_peer_id == local_peer_id else "DEFEAT"
+	var signature := "%s:%d:%s" % [outcome, winner_peer_id, str(network_match.get("result_reason", ""))]
+	if signature == network_results_signature and is_instance_valid(network_results_window):
+		return
+	if is_instance_valid(network_results_window):
+		network_results_window.queue_free()
+	var result_window := Window.new()
+	result_window.title = "MATCH RESULTS"
+	result_window.size = Vector2i(480, 340)
+	result_window.min_size = Vector2i(420, 300)
+	result_window.transient = true
+	result_window.exclusive = true
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 14)
+	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	content.add_theme_constant_override("margin_left", 22)
+	content.add_theme_constant_override("margin_right", 22)
+	content.add_theme_constant_override("margin_top", 20)
+	content.add_theme_constant_override("margin_bottom", 20)
+	result_window.add_child(content)
+	var heading := Label.new()
+	heading.text = outcome
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heading.add_theme_font_size_override("font_size", 32)
+	content.add_child(heading)
+	var detail := Label.new()
+	detail.text = "Winner: %s\nReason: %s\nDuration: %.1f minutes" % [
+		"None" if winner_peer_id < 0 else ("Host" if winner_peer_id == 0 else "Player %d" % winner_peer_id),
+		str(network_match.get("result_reason", "Finished")).replace("_", " ").capitalize(),
+		float(network_match.get("elapsed_seconds", 0.0)) / 60.0
+	]
+	detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(detail)
+	var leaderboard: Array = network_match.get("leaderboard", [])
+	for index in range(mini(leaderboard.size(), 5)):
+		var entry: Dictionary = leaderboard[index]
+		var row := Label.new()
+		row.text = "%d. %s  •  %d points  •  %d eliminations" % [
+			index + 1,
+			"Host" if int(entry.get("peer_id", -1)) == 0 else "Player %d" % int(entry.get("peer_id", -1)),
+			int(entry.get("points", 0)),
+			int(entry.get("kills", 0))
+		]
+		content.add_child(row)
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	content.add_child(buttons)
+	if network_role == "host":
+		var rematch_button := Button.new()
+		rematch_button.text = "REMATCH"
+		rematch_button.pressed.connect(_host_start_rematch)
+		buttons.add_child(rematch_button)
+	var return_button := Button.new()
+	return_button.text = "RETURN TO MENU"
+	return_button.pressed.connect(func():
+		_leave_network_session()
+		result_window.queue_free()
+		_build_menu()
+	)
+	buttons.add_child(return_button)
+	add_child(result_window)
+	result_window.popup_centered()
+	network_results_window = result_window
+	network_results_signature = signature
+
+func _host_start_rematch() -> void:
+	if network_role != "host" or not bool(network_match.get("completed", false)):
+		return
+	var previous_rules := {
+		"score_limit": int(network_match.get("score_limit", 500)),
+		"match_duration_seconds": float(network_match.get("match_duration_seconds", 600.0)),
+		"last_spacecraft_duration_seconds": float(network_match.get("last_spacecraft_duration_seconds", 900.0)),
+		"deathmatch_win_condition": str(network_match.get("deathmatch_win_condition", "first_to_points"))
+	}
+	network_match = MultiplayerGameModes.new_match(network_game_mode, network_host_role, network_guest_role, network_challenge, network_preparation_seconds)
+	network_match = MultiplayerGameModes.configure_competitive_rules(network_match, previous_rules)
+	for vehicle in fleet_sims:
+		if not is_instance_valid(vehicle):
+			continue
+		vehicle.set_rocket_design(vehicle.launch_design.duplicate(true))
+		vehicle.crashed = false
+	for peer_key in network_combat_states:
+		network_combat_states[peer_key] = CombatSystem.new_match_state()
+	network_match = MultiplayerGameModes.begin_preparation(network_match, Time.get_ticks_msec())
+	network_match_started_msec = Time.get_ticks_msec()
+	if is_instance_valid(network_results_window):
+		network_results_window.queue_free()
+		network_results_window = null
+	network_results_signature = ""
+	_broadcast_network_match_state()
+	_refresh_network_match_label()
+
 func _refresh_network_moderation_controls() -> void:
 	if not is_instance_valid(network_moderation_peer_picker) or network_role != "host":
 		return
@@ -1411,6 +1511,11 @@ func _refresh_network_match_label() -> void:
 		competitive_controls.visible = network_role == "host" and str(network_match.get("phase", "waiting")) in ["waiting", "preparing"]
 	if bool(network_match.get("completed", false)):
 		objective = "MATCH COMPLETE  •  " + str(network_match.get("result_reason", network_match.get("objective", "Finished")))
+		_show_network_match_results()
+	elif is_instance_valid(network_results_window):
+		network_results_window.queue_free()
+		network_results_window = null
+		network_results_signature = ""
 	network_match_label.text = "%s  •  %s  •  %.1f MIN\n%s%s" % [mode_label, role_label, elapsed_minutes, objective, score_text]
 	network_match_label.visible = not network_role.is_empty()
 
