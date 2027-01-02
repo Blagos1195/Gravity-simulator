@@ -1843,6 +1843,8 @@ func _update_network_combat(delta: float) -> void:
 		var state: Dictionary = network_combat_states[state_key]
 		if not bool(state.crashed):
 			continue
+		if network_game_mode == MultiplayerGameModes.LAST_SPACECRAFT_STANDING:
+			continue
 		var updated_state := CombatSystem.respawn(state, delta)
 		network_combat_states[state_key] = updated_state
 		if not bool(updated_state.crashed):
