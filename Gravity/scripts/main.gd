@@ -885,7 +885,7 @@ func _host_eos_session() -> void:
 	network_roster_signature = _network_roster_signature()
 	var host_succeeded := bool(await eos_multiplayer.call("host_async", {
 		"max_players": EOS_MULTIPLAYER_MAX_PLAYERS,
-		"bucket_id": EOS_MULTIPLAYER_BUCKET_ID,
+		"bucket_id": "%s-%s" % [EOS_MULTIPLAYER_BUCKET_ID, network_game_mode],
 		"public": network_host_is_public
 	}))
 	if not host_succeeded:
@@ -4985,7 +4985,175 @@ func _show_multiplayer_mode_menu() -> void:
 
 func _show_multiplayer_mode_lobby(mode_id: String) -> void:
 	network_game_mode = mode_id
-	_show_multiplayer_dialog_window(mode_id)
+	_clear_menu_screen("multiplayer_lobbies")
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+	var panel := _create_menu_panel(Vector2(1180, 760))
+	center.add_child(panel)
+	var root := _menu_panel_content(panel)
+	var header := HBoxContainer.new()
+	root.add_child(header)
+	var heading := Label.new()
+	heading.text = MultiplayerGameModes.mode_label(mode_id).to_upper()
+	heading.add_theme_font_size_override("font_size", 28)
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(heading)
+	_add_button(header, "BACK", _show_multiplayer_mode_menu)
+	var description := Label.new()
+	description.text = "Choose an available public lobby, enter a private join code, or host a new session."
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	description.add_theme_color_override("font_color", Color(0.62, 0.74, 0.86))
+	root.add_child(description)
+	var columns := HBoxContainer.new()
+	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	columns.add_theme_constant_override("separation", 14)
+	root.add_child(columns)
+	var list_panel := PanelContainer.new()
+	list_panel.custom_minimum_size.x = 430
+	list_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	columns.add_child(list_panel)
+	var list_margin := MarginContainer.new()
+	list_margin.add_theme_constant_override("margin_left", 12)
+	list_margin.add_theme_constant_override("margin_right", 12)
+	list_margin.add_theme_constant_override("margin_top", 12)
+	list_margin.add_theme_constant_override("margin_bottom", 12)
+	list_panel.add_child(list_margin)
+	var list_layout := VBoxContainer.new()
+	list_layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list_layout.add_theme_constant_override("separation", 8)
+	list_margin.add_child(list_layout)
+	var list_heading := Label.new()
+	list_heading.text = "PUBLIC AVAILABLE GAMES"
+	list_heading.add_theme_font_size_override("font_size", 17)
+	list_layout.add_child(list_heading)
+	var lobby_scroll := ScrollContainer.new()
+	lobby_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lobby_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	list_layout.add_child(lobby_scroll)
+	var lobby_list := VBoxContainer.new()
+	lobby_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lobby_list.add_theme_constant_override("separation", 6)
+	lobby_scroll.add_child(lobby_list)
+	var refresh_button := Button.new()
+	refresh_button.text = "REFRESH PUBLIC GAMES"
+	list_layout.add_child(refresh_button)
+	var info_panel := PanelContainer.new()
+	info_panel.custom_minimum_size.x = 390
+	info_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	columns.add_child(info_panel)
+	var info_margin := MarginContainer.new()
+	info_margin.add_theme_constant_override("margin_left", 16)
+	info_margin.add_theme_constant_override("margin_right", 16)
+	info_margin.add_theme_constant_override("margin_top", 14)
+	info_margin.add_theme_constant_override("margin_bottom", 14)
+	info_panel.add_child(info_margin)
+	var info_layout := VBoxContainer.new()
+	info_layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info_layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	info_layout.add_theme_constant_override("separation", 9)
+	info_margin.add_child(info_layout)
+	var info_heading := Label.new()
+	info_heading.text = "LOBBY INFORMATION"
+	info_heading.add_theme_font_size_override("font_size", 19)
+	info_layout.add_child(info_heading)
+	var info_status := Label.new()
+	info_status.text = "Select a public lobby to view its available information."
+	info_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info_layout.add_child(info_status)
+	var info_host := Label.new()
+	info_layout.add_child(info_host)
+	var info_players := Label.new()
+	info_layout.add_child(info_players)
+	var info_code := Label.new()
+	info_layout.add_child(info_code)
+	var info_settings := Label.new()
+	info_settings.text = "Match settings will be displayed here when the host publishes them."
+	info_settings.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info_settings.add_theme_color_override("font_color", Color(0.58, 0.68, 0.8))
+	info_layout.add_child(info_settings)
+	var selected_lobby: Dictionary = {}
+	var join_selected := Button.new()
+	join_selected.text = "JOIN SELECTED GAME"
+	join_selected.disabled = true
+	join_selected.pressed.connect(func():
+		if selected_lobby.is_empty():
+			return
+		_join_eos_session(str(selected_lobby.get("lobby_id", "")))
+	)
+	info_layout.add_spacer(false)
+	info_layout.add_child(join_selected)
+	var code_heading := Label.new()
+	code_heading.text = "JOIN WITH CODE"
+	info_layout.add_child(code_heading)
+	var code_input := LineEdit.new()
+	code_input.placeholder_text = "6-character private lobby code"
+	code_input.max_length = 6
+	code_input.text_changed.connect(func(value: String):
+		var normalized := _normalize_eos_lobby_code(value)
+		if value != normalized:
+			code_input.text = normalized
+			code_input.caret_column = normalized.length()
+	)
+	info_layout.add_child(code_input)
+	var join_code_button := Button.new()
+	join_code_button.text = "JOIN WITH CODE"
+	join_code_button.pressed.connect(func(): _join_eos_session(code_input.text))
+	info_layout.add_child(join_code_button)
+	var host_button := Button.new()
+	host_button.text = "HOST GAME"
+	host_button.custom_minimum_size.y = 46
+	host_button.pressed.connect(func(): _show_multiplayer_dialog_window(mode_id))
+	info_layout.add_child(host_button)
+	var refresh_lobbies := func() -> void:
+		for child in lobby_list.get_children():
+			child.queue_free()
+		selected_lobby.clear()
+		join_selected.disabled = true
+		info_status.text = "Searching for public games..."
+		info_host.text = ""
+		info_players.text = ""
+		info_code.text = ""
+		var eos_multiplayer := _eos_multiplayer_service()
+		if eos_multiplayer == null:
+			info_status.text = "EOS multiplayer services are unavailable."
+			return
+		var bucket := "%s-%s" % [EOS_MULTIPLAYER_BUCKET_ID, mode_id]
+		var lobbies: Array = await eos_multiplayer.call("list_public_lobbies_async", bucket)
+		for lobby_data in lobbies:
+			if not lobby_data is Dictionary:
+				continue
+			var lobby_id := str(lobby_data.get("lobby_id", ""))
+			if lobby_id.is_empty():
+				continue
+			var max_members := maxi(0, int(lobby_data.get("max_members", 0)))
+			var available_slots := maxi(0, int(lobby_data.get("available_slots", 0)))
+			var player_count := maxi(0, max_members - available_slots)
+			var lobby_button := Button.new()
+			lobby_button.text = "%s   •   %d/%d players" % [lobby_id, player_count, max_members]
+			lobby_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			lobby_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			lobby_button.pressed.connect(func(data: Dictionary):
+				selected_lobby = data.duplicate(true)
+				var selected_max := maxi(0, int(data.get("max_members", 0)))
+				var selected_available := maxi(0, int(data.get("available_slots", 0)))
+				info_status.text = "PUBLIC LOBBY"
+				info_host.text = "Host identity: %s" % str(data.get("owner_product_user_id", "Unavailable"))
+				info_players.text = "Players: %d / %d" % [maxi(0, selected_max - selected_available), selected_max]
+				info_code.text = "Lobby code: %s" % str(data.get("lobby_id", ""))
+				join_selected.disabled = selected_available <= 0
+			).bind(lobby_data)
+			lobby_list.add_child(lobby_button)
+		info_status.text = "%d public game(s) found." % lobby_list.get_child_count()
+		if lobby_list.get_child_count() == 0:
+			var empty_label := Label.new()
+			empty_label.text = "No public games are currently available."
+			empty_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			lobby_list.add_child(empty_label)
+	refresh_button.pressed.connect(func(): refresh_lobbies.call())
+	refresh_lobbies.call()
 
 func _clear_menu_screen(next_mode: String) -> void:
 	mode = next_mode
