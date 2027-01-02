@@ -24,9 +24,9 @@ function decodeJsonPart(value) {
     return JSON.parse(new TextDecoder().decode(decodeBase64Url(value)));
 }
 
-async function getJwks() {
-    if (jwksCache && Date.now() - jwksFetchedAt < 3600000) return jwksCache;
-    const result = await fetch(JWKS_URL, { cf: { cacheTtl: 3600, cacheEverything: true } });
+async function getJwks(forceRefresh = false) {
+    if (!forceRefresh && jwksCache && Date.now() - jwksFetchedAt < 3600000) return jwksCache;
+    const result = await fetch(JWKS_URL, { cf: { cacheTtl: forceRefresh ? 60 : 3600, cacheEverything: true } });
     if (!result.ok) throw new Error("EOS signing keys are unavailable");
     jwksCache = await result.json();
     jwksFetchedAt = Date.now();
@@ -37,14 +37,20 @@ async function verifyIdentityToken(request, env) {
     const authorization = request.headers.get("authorization") || "";
     if (!authorization.startsWith("Bearer ")) throw new Error("Authentication required");
     const token = authorization.slice(7).trim();
+    if (token.length > 16384) throw new Error("Invalid identity token");
     const parts = token.split(".");
     if (parts.length !== 3) throw new Error("Invalid identity token");
     const header = decodeJsonPart(parts[0]);
     const claims = decodeJsonPart(parts[1]);
-    if (header.alg !== "RS256" || !header.kid) throw new Error("Unsupported identity token");
-    const jwks = await getJwks();
-    const jwk = jwks.keys.find(key => key.kid === header.kid && key.kty === "RSA");
-    if (!jwk) throw new Error("Unknown EOS signing key");
+    if (!header || typeof header !== "object" || !claims || typeof claims !== "object") throw new Error("Invalid identity token");
+    if (header.alg !== "RS256" || typeof header.kid !== "string" || !header.kid) throw new Error("Unsupported identity token");
+    let jwks = await getJwks();
+    let jwk = jwks.keys.find(key => key.kid === header.kid && key.kty === "RSA");
+    if (!jwk) {
+        jwks = await getJwks(true);
+        jwk = jwks.keys.find(key => key.kid === header.kid && key.kty === "RSA");
+    }
+    if (!jwk || (jwk.use && jwk.use !== "sig") || (jwk.alg && jwk.alg !== "RS256")) throw new Error("Unknown EOS signing key");
     const key = await crypto.subtle.importKey(
         "jwk",
         jwk,
@@ -58,8 +64,15 @@ async function verifyIdentityToken(request, env) {
     const now = Math.floor(Date.now() / 1000);
     const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
     if (!valid || !audiences.includes(env.EOS_CLIENT_ID)) throw new Error("Identity token verification failed");
-    if (typeof claims.iss !== "string" || !claims.iss.startsWith("https://api.epicgames.dev")) throw new Error("Invalid token issuer");
+    let issuerOrigin = "";
+    try {
+        issuerOrigin = new URL(claims.iss).origin;
+    } catch {
+        throw new Error("Invalid token issuer");
+    }
+    if (issuerOrigin !== "https://api.epicgames.dev") throw new Error("Invalid token issuer");
     if (!Number.isInteger(claims.iat) || claims.iat > now + 60 || !Number.isInteger(claims.exp) || claims.exp <= now) throw new Error("Expired or invalid identity token");
+    if (claims.nbf !== undefined && (!Number.isInteger(claims.nbf) || claims.nbf > now + 60)) throw new Error("Identity token is not yet valid");
     if (claims.pfpid !== env.EOS_PRODUCT_ID || claims.pfsid !== env.EOS_SANDBOX_ID || claims.pfdid !== env.EOS_DEPLOYMENT_ID) throw new Error("Identity token belongs to another EOS deployment");
     if (typeof claims.sub !== "string" || claims.sub.length < 8 || claims.sub.length > 128) throw new Error("Invalid product user identity");
     return claims;
