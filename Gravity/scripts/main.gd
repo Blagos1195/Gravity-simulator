@@ -2048,7 +2048,7 @@ func _build_network_player_roster() -> Dictionary:
 			roster[local_id] = {
 				"peer_id": 0,
 				"username": local_username,
-				"vehicle_name": str(sim.vehicle_name) if is_instance_valid(sim) else network_host_vehicle_name,
+				"vehicle_name": network_host_vehicle_name if _network_requires_player_vehicles() else (str(sim.vehicle_name) if is_instance_valid(sim) else ""),
 				"status": "HOST",
 				"ready": true,
 				"colour": _network_player_colour(local_id)
@@ -2855,6 +2855,7 @@ func _on_eos_peer_replaced(new_peer: MultiplayerPeer, is_new_host: bool) -> void
 			else:
 				roster_entry.erase("disconnected_at_unix_ms")
 				network_player_roster[product_user_id] = roster_entry
+		var host_has_vehicle := false
 		if not local_product_user_id.is_empty() and network_player_roster.has(local_product_user_id):
 			var local_entry: Dictionary = network_player_roster[local_product_user_id]
 			var local_vehicle_name := str(local_entry.get("vehicle_name", network_local_vehicle_name))
@@ -2862,17 +2863,20 @@ func _on_eos_peer_replaced(new_peer: MultiplayerPeer, is_new_host: bool) -> void
 			if local_vehicle != null:
 				_switch_vehicle(fleet_sims.find(local_vehicle))
 				network_host_vehicle_name = local_vehicle_name
+				host_has_vehicle = true
+			else:
+				network_host_vehicle_name = ""
 			var previous_state: Variant = local_entry.get("combat_state", {})
 			if previous_state is Dictionary:
 				network_combat_states["0"] = previous_state.duplicate(true)
 		for vehicle in fleet_sims:
 			vehicle.set_process(true)
 			vehicle.set_physics_process(true)
-			vehicle.input_enabled = vehicle == sim
+			vehicle.input_enabled = host_has_vehicle and vehicle == sim
 			vehicle.visible = vehicle == sim
 			vehicle.remote_rotation_input = 0.0
 		if is_instance_valid(sim):
-			sim.input_enabled = not sim.crashed and not _is_docked_child(sim.vehicle_name)
+			sim.input_enabled = host_has_vehicle and not sim.crashed and not _is_docked_child(sim.vehicle_name)
 			sim.visible = true
 		network_match_started_msec = Time.get_ticks_msec() - int(float(network_match.get("elapsed_seconds", 0.0)) * 1000.0)
 		network_state_sequence = 0
@@ -7023,7 +7027,7 @@ func _switch_vehicle(index: int) -> void:
 		sim.part_selected.connect(_show_part_actions)
 	sim.discovered_body_names = SpaceDiscovery.spotted_names(discovery_state)
 	sim.visited_body_names = SpaceDiscovery.visited_names(discovery_state)
-	sim.input_enabled = not _is_docked_child(sim.vehicle_name) and not sim.crashed
+	sim.input_enabled = network_role != "client" and not _is_docked_child(sim.vehicle_name) and not sim.crashed
 	sim.visible = true
 	sim.time_warp = fleet_sims[0].time_warp
 	if sim.show_predicted_trajectory:
