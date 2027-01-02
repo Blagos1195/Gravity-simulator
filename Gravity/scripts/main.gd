@@ -3634,6 +3634,22 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	weapons_row.add_child(network_host_weapons_input)
 	_attach_numeric_slider(network_host_weapons_input)
 
+	var preparation_row := HBoxContainer.new()
+	versus_settings.add_child(preparation_row)
+	var preparation_label := Label.new()
+	preparation_label.text = "Preparation time"
+	preparation_label.custom_minimum_size.x = 120
+	preparation_row.add_child(preparation_label)
+	var preparation_input := SpinBox.new()
+	preparation_input.min_value = 0
+	preparation_input.max_value = 900
+	preparation_input.step = 15
+	preparation_input.value = network_preparation_seconds
+	preparation_input.suffix = " seconds"
+	preparation_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preparation_row.add_child(preparation_input)
+	_attach_numeric_slider(preparation_input)
+
 	var join_transport := OptionButton.new()
 	join_transport.add_item("EOS Internet")
 	join_transport.set_item_metadata(0, "eos")
@@ -3743,6 +3759,7 @@ func _show_multiplayer_dialog_window(selected_mode: String = "") -> void:
 	host_button.pressed.connect(func():
 		network_host_is_public = bool(network_host_privacy.get_item_metadata(network_host_privacy.selected))
 		network_challenge = str(challenge_selector.get_item_metadata(challenge_selector.selected))
+		network_preparation_seconds = clampf(float(preparation_input.value), 0.0, 900.0)
 		if network_game_mode in [MultiplayerGameModes.PHYSICS_VERSUS, MultiplayerGameModes.SCORE_DEATHMATCH, MultiplayerGameModes.LAST_SPACECRAFT_STANDING]:
 			network_world_scale = str(network_host_scale_selector.get_item_metadata(network_host_scale_selector.selected))
 			network_build_budget = network_host_budget_input.value
