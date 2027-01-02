@@ -3909,12 +3909,14 @@ func _advance_fleet(delta: float) -> void:
 			if vehicle.trail.size() > 450:
 				vehicle.trail.pop_front()
 	if not sim.paused:
-		_queue_fleet_simulation_time(delta)
+		var requested_simulation_time := maxf(0.0, sim.time_warp * maxf(0.0, delta))
+		var remaining_simulation_time := requested_simulation_time
+		var processed_simulation_time := 0.0
 		var iterations := 0
 		var physics_budget_start_usec: int = Time.get_ticks_usec()
 		_update_docked_masses()
-		while fleet_time_backlog > 0.000001 and iterations < SimulationView.MAX_PHYSICS_STEPS_PER_FRAME and Time.get_ticks_usec() - physics_budget_start_usec < SimulationView.MAX_PHYSICS_BUDGET_USEC:
-			var step_delta := fleet_time_backlog
+		while remaining_simulation_time > 0.000001 and iterations < SimulationView.MAX_PHYSICS_STEPS_PER_FRAME and Time.get_ticks_usec() - physics_budget_start_usec < SimulationView.MAX_PHYSICS_BUDGET_USEC:
+			var step_delta := remaining_simulation_time
 			for vehicle in fleet_sims:
 				if not _is_docked_child(vehicle.vehicle_name) and not vehicle.passive_orbit_active:
 					step_delta = minf(step_delta, vehicle._adaptive_step_size())
@@ -3943,10 +3945,13 @@ func _advance_fleet(delta: float) -> void:
 			_sync_docked_vehicles()
 			_update_rendezvous_launch_preparations()
 			_scan_active_telescopes()
-			fleet_time_backlog = maxf(0.0, fleet_time_backlog - step_delta)
+			remaining_simulation_time = maxf(0.0, remaining_simulation_time - step_delta)
+			processed_simulation_time += step_delta
 			iterations += 1
-		if fleet_time_backlog <= 0.000001:
-			fleet_time_backlog = 0.0
+		fleet_time_backlog = 0.0
+		var actual_warp := processed_simulation_time / delta if delta > 0.000001 else sim.time_warp
+		for vehicle in fleet_sims:
+			vehicle.actual_time_warp = actual_warp
 	for vehicle in fleet_sims:
 		vehicle._record_flight_sample()
 	var separated_stages := pending_debris.duplicate(true)
@@ -5001,7 +5006,7 @@ func _show_main_menu() -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
-	var panel := _create_menu_panel(Vector2(520, 540))
+	var panel := _create_menu_panel(Vector2(400, 540))
 	center.add_child(panel)
 	var root := _menu_panel_content(panel)
 	_add_menu_heading(root, "GRAVITY", "Spaceflight simulation")
@@ -5435,18 +5440,21 @@ func _clear_menu_screen(next_mode: String) -> void:
 
 func _create_menu_panel(minimum_size: Vector2) -> PanelContainer:
 	var viewport_size := get_viewport_rect().size
+	var horizontal_margin := 28.0 if viewport_size.x < 1000.0 else 48.0
+	var vertical_margin := 20.0 if viewport_size.y < 700.0 else 36.0
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = viewport_size
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.custom_minimum_size = Vector2(
+		minf(minimum_size.x, maxf(280.0, viewport_size.x - horizontal_margin * 2.0)),
+		minf(minimum_size.y, maxf(220.0, viewport_size.y - vertical_margin * 2.0))
+	)
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var horizontal_margin := 28 if viewport_size.x < 1000.0 else 48
-	var vertical_margin := 20 if viewport_size.y < 700.0 else 36
-	margin.add_theme_constant_override("margin_left", horizontal_margin)
-	margin.add_theme_constant_override("margin_right", horizontal_margin)
-	margin.add_theme_constant_override("margin_top", vertical_margin)
-	margin.add_theme_constant_override("margin_bottom", vertical_margin)
+	margin.add_theme_constant_override("margin_left", 22)
+	margin.add_theme_constant_override("margin_right", 22)
+	margin.add_theme_constant_override("margin_top", 20)
+	margin.add_theme_constant_override("margin_bottom", 20)
 	panel.add_child(margin)
 	var content := VBoxContainer.new()
 	content.name = "MenuContent"
@@ -5475,21 +5483,23 @@ func _add_menu_heading(parent: VBoxContainer, heading_text: String, subtitle_tex
 	parent.add_child(subtitle)
 func _add_menu_action(parent: VBoxContainer, title: String, description: String, callback: Callable) -> void:
 	var action := VBoxContainer.new()
-	action.add_theme_constant_override("separation", 3)
+	action.add_theme_constant_override("separation", 4)
 	parent.add_child(action)
 	var button := Button.new()
 	button.text = title
-	button.custom_minimum_size = Vector2(0, 44)
-	button.add_theme_font_size_override("font_size", 15)
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.custom_minimum_size = Vector2(0, 48)
+	button.add_theme_font_size_override("font_size", 16)
+	button.focus_mode = Control.FOCUS_ALL
 	button.pressed.connect(callback)
 	action.add_child(button)
-	var detail := Label.new()
-	detail.text = description
-	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	detail.add_theme_font_size_override("font_size", 11)
-	detail.add_theme_color_override("font_color", Color(0.54, 0.67, 0.8))
-	detail.visible = not description.is_empty()
-	action.add_child(detail)
+	if not description.is_empty():
+		var detail := Label.new()
+		detail.text = description
+		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		detail.add_theme_font_size_override("font_size", 12)
+		detail.add_theme_color_override("font_color", Color(0.62, 0.68, 0.72))
+		action.add_child(detail)
 
 func _show_vehicle_editor() -> void:
 	for child in get_children():
