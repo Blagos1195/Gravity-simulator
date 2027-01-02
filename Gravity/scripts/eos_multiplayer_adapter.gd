@@ -194,6 +194,9 @@ func leave_async() -> bool:
 			var successor := _select_successor()
 			if not successor.is_empty():
 				leave_succeeded = await transfer_host_async(successor, false)
+				if leave_succeeded:
+					_leaving = true
+					leave_succeeded = bool(await lobby.call("leave_async"))
 			else:
 				_leaving = true
 				leave_succeeded = bool(await lobby.call("destroy_async"))
