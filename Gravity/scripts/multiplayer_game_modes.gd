@@ -125,6 +125,8 @@ static func update_competitive_match(match_state: Dictionary, combat_states: Dic
 			"eliminated": bool(state.get("crashed", false))
 		})
 	leaderboard.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if mode == LAST_SPACECRAFT_STANDING and int(a.kills) != int(b.kills):
+			return int(a.kills) > int(b.kills)
 		if int(a.points) != int(b.points):
 			return int(a.points) > int(b.points)
 		if int(a.kills) != int(b.kills):
@@ -146,7 +148,12 @@ static func update_competitive_match(match_state: Dictionary, combat_states: Dic
 			match_state["result_reason"] = "last_survivor" if alive.size() == 1 else "everyone_eliminated"
 		elif elapsed_seconds >= duration:
 			match_state["completed"] = true
-			match_state["winner_peer_id"] = int(leaderboard[0].peer_id)
+			var highest_kills := int(leaderboard[0].kills)
+			var tied_for_kills := 0
+			for entry in leaderboard:
+				if int(entry.kills) == highest_kills:
+					tied_for_kills += 1
+			match_state["winner_peer_id"] = int(leaderboard[0].peer_id) if tied_for_kills == 1 else -1
 			match_state["result_reason"] = "time_limit_most_eliminations"
 	else:
 		var target := int(match_state.get("score_limit", 500))
