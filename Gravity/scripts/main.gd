@@ -1713,8 +1713,27 @@ func _broadcast_network_match_state() -> void:
 	if network_role != "host":
 		return
 	network_match["player_roster"] = _build_network_player_roster()
+	var lobby_settings := {
+		"world_scale": network_world_scale,
+		"build_budget": network_build_budget,
+		"max_stages": network_max_stages,
+		"max_mass_kg": network_max_mass_kg,
+		"preparation_seconds": network_preparation_seconds
+	}
 	for peer_id in network_authorized_peer_ids:
+		rpc_id(peer_id, "_receive_network_lobby_settings", lobby_settings)
 		rpc_id(peer_id, "_receive_network_match_state", network_match)
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_network_lobby_settings(settings: Dictionary) -> void:
+	if network_role != "client":
+		return
+	network_world_scale = str(settings.get("world_scale", network_world_scale))
+	network_build_budget = float(settings.get("build_budget", network_build_budget))
+	network_max_stages = int(settings.get("max_stages", network_max_stages))
+	network_max_mass_kg = float(settings.get("max_mass_kg", network_max_mass_kg))
+	network_preparation_seconds = float(settings.get("preparation_seconds", network_preparation_seconds))
+	_refresh_network_wait_screen()
 
 @rpc("authority", "call_remote", "reliable")
 func _receive_network_match_state(match_state: Dictionary) -> void:
@@ -1728,6 +1747,7 @@ func _receive_network_match_state(match_state: Dictionary) -> void:
 		network_vehicle_builder_window.queue_free()
 		network_vehicle_builder_window = null
 		network_vehicle_builder = null
+	_refresh_network_wait_screen()
 	_refresh_network_match_label()
 
 func _refresh_network_match_label() -> void:
@@ -5294,6 +5314,11 @@ func _show_network_wait_screen() -> void:
 	status.text = "Waiting for players and host approval..."
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root.add_child(status)
+	var settings_label := Label.new()
+	settings_label.name = "NetworkWaitingSettings"
+	settings_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	settings_label.add_theme_font_size_override("font_size", 16)
+	root.add_child(settings_label)
 	var roster := RichTextLabel.new()
 	roster.name = "NetworkWaitingRoster"
 	roster.fit_content = false
@@ -5326,6 +5351,9 @@ func _refresh_network_wait_screen() -> void:
 	var status := find_child("NetworkWaitingStatus", true, false) as Label
 	if is_instance_valid(status):
 		status.text = "HOSTING LOBBY" if network_role == "host" else ("CONNECTED TO LOBBY" if network_role == "client" else "CONNECTING...")
+	var settings_label := find_child("NetworkWaitingSettings", true, false) as Label
+	if is_instance_valid(settings_label):
+		settings_label.text = "PREPARATION: %.0f SEC   •   BUILD BUDGET: %.0f   •   MAX STAGES: %d   •   MAX MASS: %.0f KG   •   WORLD SCALE: %s" % [network_preparation_seconds, network_build_budget, network_max_stages, network_max_mass_kg, network_world_scale]
 	var roster := find_child("NetworkWaitingRoster", true, false) as RichTextLabel
 	if not is_instance_valid(roster):
 		return
