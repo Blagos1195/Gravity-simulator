@@ -5653,7 +5653,7 @@ func _show_stage_editor(stage_index: int) -> void:
 	var dialog := ConfirmationDialog.new()
 	dialog.title = "EDIT STAGE %02d" % (stage_index + 1)
 	dialog.dialog_text = "Physical values are per engine. Visual factors change the workshop and flight model."
-	var screen_size := DisplayServer.screen_get_size()
+	var screen_size := get_viewport_rect().size
 	dialog.min_size = Vector2i(mini(520, screen_size.x - 40), mini(480, screen_size.y - 80))
 	var content_scroll := ScrollContainer.new()
 	content_scroll.custom_minimum_size = Vector2(0, mini(390, screen_size.y - 190))
@@ -6037,7 +6037,7 @@ func _show_new_game_setup() -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
-	var screen_size := DisplayServer.screen_get_size()
+	var screen_size := get_viewport_rect().size
 	var setup_width := minf(560.0, maxf(280.0, screen_size.x - 48.0))
 	var setup_height := minf(720.0, maxf(240.0, screen_size.y - 48.0))
 	var setup_panel := _create_menu_panel(Vector2(setup_width, setup_height))
@@ -6383,7 +6383,7 @@ func _show_settings() -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
-	var screen_size := DisplayServer.screen_get_size()
+	var screen_size := get_viewport_rect().size
 	var settings_width := minf(520.0, maxf(280.0, screen_size.x - 48.0))
 	var settings_height := minf(720.0, maxf(240.0, screen_size.y - 48.0))
 	var settings_panel := _create_menu_panel(Vector2(settings_width, settings_height))
@@ -9146,7 +9146,7 @@ func _show_flight_computer() -> void:
 	)
 	planner.configure(sim, rocket_design)
 	planner.time_jump_requested.connect(_on_flight_computer_jump_requested.bind(planner))
-	var screen_size := DisplayServer.screen_get_size()
+	var screen_size := get_viewport_rect().size
 	planner.size = Vector2i(mini(980, screen_size.x - 40), mini(820, screen_size.y - 80))
 	planner.position = Vector2i(maxi(20, screen_size.x - planner.size.x - 24), 40)
 	planner.popup()
